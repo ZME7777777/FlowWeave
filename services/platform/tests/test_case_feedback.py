@@ -617,7 +617,7 @@ def test_node_finished_is_held_then_merged_into_gate_evaluated(feedback_case):
     g.attempt.state = "END_GATES"
     g.attempt.gate_policies_json = {"policies": [{"stage": "END", "enabled": True}]}
     g.db.commit()
-    finished = enqueue_event(g, "RUNTIME_COMPLETION_PROJECTED")
+    enqueue_event(g, "RUNTIME_COMPLETION_PROJECTED")
     execute(g, expected_wait="NODE_END_GATES_RUNNING")
     assert g.posts == [] and {row.state for row in deliveries(g)} == {"PENDING"}
     gate = enqueue_event(g, "GATE_STAGE_FINISHED")

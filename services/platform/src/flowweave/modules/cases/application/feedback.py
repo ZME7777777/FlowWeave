@@ -306,11 +306,15 @@ def _facts(db: Session, batch: list[CaseFeedbackDelivery], item: Case) -> str:
         "输入门禁和资料，行动时重新校验版本；仅对当前活动阶段的独立副本采取受控动作。"
         "产物请用 read_case_material 查询，文件使用平台授权内容接口，不使用源容器路径。"
         "保存的会话配置变更供后续轮次使用，不表示本轮冻结配置已被替换。"
-        "节点结束、候选输出和正式接受是不同事实；凡事实带 node_attempt_id（含 flow_node_key=node_key），"
-        "必须先用 read_case_node_session 读取该节点会话并核对其做法，再判断是否需要补充、复核或等待，"
+        "节点结束、候选输出和正式接受是不同事实；"
+        "凡事实带 node_attempt_id（含 flow_node_key=node_key），"
+        "必须先用 read_case_node_session 读取该节点会话并核对其做法，"
+        "再判断是否需要补充、复核或等待，"
         "不得将通知本身当作操作成功。"
     )
-    return f"{preamble}\n---FLOWWEAVE_MESSAGE_CONTEXT_V3---\n{json.dumps(payload, ensure_ascii=False)}"
+    return (
+        f"{preamble}\n---FLOWWEAVE_MESSAGE_CONTEXT_V3---\n{json.dumps(payload, ensure_ascii=False)}"
+    )
 
 
 def _lease(db: Session, lease: Lease) -> None:
@@ -465,7 +469,9 @@ def _deliver_locked(db: Session, delivery_id: str, lease: Lease) -> None:
             )
 
             # Group by node_attempt_id for aggregation
-            by_attempt: dict[str | None, list[tuple[CaseFeedbackDelivery, CaseExecutionEvent | None]]] = {}
+            by_attempt: dict[
+                str | None, list[tuple[CaseFeedbackDelivery, CaseExecutionEvent | None]]
+            ] = {}
             for candidate in candidates:
                 if _source_is_current(db, candidate):
                     evt = (
@@ -486,11 +492,12 @@ def _deliver_locked(db: Session, delivery_id: str, lease: Lease) -> None:
                     merged_batch.extend([d for d, _ in group])
                     continue
 
-                node_finished = [d for d, e in group if e and e.fact_type == "NODE_EXECUTION_FINISHED"]
-                gate_evaluated = [d for d, e in group if e and e.fact_type == "GATE_EVALUATED"]
-                other_facts = [
-                    d for d, e in group if not e or e.fact_type not in {"NODE_EXECUTION_FINISHED", "GATE_EVALUATED"}
+                merged_types = {"NODE_EXECUTION_FINISHED", "GATE_EVALUATED"}
+                node_finished = [
+                    d for d, e in group if e and e.fact_type == "NODE_EXECUTION_FINISHED"
                 ]
+                gate_evaluated = [d for d, e in group if e and e.fact_type == "GATE_EVALUATED"]
+                other_facts = [d for d, e in group if not e or e.fact_type not in merged_types]
 
                 if node_finished and gate_evaluated:
                     # Merge: keep gate-evaluated, mark node-finished as DELIVERED
