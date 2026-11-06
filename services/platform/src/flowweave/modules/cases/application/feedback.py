@@ -10,7 +10,7 @@ import json
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import exists, select
+from sqlalchemy import exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -30,6 +30,7 @@ from flowweave.modules.cases.infrastructure.models import (
     CaseFeedbackDelivery,
     CaseStage,
 )
+from flowweave.modules.runs.infrastructure.models import NodeAttempt
 from flowweave.modules.tasks.application.service import TaskDeferred
 from flowweave.modules.tasks.public import Lease, enqueue, lease_is_current
 from flowweave.modules.users.application.security import tenant_user
@@ -371,26 +372,141 @@ def _deliver_locked(db: Session, delivery_id: str, lease: Lease) -> None:
             # before starting a later batch, using this task's live lease.
             _deliver_locked(db, existing.id, lease)
             raise TaskDeferred("CASE_FEEDBACK_PREVIOUS_BATCH")
-        candidates = list(
+
+        # Hold NODE_EXECUTION_FINISHED deliveries while END gates are running:
+        # check for PENDING node-finished facts whose attempt is in END_GATES with
+        # enabled END-stage gate policies. Urgent facts bypass the hold.
+        end_gates_holds = list(
             db.scalars(
-                select(CaseFeedbackDelivery)
+                select(CaseFeedbackDelivery.id)
+                .join(
+                    CaseExecutionEvent,
+                    CaseExecutionEvent.id == CaseFeedbackDelivery.execution_event_id,
+                )
+                .join(NodeAttempt, NodeAttempt.id == CaseExecutionEvent.node_attempt_id)
                 .where(
                     CaseFeedbackDelivery.round_id == entry.round_id,
                     CaseFeedbackDelivery.state == "PENDING",
+                    CaseExecutionEvent.fact_type == "NODE_EXECUTION_FINISHED",
+                    NodeAttempt.state == "END_GATES",
+                    func.jsonb_path_exists(
+                        NodeAttempt.gate_policies_json,
+                        '$.policies[*] ? (@.stage == "END" && @.enabled == true)',
+                    ),
                 )
-                .order_by(CaseFeedbackDelivery.created_at, CaseFeedbackDelivery.id)
-                .limit(32)
             )
         )
-        batch = []
-        for candidate in candidates:
-            if _source_is_current(db, candidate):
-                candidate.batch_id = entry.id
-                batch.append(candidate)
+        if end_gates_holds:
+            # Check if the oldest hold has exceeded the 30s fallback
+            oldest_hold_created = db.scalar(
+                select(CaseFeedbackDelivery.created_at)
+                .where(CaseFeedbackDelivery.id.in_(end_gates_holds))
+                .order_by(CaseFeedbackDelivery.created_at)
+                .limit(1)
+            )
+            if oldest_hold_created and (now() - oldest_hold_created).total_seconds() > 30:
+                # Fall back: deliver anyway
+                pass
             else:
-                _set([candidate], "AUDIT_ONLY", "EXECUTION_NO_LONGER_CURRENT")
-        if not batch:
-            return
+                # Check for urgent facts that should bypass the hold
+                urgent_fact_types = {"EXECUTION_FAILED", "NODE_REJECTED", "REVIEW_REQUIRED"}
+                urgent_candidates = list(
+                    db.scalars(
+                        select(CaseFeedbackDelivery)
+                        .join(
+                            CaseExecutionEvent,
+                            CaseExecutionEvent.id == CaseFeedbackDelivery.execution_event_id,
+                        )
+                        .where(
+                            CaseFeedbackDelivery.round_id == entry.round_id,
+                            CaseFeedbackDelivery.state == "PENDING",
+                            CaseExecutionEvent.fact_type.in_(urgent_fact_types),
+                        )
+                        .order_by(CaseFeedbackDelivery.created_at, CaseFeedbackDelivery.id)
+                        .limit(32)
+                    )
+                )
+                if urgent_candidates:
+                    # Bypass: deliver only the urgent facts
+                    batch = []
+                    for candidate in urgent_candidates:
+                        if _source_is_current(db, candidate):
+                            candidate.batch_id = entry.id
+                            batch.append(candidate)
+                        else:
+                            _set([candidate], "AUDIT_ONLY", "EXECUTION_NO_LONGER_CURRENT")
+                    if not batch:
+                        return
+                else:
+                    # Hold: defer this task
+                    raise TaskDeferred("NODE_END_GATES_RUNNING", 2)
+
+        if not end_gates_holds or (
+            oldest_hold_created and (now() - oldest_hold_created).total_seconds() > 30
+        ):
+            # Normal batch selection with node-attempt aggregation
+            candidates = list(
+                db.scalars(
+                    select(CaseFeedbackDelivery)
+                    .where(
+                        CaseFeedbackDelivery.round_id == entry.round_id,
+                        CaseFeedbackDelivery.state == "PENDING",
+                    )
+                    .order_by(CaseFeedbackDelivery.created_at, CaseFeedbackDelivery.id)
+                    .limit(32)
+                )
+            )
+
+            # Group by node_attempt_id for aggregation
+            by_attempt: dict[str | None, list[tuple[CaseFeedbackDelivery, CaseExecutionEvent | None]]] = {}
+            for candidate in candidates:
+                if _source_is_current(db, candidate):
+                    evt = (
+                        db.get(CaseExecutionEvent, candidate.execution_event_id)
+                        if candidate.execution_event_id
+                        else None
+                    )
+                    attempt_id = evt.node_attempt_id if evt else None
+                    by_attempt.setdefault(attempt_id, []).append((candidate, evt))
+                else:
+                    _set([candidate], "AUDIT_ONLY", "EXECUTION_NO_LONGER_CURRENT")
+
+            # Merge NODE_EXECUTION_FINISHED + GATE_EVALUATED per node_attempt_id
+            merged_batch = []
+            for attempt_id, group in by_attempt.items():
+                if attempt_id is None:
+                    # Non-execution or no node-attempt: keep all
+                    merged_batch.extend([d for d, _ in group])
+                    continue
+
+                node_finished = [d for d, e in group if e and e.fact_type == "NODE_EXECUTION_FINISHED"]
+                gate_evaluated = [d for d, e in group if e and e.fact_type == "GATE_EVALUATED"]
+                other_facts = [
+                    d for d, e in group if not e or e.fact_type not in {"NODE_EXECUTION_FINISHED", "GATE_EVALUATED"}
+                ]
+
+                if node_finished and gate_evaluated:
+                    # Merge: keep gate-evaluated, mark node-finished as DELIVERED
+                    merged_batch.append(gate_evaluated[0])
+                    for d in node_finished:
+                        db.execute(
+                            update(CaseFeedbackDelivery)
+                            .where(CaseFeedbackDelivery.id == d.id)
+                            .values(state="DELIVERED", delivered_at=now(), updated_at=now())
+                        )
+                    # Keep other facts
+                    merged_batch.extend(other_facts)
+                else:
+                    # No merge: keep all
+                    merged_batch.extend([d for d, _ in group])
+
+            batch = []
+            for candidate in merged_batch:
+                if candidate.state == "PENDING":
+                    candidate.batch_id = entry.id
+                    batch.append(candidate)
+            if not batch:
+                return
     try:
         control, item = _scope(db, batch[0])
     except DomainError:
