@@ -2,7 +2,7 @@ import type { OpenHandsConversationEvent } from '../types';
 
 const EMPTY_RESPONSE_CORRECTIVE_NUDGE = 'Your last response did not include a function call or a message. Please use a tool to proceed with the task.';
 
-const MESSAGE_CONTEXT_MARKER = /(?:^|\n)---FLOWWEAVE_MESSAGE_CONTEXT_V([2-5])---\n/;
+const MESSAGE_CONTEXT_MARKER = /(?:^|\n)---FLOWWEAVE_MESSAGE_CONTEXT_V([2-5]|3)---\n/;
 const INTERNAL_PROTOCOL_MARKER = /^\[FLOWWEAVE_[A-Z0-9_]+\](?:\r?\n|$)/;
 
 export function isFlowWeaveInternalProtocolMessage(value: string): boolean {
@@ -35,6 +35,19 @@ export function projectFlowWeaveMessageContext(event: OpenHandsConversationEvent
     const parsed: unknown = JSON.parse(content.slice((marker.index ?? 0) + marker[0].length));
     if (!parsed || typeof parsed !== 'object') return event;
     const context = parsed as Record<string, unknown>;
+
+    // V3: Case facts with structured payload
+    if (marker[1] === '3' && context.version === 3 && typeof context.case_id === 'string') {
+      return {
+        ...event,
+        payload: {
+          ...event.payload,
+          display_content: content.slice(0, marker.index).trim(),
+          case_facts: context,
+        },
+      };
+    }
+
     const current = marker[1] === '5' || marker[1] === '4'
       ? context.current_user_request
       : context.current_message;

@@ -290,4 +290,10 @@
 /* A round divider tells how long the round before it took. */
 .conversation-goal-round>summary>small{color:#98a39c;font-size:11px;font-weight:400}
 /* Clicking a jump target in the goal card closes it right away; it returns on the next hover. */
+
+/* Case facts: structured rendering for platform event facts */
+.conversation-message.case-facts{max-width:min(92%,780px);border-radius:12px;background:#0f172a;color:#f8fafc;padding:14px 16px}.conversation-message.case-facts .case-facts-preamble{margin-bottom:12px;padding-bottom:12px;border-bottom:1px solid #1e293b80;color:#cbd5e1;font-size:12px;line-height:1.6}.conversation-message.case-facts .case-facts-preamble p{margin:0 0 6px}.conversation-message.case-facts .case-facts-preamble p:last-child{margin-bottom:0}
+.case-facts-container{display:grid;gap:10px}.case-fact-card{border:1px solid #1e293b;border-radius:8px;background:#1e293b;padding:10px 12px}.fact-header{display:flex;align-items:center;gap:8px;margin-bottom:8px}.fact-kind{display:inline-flex;align-items:center;border-radius:4px;background:#38bdf820;padding:3px 7px;color:#38bdf8;font:600 11px/1.4 'DM Mono',ui-monospace,monospace;white-space:nowrap}.fact-node-key{color:#94a3b8;font:12px 'DM Mono',ui-monospace,monospace}
+.fact-gates{display:grid;gap:6px;margin-top:8px}.gate-item{display:grid;gap:4px;border-radius:6px;background:#0f172a;padding:8px 10px}.gate-item.gate-passed{border-left:3px solid #22c55e}.gate-item.gate-blocked{border-left:3px solid #f97316}.gate-decision{color:#f8fafc;font:600 11px/1.35 'DM Mono',ui-monospace,monospace;text-transform:uppercase}.gate-policy{color:#64748b;font:10px 'DM Mono',ui-monospace,monospace;margin-top:2px}.gate-summary{color:#cbd5e1;font-size:11px;line-height:1.5;margin-top:4px}
+.conversation-message.case-facts .conversation-message-meta{position:absolute;right:8px;bottom:-29px;color:#929a95}
 .conversation-goal-status[data-dismissed] .conversation-goal-status-preview{display:none!important}

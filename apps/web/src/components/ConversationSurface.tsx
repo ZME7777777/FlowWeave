@@ -14,7 +14,7 @@ import { ConversationTurnWindow } from './ConversationTurnWindow';
 import { useConversationTurnWindow, type ConversationTurnLayouts } from './useConversationTurnWindow';
 import './conversation-surface.css';
 
-type ItemKind = 'user' | 'assistant' | 'thought' | 'tool' | 'error' | 'condensation' | 'goal' | 'security';
+type ItemKind = 'user' | 'assistant' | 'thought' | 'tool' | 'error' | 'condensation' | 'goal' | 'security' | 'case-facts';
 
 interface Item {
   event: OpenHandsConversationEvent;
@@ -483,6 +483,15 @@ function itemsFor(event: OpenHandsConversationEvent, taskRetryError = false): It
     const displayContent = typeof event.payload.display_content === 'string'
       ? event.payload.display_content
       : isFlowWeaveMessageContext(content) ? '' : content;
+
+    // V3 case facts: structured rendering instead of raw JSON
+    if (isUser && event.payload.case_facts && typeof event.payload.case_facts === 'object') {
+      const caseFacts = event.payload.case_facts as Record<string, unknown>;
+      if (caseFacts.version === 3 && Array.isArray(caseFacts.facts)) {
+        return [{ event, kind: 'case-facts', title: '场景收到平台事实', content: displayContent }];
+      }
+    }
+
     if (isUser && isFlowWeaveInternalProtocolMessage(content)) return [];
     // The Goal loop's own follow-up after a failed audit is loop control input,
     // not something the person typed: keep it inside the running turn.
@@ -3270,6 +3279,38 @@ export const ConversationSurface = memo(function ConversationSurface({ events, i
                   event.preventDefault();
                   event.currentTarget.form?.requestSubmit();
                 }}/><footer><button type="button" onClick={() => setEditingEventId(undefined)}>取消</button><button type="submit" disabled={!editingContent.trim() || rewritePending}>重新思考</button></footer></form>
+                : message.kind === 'case-facts' && message.event.payload.case_facts && typeof message.event.payload.case_facts === 'object'
+                  ? (() => {
+                    const caseFacts = message.event.payload.case_facts as { version?: number; case_id?: string; facts?: Array<{ kind?: string; node_key?: string; fact_type?: string; gates?: Array<{ policy_id?: string; stage?: string; decision?: string; summary?: string; reasons?: unknown[] }> }> };
+                    if (caseFacts.version !== 3 || !Array.isArray(caseFacts.facts)) {
+                      return <article data-user-event-id={message.event.id} data-conversation-event-id={message.event.id} className="conversation-message user">{message.content && <div className="conversation-message-content"><MessageMarkdown preserveLiteralTrailingBackslashContinuations>{message.content}</MessageMarkdown></div>}</article>;
+                    }
+                    return <article data-user-event-id={message.event.id} data-conversation-event-id={message.event.id} className="conversation-message case-facts">
+                      {message.content && <div className="case-facts-preamble"><MessageMarkdown preserveLiteralTrailingBackslashContinuations>{message.content}</MessageMarkdown></div>}
+                      <div className="case-facts-container">
+                        {caseFacts.facts.map((fact, factIndex) => (
+                          <div key={factIndex} className="case-fact-card">
+                            <div className="fact-header">
+                              <span className="fact-kind">{fact.fact_type || fact.kind}</span>
+                              {fact.node_key && <span className="fact-node-key">{fact.node_key}</span>}
+                            </div>
+                            {fact.gates && fact.gates.length > 0 && (
+                              <div className="fact-gates">
+                                {fact.gates.map((gate, gateIndex) => (
+                                  <div key={gateIndex} className={`gate-item gate-${gate.decision?.toLowerCase() || 'unknown'}`}>
+                                    <div className="gate-decision">{gate.decision}</div>
+                                    <div className="gate-policy">{gate.policy_id}</div>
+                                    {gate.summary && <div className="gate-summary">{gate.summary}</div>}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                      <footer className="conversation-message-meta user">{messageDeliveryStatus && <small className="conversation-message-delivery-status" role="status">{messageDeliveryStatus}</small>}{messageTimestamp && <time dateTime={typeof message.event.payload.timestamp === 'string' ? message.event.payload.timestamp : undefined}>{messageTimestamp}</time>}</footer>
+                    </article>;
+                  })()
                 : <article data-user-event-id={message.event.id} data-conversation-event-id={message.event.id} className="conversation-message user">{Boolean(message.event.payload.parent_instruction) && <small className="conversation-parent-instruction">来自父会话的指令</small>}<MessageAttachments attachments={eventAttachments(message.event)} references={message.event.payload.conversation_references} workspaceReferences={message.event.payload.workspace_references} annotations={eventAnnotations(message.event)} onOpen={onOpenAttachment} onOpenReference={reference => { if (onOpenConversationReference) onOpenConversationReference(reference); else setViewingReference(reference); }} onOpenWorkspaceReference={onOpenWorkspaceReference} onOpenAnnotation={locateAnnotation} conversationName={conversationName} imageUrl={attachmentImageUrl}/>{(() => {
                   const asked = typeof message.event.payload.answered_question === 'string' ? message.event.payload.answered_question.trim() : '';
                   if (!asked) return message.content && <div className="conversation-message-content"><MessageMarkdown preserveLiteralTrailingBackslashContinuations>{message.content}</MessageMarkdown></div>;
