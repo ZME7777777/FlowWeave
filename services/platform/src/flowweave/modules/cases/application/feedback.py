@@ -10,8 +10,8 @@ import json
 from datetime import timedelta
 from typing import Any
 
-from sqlalchemy import exists, func, select, update
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import cast, exists, func, select, update
+from sqlalchemy.dialects.postgresql import JSONB, JSONPATH, insert
 from sqlalchemy.orm import Session
 
 from flowweave.modules.agent_sessions.application import conversations
@@ -394,8 +394,11 @@ def _deliver_locked(db: Session, delivery_id: str, lease: Lease) -> None:
                     CaseExecutionEvent.fact_type == "NODE_EXECUTION_FINISHED",
                     NodeAttempt.state == "END_GATES",
                     func.jsonb_path_exists(
-                        NodeAttempt.gate_policies_json,
-                        '$.policies[*] ? (@.stage == "END" && @.enabled == true)',
+                        cast(NodeAttempt.gate_policies_json, JSONB),
+                        cast(
+                            '$.policies[*] ? (@.stage == "END" && @.enabled == true)',
+                            JSONPATH,
+                        ),
                     ),
                 )
             )
@@ -496,7 +499,7 @@ def _deliver_locked(db: Session, delivery_id: str, lease: Lease) -> None:
                         db.execute(
                             update(CaseFeedbackDelivery)
                             .where(CaseFeedbackDelivery.id == d.id)
-                            .values(state="DELIVERED", delivered_at=now(), updated_at=now())
+                            .values(state="DELIVERED", delivered_at=now())
                         )
                     # Keep other facts
                     merged_batch.extend(other_facts)

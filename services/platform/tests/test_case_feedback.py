@@ -610,3 +610,25 @@ def test_feedback_registration_preparation_is_local_and_rejects_revoked_grants(
     g.db.flush()
     with pytest.raises(DomainError):
         native_tools.coordinator_tool_endpoints(g.db, g.binding.id)
+
+
+def test_node_finished_is_held_then_merged_into_gate_evaluated(feedback_case):
+    g = feedback_case
+    g.attempt.state = "END_GATES"
+    g.attempt.gate_policies_json = {"policies": [{"stage": "END", "enabled": True}]}
+    g.db.commit()
+    finished = enqueue_event(g, "RUNTIME_COMPLETION_PROJECTED")
+    execute(g, expected_wait="NODE_END_GATES_RUNNING")
+    assert g.posts == [] and {row.state for row in deliveries(g)} == {"PENDING"}
+    gate = enqueue_event(g, "GATE_STAGE_FINISHED")
+    g.attempt.state = "WAITING_ACCEPTANCE"
+    g.db.commit()
+    # The first task owns the suppressed fact, so it is retained until its row is terminal.
+    execute(g, expected_wait="CASE_FEEDBACK_BACKLOG")
+    execute(g)
+    rows = deliveries(g)
+    assert len(rows) == 2 and {row.state for row in rows} == {"DELIVERED"}
+    assert len(g.posts) == 1
+    assert str(gate.cursor) in g.posts[0][1]
+    assert "NODE_EXECUTION_FINISHED" not in g.posts[0][1]
+    assert "GATE_EVALUATED" in g.posts[0][1]
