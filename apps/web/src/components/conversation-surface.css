@@ -296,6 +296,7 @@
 /* Platform events: named chips with popover details */
 .conversation-message-platform-fact>span{min-width:0}
 .conversation-message-platform-fact>span>b,.conversation-message-platform-fact>span>small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.conversation-platform-fact-summary{display:block;margin-bottom:8px;color:#5a6861;font-size:13px;font-weight:500}
 .platform-fact-popover{position:fixed;z-index:60;visibility:hidden;display:grid;gap:8px;min-width:220px;max-width:min(420px,calc(100vw - 16px));overflow:auto;border:1px solid #d7e0da;border-radius:10px;background:#fff;padding:10px 12px;box-shadow:0 10px 28px #18271d24;color:#33403a;font-size:12px}
 .platform-fact-popover>header{font-weight:600;color:#205d3c}
 .platform-fact-popover dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 10px;margin:0}

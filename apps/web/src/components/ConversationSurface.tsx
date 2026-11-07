@@ -26,8 +26,8 @@ export const PlatformFactContext = createContext<(fact: Record<string, unknown>)
 
 
 const PLATFORM_FACT_FIELDS: Record<string, string> = {
-  node_key: '节点', stage_key: '阶段', node_attempt_id: '尝试', execution_flow_run_id: '执行',
-  artifact_version_id: '产物版本', field_key: '字段', version_no: '版本号',
+  node_name: '节点',
+  // Technical IDs are omitted: node_key, node_attempt_id, execution_flow_run_id, artifact_version_id
 };
 const PLATFORM_FACT_LABELS: Record<string, string> = {
   GATE_EVALUATED: '门禁结果', ARTIFACT_REGISTERED: '产物登记', NODE_ACCEPTED: '节点已接受', NODE_REJECTED: '节点被拒绝',
@@ -35,6 +35,23 @@ const PLATFORM_FACT_LABELS: Record<string, string> = {
   MATERIALS_CHANGED: '资料变更', SESSION_CONFIG_CHANGED: '会话配置变更', CASE_RESUMED: '场景恢复', CASE_START_REQUESTED: '请求启动',
   CASE_SNAPSHOT: '场景快照',
 };
+
+/** Generate a human-friendly summary for platform facts. */
+function platformFactSummary(facts: PlatformFact[]): string {
+  const gates = facts.flatMap(f => f.gates ?? []);
+  const passed = gates.filter(g => g.decision === 'PASS').length;
+  const failed = gates.filter(g => g.decision === 'FAIL' || g.decision === 'BLOCKED').length;
+  const artifacts = facts.filter(f => f.fact_type === 'ARTIFACT_REGISTERED').length;
+  const snapshots = facts.filter(f => f.fact_type === 'CASE_SNAPSHOT').length;
+
+  const parts: string[] = [];
+  if (snapshots > 0) parts.push(`场景已就绪`);
+  if (passed > 0) parts.push(`${passed} 个门禁通过`);
+  if (failed > 0) parts.push(`${failed} 个门禁未通过`);
+  if (artifacts > 0) parts.push(`${artifacts} 份产物已登记`);
+
+  return parts.join('，') || '平台更新';
+}
 const GATE_DECISIONS: Record<string, string> = { PASS: '通过', FAIL: '未通过', ERROR: '出错' };
 
 interface PlatformChip { key: string; title: string; detail: string; fact: PlatformFact }
@@ -3407,7 +3424,10 @@ export const ConversationSurface = memo(function ConversationSurface({ events, i
                   event.preventDefault();
                   event.currentTarget.form?.requestSubmit();
                 }}/><footer><button type="button" onClick={() => setEditingEventId(undefined)}>取消</button><button type="submit" disabled={!editingContent.trim() || rewritePending}>重新思考</button></footer></form>
-                : <article data-user-event-id={message.event.id} data-conversation-event-id={message.event.id} className="conversation-message user">{Boolean(message.event.payload.parent_instruction) && <small className="conversation-parent-instruction">来自父会话的指令</small>}{message.kind === 'platform-facts' && Array.isArray(message.event.payload.platform_facts) && <PlatformFactChips facts={message.event.payload.platform_facts as PlatformFact[]}/>}<MessageAttachments attachments={eventAttachments(message.event)} references={message.event.payload.conversation_references} workspaceReferences={message.event.payload.workspace_references} annotations={eventAnnotations(message.event)} onOpen={onOpenAttachment} onOpenReference={reference => { if (onOpenConversationReference) onOpenConversationReference(reference); else setViewingReference(reference); }} onOpenWorkspaceReference={onOpenWorkspaceReference} onOpenAnnotation={locateAnnotation} conversationName={conversationName} imageUrl={attachmentImageUrl}/>{(() => {
+                : <article data-user-event-id={message.event.id} data-conversation-event-id={message.event.id} className="conversation-message user">{Boolean(message.event.payload.parent_instruction) && <small className="conversation-parent-instruction">来自父会话的指令</small>}{message.kind === 'platform-facts' && Array.isArray(message.event.payload.platform_facts) && <>
+                  <small className="conversation-platform-fact-summary">{platformFactSummary(message.event.payload.platform_facts as PlatformFact[])}</small>
+                  <PlatformFactChips facts={message.event.payload.platform_facts as PlatformFact[]}/>
+                </>}<MessageAttachments attachments={eventAttachments(message.event)} references={message.event.payload.conversation_references} workspaceReferences={message.event.payload.workspace_references} annotations={eventAnnotations(message.event)} onOpen={onOpenAttachment} onOpenReference={reference => { if (onOpenConversationReference) onOpenConversationReference(reference); else setViewingReference(reference); }} onOpenWorkspaceReference={onOpenWorkspaceReference} onOpenAnnotation={locateAnnotation} conversationName={conversationName} imageUrl={attachmentImageUrl}/>{(() => {
                   // Platform facts show chips only, not the text summary.
                   if (message.kind === 'platform-facts') return null;
                   const asked = typeof message.event.payload.answered_question === 'string' ? message.event.payload.answered_question.trim() : '';
