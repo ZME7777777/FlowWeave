@@ -1,5 +1,6 @@
 """Real PostgreSQL delivery receipts, Worker leases and native identity fences."""
 
+import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from types import SimpleNamespace
@@ -12,7 +13,7 @@ from test_case_flow_tools import flow_case  # noqa: F401
 from test_case_native_tools import native_case  # noqa: F401
 
 from flowweave.bootstrap.worker import _DELIVERY_TASK_TYPES, TaskWorker
-from flowweave.modules.cases.application import feedback, native_tools, service
+from flowweave.modules.cases.application import coordination, feedback, native_tools, service
 from flowweave.modules.cases.infrastructure.models import CaseExecutionEvent, CaseFeedbackDelivery
 from flowweave.modules.model_providers.infrastructure.models import ProviderModel
 from flowweave.modules.tasks.application.handlers import handle, record_terminal_failure
@@ -30,6 +31,19 @@ from flowweave.shared.database import now
 from flowweave.shared.errors import DomainError
 from flowweave.shared.models import BackgroundTask, TaskState
 from flowweave.shared.schemas import CaseSessionConfigWrite, CaseUpdateWrite
+
+
+def event_payload(message: str) -> dict:
+    marker = "---FLOWWEAVE_MESSAGE_CONTEXT_V6---\n"
+    assert message.startswith(marker)
+    return json.loads(message[len(marker) :])
+
+
+def test_event_message_is_compact_and_rules_live_in_startup_prompt():
+    prompt = coordination._prompt({"name": "场景", "case_id": "c1"}, "w1", "r1")
+    rules = ("read_case_node_session", "read_case_material", "保存的会话配置变更供后续轮次使用")
+    for rule in rules:
+        assert rule in prompt
 
 
 @pytest.fixture
@@ -133,16 +147,17 @@ def execute(g, *, expected_wait=None):
 
 def test_execution_source_atomic_batch_and_receipt_replay(feedback_case):
     g = feedback_case
-    first, second = enqueue_event(g), enqueue_event(g, "ATTEMPT_WAITING_INPUT")
+    enqueue_event(g)
+    enqueue_event(g, "ATTEMPT_WAITING_INPUT")
     assert len(deliveries(g)) == 2
     execute(g)
     rows = deliveries(g)
     assert {row.state for row in rows} == {"DELIVERED"}
     assert len({row.batch_id for row in rows}) == len({row.message_event_id for row in rows}) == 1
     assert len(g.posts) == len(g.runs) == 1
-    for source in (first, second):
-        assert str(source.cursor) in g.posts[0][1]
-    assert "read_case_material" in g.posts[0][1]
+    payload = event_payload(g.posts[0][1])
+    assert len(payload["platform_facts"]) == 2
+    assert "read_case_material" not in g.posts[0][1]  # standing rules live in the startup prompt
     execute(g)  # A second member's task consumes the same receipt.
     assert len(g.posts) == len(g.runs) == 1
     assert len(service.get_case(g.db, g.item.id)["feedback_deliveries"]) == 2
@@ -316,7 +331,11 @@ def test_material_and_saved_config_edits_enqueue_once_without_secrets(feedback_c
     }
     execute(g)
     assert "test-provider-key" not in g.posts[0][1]
-    assert "保存的会话配置变更供后续轮次使用" in g.posts[0][1]
+    assert [f["fact_type"] for f in event_payload(g.posts[0][1])["platform_facts"]] == [
+        "MATERIALS_CHANGED",
+        "SESSION_CONFIG_CHANGED",
+    ]
+    assert "保存的会话配置变更供后续轮次使用" not in g.posts[0][1]
     # A tool configuration result is not separately fed back to itself.
     feedback.record_case_change(g.db, g.item, "SESSION_CONFIG_CHANGED")
     g.db.commit()

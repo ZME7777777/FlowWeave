@@ -54,7 +54,10 @@ test('Platform fact notifications keep the coordinator process in one activity g
   await page.getByRole('button', { name: '进入工作空间' }).click();
   await page.goto(`/agent/conversations/${conversation.id}`);
 
-  await expect(page.locator('.platform-facts')).toHaveCount(1);
+  await expect(page.locator('.conversation-message-platform-fact')).toHaveCount(2);
+  await expect(page.locator('.conversation-message-platform-fact').first()).toContainText('门禁结果');
+  await expect(page.locator('.conversation-message-platform-fact').first()).toContainText('collect');
+  await expect(page.getByText('FLOWWEAVE_MESSAGE_CONTEXT')).toHaveCount(0);
   await expect(page.locator('.conversation-turn')).toHaveCount(1);
   await expect(page.locator('.conversation-activity-group')).toHaveCount(1);
 });

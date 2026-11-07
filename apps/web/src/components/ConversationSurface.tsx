@@ -14,31 +14,29 @@ import { ConversationTurnWindow } from './ConversationTurnWindow';
 import { useConversationTurnWindow, type ConversationTurnLayouts } from './useConversationTurnWindow';
 import './conversation-surface.css';
 
-type PlatformFact = { kind?: string; node_key?: string; fact_type?: string; stage_key?: string };
+type PlatformFact = { fact_type?: string; node_key?: string; gates?: Array<{ decision?: string }> };
 
-function PlatformFactsCard({ eventId, content, facts, note, footer }: { eventId: string; content: string; facts: PlatformFact[]; note?: string; footer: ReactNode }) {
-  const [expanded, setExpanded] = useState(false);
-  const nodeKeys = [...new Set(facts.map(fact => fact.node_key).filter(Boolean))];
-  const stageKey = facts.find(fact => fact.stage_key)?.stage_key;
-  return <article data-user-event-id={eventId} data-conversation-event-id={eventId} className="conversation-message platform-facts">
-    <div className="platform-facts-summary">
-      <div className="platform-facts-header">
-        <span className="platform-facts-badge">{facts.length} 条事实</span>
-        {nodeKeys.length > 0 && <span className="platform-facts-nodes">节点: {nodeKeys.join(', ')}</span>}
-        {stageKey && <span className="platform-facts-stage">{stageKey}</span>}
-      </div>
-      {content && <div className="platform-facts-content"><MessageMarkdown preserveLiteralTrailingBackslashContinuations>{content}</MessageMarkdown></div>}
-      <button type="button" className="platform-facts-toggle" onClick={() => setExpanded(value => !value)} aria-expanded={expanded}>{expanded ? '收起详情' : '展开详情'}</button>
-    </div>
-    {expanded && <div className="platform-facts-details">
-      {note && <div className="platform-facts-note">{note}</div>}
-      <div className="platform-facts-list">{facts.map((fact, index) => <div key={index} className="platform-fact-item"><div className="platform-fact-type">{fact.fact_type || fact.kind}</div>{fact.node_key && <div className="platform-fact-node">节点: {fact.node_key}</div>}</div>)}</div>
-    </div>}
-    {footer}
-  </article>;
+const PLATFORM_FACT_LABELS: Record<string, string> = {
+  GATE_EVALUATED: '门禁结果', ARTIFACT_REGISTERED: '产物登记', NODE_ACCEPTED: '节点已接受', NODE_REJECTED: '节点被拒绝',
+  NODE_EXECUTION_FINISHED: '节点执行结束', EXECUTION_FAILED: '执行失败', REVIEW_REQUIRED: '需要复核',
+  MATERIALS_CHANGED: '资料变更', SESSION_CONFIG_CHANGED: '会话配置变更', CASE_RESUMED: '场景恢复', CASE_START_REQUESTED: '请求启动',
+};
+
+/** Platform events read like attachments: a short line plus one chip per fact, no raw JSON. */
+function PlatformFactChips({ facts }: { facts: PlatformFact[] }) {
+  return <div className="conversation-message-attachments" aria-label="平台事实">
+    {facts.map((fact, index) => {
+      const type = fact.fact_type ?? '';
+      const decisions = (fact.gates ?? []).map(gate => gate.decision).filter(Boolean);
+      const detail = [fact.node_key, decisions.length ? decisions.join('/') : undefined].filter(Boolean).join(' · ');
+      return <span key={index} className="conversation-message-attachment conversation-message-platform-fact" title={type}>
+        <ClipboardList size={16}/><span><b>{PLATFORM_FACT_LABELS[type] ?? type}</b>{detail && <small>{detail}</small>}</span>
+      </span>;
+    })}
+  </div>;
 }
 
-type ItemKind = 'user' | 'assistant' | 'thought' | 'tool' | 'error' | 'condensation' | 'goal' | 'security' | 'case-facts' | 'platform-facts';
+type ItemKind = 'user' | 'assistant' | 'thought' | 'tool' | 'error' | 'condensation' | 'goal' | 'security' | 'platform-facts';
 
 interface Item {
   event: OpenHandsConversationEvent;
@@ -513,14 +511,6 @@ function itemsFor(event: OpenHandsConversationEvent, taskRetryError = false): It
       return [{ event, kind: 'platform-facts', title: '平台事实通知', content: displayContent }];
     }
 
-    // V3 case facts: structured rendering instead of raw JSON
-    if (isUser && event.payload.case_facts && typeof event.payload.case_facts === 'object') {
-      const caseFacts = event.payload.case_facts as Record<string, unknown>;
-      if (caseFacts.version === 3 && Array.isArray(caseFacts.facts)) {
-        return [{ event, kind: 'case-facts', title: '场景收到平台事实', content: displayContent }];
-      }
-    }
-
     if (isUser && isFlowWeaveInternalProtocolMessage(content)) return [];
     // The Goal loop's own follow-up after a failed audit is loop control input,
     // not something the person typed: keep it inside the running turn.
@@ -717,7 +707,7 @@ function turnsFor(events: OpenHandsConversationEvent[]): Turn[] {
     for (const item of itemsFor(event, taskRetryError)) {
       // Platform fact notifications are user-source messages with their own card,
       // but they still open the turn that owns the coordinator's following process.
-      if (item.kind === 'user' || item.kind === 'case-facts' || item.kind === 'platform-facts') {
+      if (item.kind === 'user' || item.kind === 'platform-facts') {
         const renderKey = typeof item.event.payload._flowweave_render_key === 'string'
           ? item.event.payload._flowweave_render_key
           : item.event.id;
@@ -3310,41 +3300,7 @@ export const ConversationSurface = memo(function ConversationSurface({ events, i
                   event.preventDefault();
                   event.currentTarget.form?.requestSubmit();
                 }}/><footer><button type="button" onClick={() => setEditingEventId(undefined)}>取消</button><button type="submit" disabled={!editingContent.trim() || rewritePending}>重新思考</button></footer></form>
-                : message.kind === 'case-facts' && message.event.payload.case_facts && typeof message.event.payload.case_facts === 'object'
-                  ? (() => {
-                    const caseFacts = message.event.payload.case_facts as { version?: number; case_id?: string; facts?: Array<{ kind?: string; node_key?: string; fact_type?: string; gates?: Array<{ policy_id?: string; stage?: string; decision?: string; summary?: string; reasons?: unknown[] }> }> };
-                    if (caseFacts.version !== 3 || !Array.isArray(caseFacts.facts)) {
-                      return <article data-user-event-id={message.event.id} data-conversation-event-id={message.event.id} className="conversation-message user">{message.content && <div className="conversation-message-content"><MessageMarkdown preserveLiteralTrailingBackslashContinuations>{message.content}</MessageMarkdown></div>}</article>;
-                    }
-                    return <article data-user-event-id={message.event.id} data-conversation-event-id={message.event.id} className="conversation-message case-facts">
-                      {message.content && <div className="case-facts-preamble"><MessageMarkdown preserveLiteralTrailingBackslashContinuations>{message.content}</MessageMarkdown></div>}
-                      <div className="case-facts-container">
-                        {caseFacts.facts.map((fact, factIndex) => (
-                          <div key={factIndex} className="case-fact-card">
-                            <div className="fact-header">
-                              <span className="fact-kind">{fact.fact_type || fact.kind}</span>
-                              {fact.node_key && <span className="fact-node-key">{fact.node_key}</span>}
-                            </div>
-                            {fact.gates && fact.gates.length > 0 && (
-                              <div className="fact-gates">
-                                {fact.gates.map((gate, gateIndex) => (
-                                  <div key={gateIndex} className={`gate-item gate-${gate.decision?.toLowerCase() || 'unknown'}`}>
-                                    <div className="gate-decision">{gate.decision}</div>
-                                    <div className="gate-policy">{gate.policy_id}</div>
-                                    {gate.summary && <div className="gate-summary">{gate.summary}</div>}
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                      <footer className="conversation-message-meta user">{messageDeliveryStatus && <small className="conversation-message-delivery-status" role="status">{messageDeliveryStatus}</small>}{messageTimestamp && <time dateTime={typeof message.event.payload.timestamp === 'string' ? message.event.payload.timestamp : undefined}>{messageTimestamp}</time>}</footer>
-                    </article>;
-                  })()
-                : message.kind === 'platform-facts' && Array.isArray(message.event.payload.platform_facts)
-                  ? <PlatformFactsCard eventId={message.event.id} content={message.content} facts={message.event.payload.platform_facts as PlatformFact[]} note={typeof message.event.payload.platform_facts_note === 'string' ? message.event.payload.platform_facts_note : undefined} footer={<footer className="conversation-message-meta user">{messageDeliveryStatus && <small className="conversation-message-delivery-status" role="status">{messageDeliveryStatus}</small>}{messageTimestamp && <time dateTime={typeof message.event.payload.timestamp === 'string' ? message.event.payload.timestamp : undefined}>{messageTimestamp}</time>}</footer>}/>
-                : <article data-user-event-id={message.event.id} data-conversation-event-id={message.event.id} className="conversation-message user">{Boolean(message.event.payload.parent_instruction) && <small className="conversation-parent-instruction">来自父会话的指令</small>}<MessageAttachments attachments={eventAttachments(message.event)} references={message.event.payload.conversation_references} workspaceReferences={message.event.payload.workspace_references} annotations={eventAnnotations(message.event)} onOpen={onOpenAttachment} onOpenReference={reference => { if (onOpenConversationReference) onOpenConversationReference(reference); else setViewingReference(reference); }} onOpenWorkspaceReference={onOpenWorkspaceReference} onOpenAnnotation={locateAnnotation} conversationName={conversationName} imageUrl={attachmentImageUrl}/>{(() => {
+                : <article data-user-event-id={message.event.id} data-conversation-event-id={message.event.id} className="conversation-message user">{Boolean(message.event.payload.parent_instruction) && <small className="conversation-parent-instruction">来自父会话的指令</small>}{message.kind === 'platform-facts' && Array.isArray(message.event.payload.platform_facts) && <PlatformFactChips facts={message.event.payload.platform_facts as PlatformFact[]}/>}<MessageAttachments attachments={eventAttachments(message.event)} references={message.event.payload.conversation_references} workspaceReferences={message.event.payload.workspace_references} annotations={eventAnnotations(message.event)} onOpen={onOpenAttachment} onOpenReference={reference => { if (onOpenConversationReference) onOpenConversationReference(reference); else setViewingReference(reference); }} onOpenWorkspaceReference={onOpenWorkspaceReference} onOpenAnnotation={locateAnnotation} conversationName={conversationName} imageUrl={attachmentImageUrl}/>{(() => {
                   const asked = typeof message.event.payload.answered_question === 'string' ? message.event.payload.answered_question.trim() : '';
                   if (!asked) return message.content && <div className="conversation-message-content"><MessageMarkdown preserveLiteralTrailingBackslashContinuations>{message.content}</MessageMarkdown></div>;
                   const pairs = pairAnsweredQuestions(asked, message.content);

@@ -48,21 +48,22 @@ export function projectFlowWeaveMessageContext(event: OpenHandsConversationEvent
           ...event.payload,
           display_content: request.content.trim(),
           platform_facts: context.platform_facts,
-          platform_facts_note: context.platform_facts_note,
           case_id: context.case_id,
           current_case_row_version: context.current_case_row_version,
         },
       };
     }
 
-    // V3: Case facts with structured payload
-    if (marker[1] === '3' && context.version === 3 && typeof context.case_id === 'string') {
+    // V3 (history): same chip rendering as V6, with a short line instead of the old long preamble.
+    if (marker[1] === '3' && context.version === 3 && Array.isArray(context.facts)) {
+      const facts = context.facts as Array<Record<string, unknown>>;
+      const nodes = [...new Set(facts.map(fact => fact.node_key).filter((key): key is string => typeof key === 'string'))];
       return {
         ...event,
         payload: {
           ...event.payload,
-          display_content: content.slice(0, marker.index).trim(),
-          case_facts: context,
+          display_content: `【平台事件】${nodes.length ? `节点 ${nodes.join('、')} ` : ''}${facts.length} 条`,
+          platform_facts: facts,
         },
       };
     }
