@@ -2,7 +2,7 @@ import type { OpenHandsConversationEvent } from '../types';
 
 const EMPTY_RESPONSE_CORRECTIVE_NUDGE = 'Your last response did not include a function call or a message. Please use a tool to proceed with the task.';
 
-const MESSAGE_CONTEXT_MARKER = /(?:^|\n)---FLOWWEAVE_MESSAGE_CONTEXT_V([2-5]|3)---\n/;
+const MESSAGE_CONTEXT_MARKER = /(?:^|\n)---FLOWWEAVE_MESSAGE_CONTEXT_V([2-6]|3)---\n/;
 const INTERNAL_PROTOCOL_MARKER = /^\[FLOWWEAVE_[A-Z0-9_]+\](?:\r?\n|$)/;
 
 export function isFlowWeaveInternalProtocolMessage(value: string): boolean {
@@ -35,6 +35,25 @@ export function projectFlowWeaveMessageContext(event: OpenHandsConversationEvent
     const parsed: unknown = JSON.parse(content.slice((marker.index ?? 0) + marker[0].length));
     if (!parsed || typeof parsed !== 'object') return event;
     const context = parsed as Record<string, unknown>;
+
+    // V6: Case facts in system context (platform_facts), user message shows summary only
+    if (marker[1] === '6' && context.version === 6 && typeof context.case_id === 'string') {
+      const request = context.current_user_request && typeof context.current_user_request === 'object'
+        ? context.current_user_request as Record<string, unknown>
+        : undefined;
+      if (typeof request?.content !== 'string') return event;
+      return {
+        ...event,
+        payload: {
+          ...event.payload,
+          display_content: request.content.trim(),
+          platform_facts: context.platform_facts,
+          platform_facts_note: context.platform_facts_note,
+          case_id: context.case_id,
+          current_case_row_version: context.current_case_row_version,
+        },
+      };
+    }
 
     // V3: Case facts with structured payload
     if (marker[1] === '3' && context.version === 3 && typeof context.case_id === 'string') {

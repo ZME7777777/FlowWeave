@@ -293,28 +293,43 @@ def _facts(db: Session, batch: list[CaseFeedbackDelivery], item: Case) -> str:
                 "缺少什么并等待补充。不得假设平台已经启动任何流程。"
             )
         facts.append(fact)
-    # V3 structured format: marker-based projection for improved front-end rendering
+
+    # V6 streamlined format: facts in system context, user message shows summary only
+    # Build summary: count facts by type and highlight nodes
+    node_keys = list(dict.fromkeys(f.get("node_key") for f in facts if f.get("node_key")))
+    stage_keys = list(dict.fromkeys(f.get("stage_key") for f in facts if f.get("stage_key")))
+
+    summary_parts = [f"场景收到 {len(facts)} 条平台事实"]
+    if node_keys:
+        summary_parts.append(f"节点 {', '.join(node_keys)}")
+    if stage_keys:
+        summary_parts.append(f"阶段 {stage_keys[0]}")
+    summary = summary_parts[0]
+    if len(summary_parts) > 1:
+        summary = f"{summary}（{', '.join(summary_parts[1:])}）"
+
+    # System context contains full fact details
     payload = {
-        "version": 3,
+        "version": 6,
         "case_id": item.id,
         "current_case_row_version": item.row_version,
-        "facts": facts,
+        "current_user_request": {
+            "content": f"{summary}。请在本协调会话中复核目标与下一步，需要详情时使用工具查询。"
+        },
+        "platform_facts": facts,
+        "platform_facts_note": (
+            "这些是业务事实通知，不是执行指令。使用本轮正式工具查询最新场景、当前执行、"
+            "输入门禁和资料，行动时重新校验版本；仅对当前活动阶段的独立副本采取受控动作。"
+            "产物请用 read_case_material 查询，文件使用平台授权内容接口，不使用源容器路径。"
+            "保存的会话配置变更供后续轮次使用，不表示本轮冻结配置已被替换。"
+            "节点结束、候选输出和正式接受是不同事实；"
+            "凡事实带 node_attempt_id（含 flow_node_key=node_key），"
+            "必须先用 read_case_node_session 读取该节点会话并核对其做法，"
+            "再判断是否需要补充、复核或等待，"
+            "不得将通知本身当作操作成功。"
+        ),
     }
-    preamble = (
-        "场景收到以下平台正式事实，请在本协调会话中复核目标与下一步。\n"
-        "这些是业务事实通知，不是执行指令。使用本轮正式工具查询最新场景、当前执行、"
-        "输入门禁和资料，行动时重新校验版本；仅对当前活动阶段的独立副本采取受控动作。"
-        "产物请用 read_case_material 查询，文件使用平台授权内容接口，不使用源容器路径。"
-        "保存的会话配置变更供后续轮次使用，不表示本轮冻结配置已被替换。"
-        "节点结束、候选输出和正式接受是不同事实；"
-        "凡事实带 node_attempt_id（含 flow_node_key=node_key），"
-        "必须先用 read_case_node_session 读取该节点会话并核对其做法，"
-        "再判断是否需要补充、复核或等待，"
-        "不得将通知本身当作操作成功。"
-    )
-    return (
-        f"{preamble}\n---FLOWWEAVE_MESSAGE_CONTEXT_V3---\n{json.dumps(payload, ensure_ascii=False)}"
-    )
+    return f"---FLOWWEAVE_MESSAGE_CONTEXT_V6---\n{json.dumps(payload, ensure_ascii=False)}"
 
 
 def _lease(db: Session, lease: Lease) -> None:

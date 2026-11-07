@@ -1,6 +1,6 @@
 import { ViewportPopover } from './ViewportPopover';
 import { BookOpen, Box, Check, CircleCheck, Circle, MessageCirclePlus, MessageCircleQuestion, ChevronDown, ChevronRight, CircleAlert, ClipboardList, Copy, ExternalLink, Eye, FileCode2, FileCog, FileJson, FilePenLine, FilePlus2, FileText, FileType2, GitFork, Link, LoaderCircle, PanelRightOpen, PanelTop, Pencil, PlugZap, Quote, Search, ShieldCheck, Sparkles, SquareTerminal, Target, Workflow, Wrench } from 'lucide-react';
-import { createContext, Fragment, lazy, useContext, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
+import { createContext, Fragment, lazy, useContext, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
 import type { AgentActivitySummary, AgentAttachment, AgentConversationAnnotation, AgentConversationReference, AgentWorkspaceReference, OpenHandsConversationEvent, RuntimeTaskControlSnapshot } from '../types';
 import { SubagentAvatar } from './SubagentAvatar';
 import { FileTypeIcon } from './FileTypeIcon';
@@ -14,7 +14,31 @@ import { ConversationTurnWindow } from './ConversationTurnWindow';
 import { useConversationTurnWindow, type ConversationTurnLayouts } from './useConversationTurnWindow';
 import './conversation-surface.css';
 
-type ItemKind = 'user' | 'assistant' | 'thought' | 'tool' | 'error' | 'condensation' | 'goal' | 'security' | 'case-facts';
+type PlatformFact = { kind?: string; node_key?: string; fact_type?: string; stage_key?: string };
+
+function PlatformFactsCard({ eventId, content, facts, note, footer }: { eventId: string; content: string; facts: PlatformFact[]; note?: string; footer: ReactNode }) {
+  const [expanded, setExpanded] = useState(false);
+  const nodeKeys = [...new Set(facts.map(fact => fact.node_key).filter(Boolean))];
+  const stageKey = facts.find(fact => fact.stage_key)?.stage_key;
+  return <article data-user-event-id={eventId} data-conversation-event-id={eventId} className="conversation-message platform-facts">
+    <div className="platform-facts-summary">
+      <div className="platform-facts-header">
+        <span className="platform-facts-badge">{facts.length} 条事实</span>
+        {nodeKeys.length > 0 && <span className="platform-facts-nodes">节点: {nodeKeys.join(', ')}</span>}
+        {stageKey && <span className="platform-facts-stage">{stageKey}</span>}
+      </div>
+      {content && <div className="platform-facts-content"><MessageMarkdown preserveLiteralTrailingBackslashContinuations>{content}</MessageMarkdown></div>}
+      <button type="button" className="platform-facts-toggle" onClick={() => setExpanded(value => !value)} aria-expanded={expanded}>{expanded ? '收起详情' : '展开详情'}</button>
+    </div>
+    {expanded && <div className="platform-facts-details">
+      {note && <div className="platform-facts-note">{note}</div>}
+      <div className="platform-facts-list">{facts.map((fact, index) => <div key={index} className="platform-fact-item"><div className="platform-fact-type">{fact.fact_type || fact.kind}</div>{fact.node_key && <div className="platform-fact-node">节点: {fact.node_key}</div>}</div>)}</div>
+    </div>}
+    {footer}
+  </article>;
+}
+
+type ItemKind = 'user' | 'assistant' | 'thought' | 'tool' | 'error' | 'condensation' | 'goal' | 'security' | 'case-facts' | 'platform-facts';
 
 interface Item {
   event: OpenHandsConversationEvent;
@@ -484,7 +508,12 @@ function itemsFor(event: OpenHandsConversationEvent, taskRetryError = false): It
       ? event.payload.display_content
       : isFlowWeaveMessageContext(content) ? '' : content;
 
-    // V3 case facts: structured rendering instead of raw JSON
+    // V6 platform facts: system context with compact notification card
+    if (isUser && event.payload.platform_facts && Array.isArray(event.payload.platform_facts)) {
+      return [{ event, kind: 'platform-facts', title: '平台事实通知', content: displayContent }];
+    }
+
+    // V3 case facts: structured rendering instead of raw JSON 
     if (isUser && event.payload.case_facts && typeof event.payload.case_facts === 'object') {
       const caseFacts = event.payload.case_facts as Record<string, unknown>;
       if (caseFacts.version === 3 && Array.isArray(caseFacts.facts)) {
@@ -3311,6 +3340,8 @@ export const ConversationSurface = memo(function ConversationSurface({ events, i
                       <footer className="conversation-message-meta user">{messageDeliveryStatus && <small className="conversation-message-delivery-status" role="status">{messageDeliveryStatus}</small>}{messageTimestamp && <time dateTime={typeof message.event.payload.timestamp === 'string' ? message.event.payload.timestamp : undefined}>{messageTimestamp}</time>}</footer>
                     </article>;
                   })()
+                : message.kind === 'platform-facts' && Array.isArray(message.event.payload.platform_facts)
+                  ? <PlatformFactsCard eventId={message.event.id} content={message.content} facts={message.event.payload.platform_facts as PlatformFact[]} note={typeof message.event.payload.platform_facts_note === 'string' ? message.event.payload.platform_facts_note : undefined} footer={<footer className="conversation-message-meta user">{messageDeliveryStatus && <small className="conversation-message-delivery-status" role="status">{messageDeliveryStatus}</small>}{messageTimestamp && <time dateTime={typeof message.event.payload.timestamp === 'string' ? message.event.payload.timestamp : undefined}>{messageTimestamp}</time>}</footer>}/>
                 : <article data-user-event-id={message.event.id} data-conversation-event-id={message.event.id} className="conversation-message user">{Boolean(message.event.payload.parent_instruction) && <small className="conversation-parent-instruction">来自父会话的指令</small>}<MessageAttachments attachments={eventAttachments(message.event)} references={message.event.payload.conversation_references} workspaceReferences={message.event.payload.workspace_references} annotations={eventAnnotations(message.event)} onOpen={onOpenAttachment} onOpenReference={reference => { if (onOpenConversationReference) onOpenConversationReference(reference); else setViewingReference(reference); }} onOpenWorkspaceReference={onOpenWorkspaceReference} onOpenAnnotation={locateAnnotation} conversationName={conversationName} imageUrl={attachmentImageUrl}/>{(() => {
                   const asked = typeof message.event.payload.answered_question === 'string' ? message.event.payload.answered_question.trim() : '';
                   if (!asked) return message.content && <div className="conversation-message-content"><MessageMarkdown preserveLiteralTrailingBackslashContinuations>{message.content}</MessageMarkdown></div>;

@@ -297,3 +297,45 @@
 .fact-gates{display:grid;gap:6px;margin-top:8px}.gate-item{display:grid;gap:4px;border-radius:6px;background:#0f172a;padding:8px 10px}.gate-item.gate-passed{border-left:3px solid #22c55e}.gate-item.gate-blocked{border-left:3px solid #f97316}.gate-decision{color:#f8fafc;font:600 11px/1.35 'DM Mono',ui-monospace,monospace;text-transform:uppercase}.gate-policy{color:#64748b;font:10px 'DM Mono',ui-monospace,monospace;margin-top:2px}.gate-summary{color:#cbd5e1;font-size:11px;line-height:1.5;margin-top:4px}
 .conversation-message.case-facts .conversation-message-meta{position:absolute;right:8px;bottom:-29px;color:#929a95}
 .conversation-goal-status[data-dismissed] .conversation-goal-status-preview{display:none!important}
+
+/* Platform facts: streamlined event notifications with system context */
+.conversation-message.platform-facts{max-width:min(92%,780px);border-radius:10px;background:#f4f8f5;border:1px solid #c9dccf;padding:12px 14px}
+.platform-facts-summary{display:grid;gap:8px}
+.platform-facts-header{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.platform-facts-badge{display:inline-flex;align-items:center;border-radius:5px;background:#38bdf815;padding:3px 9px;color:#0e7490;font:600 11px/1.4 'DM Mono',ui-monospace,monospace;white-space:nowrap}
+.platform-facts-nodes{color:#475f55;font:500 11px/1.4 inherit;white-space:nowrap}
+.platform-facts-stage{color:#78857e;font:11px/1.4 'DM Mono',ui-monospace,monospace}
+.platform-facts-content{color:#39473e;font-size:13px;line-height:1.6}
+.platform-facts-content p{margin:0 0 6px}
+.platform-facts-content p:last-child{margin-bottom:0}
+.platform-facts-toggle{border:0;border-radius:6px;background:#e8f3ea;padding:4px 10px;color:#2f7a52;font:500 11px/1.4 inherit;cursor:pointer;transition:background .15s ease}
+.platform-facts-toggle:hover,.platform-facts-toggle:focus-visible{background:#d4ebe0;outline:0}
+.platform-facts-toggle[aria-expanded="true"]{background:#c6e4d4}
+.platform-facts-details{margin-top:10px;padding-top:10px;border-top:1px solid #d7e5da}
+.platform-facts-note{margin-bottom:8px;color:#59665e;font-size:11px;line-height:1.5}
+.platform-facts-list{display:grid;gap:6px}
+.platform-fact-item{border-radius:6px;background:#fff;border:1px solid #d7e5da;padding:8px 10px}
+.platform-fact-type{color:#205d3c;font:600 11px/1.35 'DM Mono',ui-monospace,monospace;text-transform:uppercase}
+.platform-fact-node{color:#59665e;font-size:11px;margin-top:2px}
+.conversation-message.platform-facts .conversation-message-meta{margin-top:8px;padding-top:4px;border-top:1px solid #e8f0ea80;color:#849087}
+
+/* Platform facts: streamlined event notifications with system context */
+.conversation-message.platform-facts{max-width:min(92%,780px);border-radius:10px;background:#f4f8f5;border:1px solid #c9dccf;padding:12px 14px}
+.platform-facts-summary{display:grid;gap:8px}
+.platform-facts-header{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.platform-facts-badge{display:inline-flex;align-items:center;border-radius:5px;background:#38bdf815;padding:3px 9px;color:#0e7490;font:600 11px/1.4 'DM Mono',ui-monospace,monospace;white-space:nowrap}
+.platform-facts-nodes{color:#475f55;font:500 11px/1.4 inherit;white-space:nowrap}
+.platform-facts-stage{color:#78857e;font:11px/1.4 'DM Mono',ui-monospace,monospace}
+.platform-facts-content{color:#39473e;font-size:13px;line-height:1.6}
+.platform-facts-content p{margin:0 0 6px}
+.platform-facts-content p:last-child{margin-bottom:0}
+.platform-facts-toggle{border:0;border-radius:6px;background:#e8f3ea;padding:4px 10px;color:#2f7a52;font:500 11px/1.4 inherit;cursor:pointer;transition:background .15s ease}
+.platform-facts-toggle:hover,.platform-facts-toggle:focus-visible{background:#d4ebe0;outline:0}
+.platform-facts-toggle[aria-expanded="true"]{background:#c6e4d4}
+.platform-facts-details{margin-top:10px;padding-top:10px;border-top:1px solid #d7e5da}
+.platform-facts-note{margin-bottom:8px;color:#59665e;font-size:11px;line-height:1.5}
+.platform-facts-list{display:grid;gap:6px}
+.platform-fact-item{border-radius:6px;background:#fff;border:1px solid #d7e5da;padding:8px 10px}
+.platform-fact-type{color:#205d3c;font:600 11px/1.35 'DM Mono',ui-monospace,monospace;text-transform:uppercase}
+.platform-fact-node{color:#59665e;font-size:11px;margin-top:2px}
+.conversation-message.platform-facts .conversation-message-meta{margin-top:8px;padding-top:4px;border-top:1px solid #e8f0ea80;color:#849087}
