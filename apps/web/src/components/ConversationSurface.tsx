@@ -513,7 +513,7 @@ function itemsFor(event: OpenHandsConversationEvent, taskRetryError = false): It
       return [{ event, kind: 'platform-facts', title: '平台事实通知', content: displayContent }];
     }
 
-    // V3 case facts: structured rendering instead of raw JSON 
+    // V3 case facts: structured rendering instead of raw JSON
     if (isUser && event.payload.case_facts && typeof event.payload.case_facts === 'object') {
       const caseFacts = event.payload.case_facts as Record<string, unknown>;
       if (caseFacts.version === 3 && Array.isArray(caseFacts.facts)) {
