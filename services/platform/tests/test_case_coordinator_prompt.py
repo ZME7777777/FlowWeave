@@ -8,7 +8,7 @@ from flowweave.modules.cases.application.flow_tools import FlowActionArguments
 
 
 def _prompt() -> str:
-    return coordination._prompt({"name": "场景", "case_id": "case-1"}, "workspace-1", "round-1")
+    return coordination._rules()
 
 
 def test_prompt_maps_each_node_state_to_the_action_that_fits_it() -> None:

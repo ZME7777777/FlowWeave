@@ -13,11 +13,13 @@ test('Platform fact notifications keep the coordinator process in one activity g
   const marker = '---FLOWWEAVE_MESSAGE_CONTEXT_V6---\n' + JSON.stringify({
     version: 6, case_id: 'case-1', current_case_row_version: 1,
     current_user_request: { content: '场景收到 2 条平台事实（节点 collect）。' },
-    platform_facts: [{ fact_type: 'GATE_EVALUATED', node_key: 'collect', stage_key: 'stage-1' }, { fact_type: 'NODE_ACCEPTED', node_key: 'collect', stage_key: 'stage-1' }],
+    platform_facts: [{ fact_type: 'GATE_EVALUATED', node_key: 'collect', stage_key: 'stage-1', node_attempt_id: 'attempt-1', gates: [{ policy_id: '__platform_output_contract__', stage: 'END', decision: 'PASS' }] }, { fact_type: 'NODE_ACCEPTED', node_key: 'collect', stage_key: 'stage-1' }],
   });
   const call = (id: string, parent: string, text: string) => ({ id, event_type: 'TOOL_CALL', payload: { source: 'agent', parent_id: parent, action_id: id, tool_call_id: id + '-call', event_name: 'TerminalAction', tool_name: 'terminal', content: text, details: { command: 'pwd' }, timestamp: '2026-10-12T10:00:10Z' } });
   const events = [
-    { id: 'facts-user', event_type: 'MESSAGE', payload: { source: 'user', parent_id: '__root__', content: marker, timestamp: initialTimestamp } },
+    { id: 'snapshot-user', event_type: 'MESSAGE', payload: { source: 'user', parent_id: '__root__', content: '---FLOWWEAVE_MESSAGE_CONTEXT_V6---\n' + JSON.stringify({ version: 6, case_id: 'case-1', current_user_request: { content: '你是场景“演示”的协调 Agent。' }, platform_facts: [{ fact_type: 'CASE_SNAPSHOT', working_directory: '/runtime/x', snapshot: { name: '演示', objective: '验证', stages: [{}, {}], materials: [{}] } }] }), timestamp: '2026-10-12T09:58:00Z' } },
+    { id: 'snapshot-reply', event_type: 'MESSAGE', payload: { source: 'agent', parent_id: 'snapshot-user', content: '已读取场景', timestamp: '2026-10-12T09:58:30Z' } },
+    { id: 'facts-user', event_type: 'MESSAGE', payload: { source: 'user', parent_id: 'snapshot-reply', content: marker, timestamp: initialTimestamp } },
     call('facts-action-1', 'facts-user', '核对状态'),
     call('facts-action-2', 'facts-action-1', '读取会话'),
     call('facts-action-3', 'facts-action-2', '更新清单'),
@@ -54,10 +56,23 @@ test('Platform fact notifications keep the coordinator process in one activity g
   await page.getByRole('button', { name: '进入工作空间' }).click();
   await page.goto(`/agent/conversations/${conversation.id}`);
 
-  await expect(page.locator('.conversation-message-platform-fact')).toHaveCount(2);
-  await expect(page.locator('.conversation-message-platform-fact').first()).toContainText('门禁结果');
-  await expect(page.locator('.conversation-message-platform-fact').first()).toContainText('collect');
+  await expect(page.locator('.conversation-message-platform-fact', { hasText: '场景快照' })).toContainText('2 个阶段 · 1 份资料');
+  const chips = page.locator('.conversation-message-platform-fact', { hasNotText: '场景快照' });
+  await expect(chips).toHaveCount(2);
+  await expect(chips.first()).toContainText('门禁结果');
   await expect(page.getByText('FLOWWEAVE_MESSAGE_CONTEXT')).toHaveCount(0);
-  await expect(page.locator('.conversation-turn')).toHaveCount(1);
+  // A chip opens the identities behind it; Esc and an outside click both close it.
+  await chips.first().click();
+  const popover = page.locator('.platform-fact-popover');
+  await expect(popover).toBeVisible();
+  await expect(popover).toContainText('attempt-1');
+  await expect(popover).toContainText('PASS');
+  await page.keyboard.press('Escape');
+  await expect(popover).toHaveCount(0);
+  await chips.nth(1).click();
+  await expect(popover).toBeVisible();
+  await page.mouse.click(5, 5);
+  await expect(popover).toHaveCount(0);
+  await expect(page.locator('.conversation-turn')).toHaveCount(2);
   await expect(page.locator('.conversation-activity-group')).toHaveCount(1);
 });

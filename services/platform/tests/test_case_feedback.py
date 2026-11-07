@@ -40,10 +40,15 @@ def event_payload(message: str) -> dict:
 
 
 def test_event_message_is_compact_and_rules_live_in_startup_prompt():
-    prompt = coordination._prompt({"name": "场景", "case_id": "c1"}, "w1", "r1")
-    rules = ("read_case_node_session", "read_case_material", "保存的会话配置变更供后续轮次使用")
-    for rule in rules:
-        assert rule in prompt
+    rules = coordination._rules()
+    first = coordination._prompt({"name": "场景", "case_id": "c1"}, "w1", "r1")
+    assert "read_case_node_session" not in first and len(first) < len(rules) // 4
+    for rule in (
+        "read_case_node_session",
+        "read_case_material",
+        "保存的会话配置变更供后续轮次使用",
+    ):
+        assert rule in rules
 
 
 @pytest.fixture

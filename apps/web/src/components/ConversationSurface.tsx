@@ -14,25 +14,65 @@ import { ConversationTurnWindow } from './ConversationTurnWindow';
 import { useConversationTurnWindow, type ConversationTurnLayouts } from './useConversationTurnWindow';
 import './conversation-surface.css';
 
-type PlatformFact = { fact_type?: string; node_key?: string; gates?: Array<{ decision?: string }> };
+type PlatformFact = {
+  fact_type?: string; node_key?: string; gates?: Array<{ policy_id?: string; stage?: string; decision?: string; error_code?: string }>;
+  snapshot?: { stages?: unknown[]; materials?: unknown[]; objective?: string; name?: string };
+  [key: string]: unknown;
+};
 
 const PLATFORM_FACT_LABELS: Record<string, string> = {
   GATE_EVALUATED: '门禁结果', ARTIFACT_REGISTERED: '产物登记', NODE_ACCEPTED: '节点已接受', NODE_REJECTED: '节点被拒绝',
   NODE_EXECUTION_FINISHED: '节点执行结束', EXECUTION_FAILED: '执行失败', REVIEW_REQUIRED: '需要复核',
   MATERIALS_CHANGED: '资料变更', SESSION_CONFIG_CHANGED: '会话配置变更', CASE_RESUMED: '场景恢复', CASE_START_REQUESTED: '请求启动',
+  CASE_SNAPSHOT: '场景快照',
+};
+const PLATFORM_FACT_FIELDS: Record<string, string> = {
+  stage_key: '阶段', node_key: '节点', node_run_id: '节点运行', node_attempt_id: '节点尝试', execution_flow_run_id: '执行记录',
+  candidate_output_set_id: '候选输出', artifact_version_id: '产物版本', resume_note: '恢复说明', instruction: '说明', working_directory: '工作目录',
 };
 
-/** Platform events read like attachments: a short line plus one chip per fact, no raw JSON. */
+function platformFactDetail(fact: PlatformFact): string {
+  if (fact.fact_type === 'CASE_SNAPSHOT') return `${fact.snapshot?.stages?.length ?? 0} 个阶段 · ${fact.snapshot?.materials?.length ?? 0} 份资料`;
+  const decisions = (fact.gates ?? []).map(gate => gate.decision).filter(Boolean);
+  return [fact.node_key, decisions.length ? decisions.join('/') : undefined].filter(Boolean).join(' · ');
+}
+
+/** Platform events read like attachments: one chip per fact, click for the identities behind it. */
 function PlatformFactChips({ facts }: { facts: PlatformFact[] }) {
+  const [openIndex, setOpenIndex] = useState<number>();
+  const anchors = useRef(new Map<number, HTMLButtonElement>());
+  const popover = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (openIndex === undefined) return;
+    const close = () => setOpenIndex(undefined);
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); close(); } };
+    const onPointer = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (popover.current?.contains(target) || anchors.current.get(openIndex)?.contains(target)) return;
+      close();
+    };
+    document.addEventListener('keydown', onKey, true);
+    document.addEventListener('pointerdown', onPointer, true);
+    return () => { document.removeEventListener('keydown', onKey, true); document.removeEventListener('pointerdown', onPointer, true); };
+  }, [openIndex]);
+  const active = openIndex === undefined ? undefined : facts[openIndex];
+  const rows = active ? Object.entries(PLATFORM_FACT_FIELDS).flatMap(([key, label]) => typeof active[key] === 'string' && active[key] ? [[label, active[key] as string] as const] : []) : [];
   return <div className="conversation-message-attachments" aria-label="平台事实">
     {facts.map((fact, index) => {
       const type = fact.fact_type ?? '';
-      const decisions = (fact.gates ?? []).map(gate => gate.decision).filter(Boolean);
-      const detail = [fact.node_key, decisions.length ? decisions.join('/') : undefined].filter(Boolean).join(' · ');
-      return <span key={index} className="conversation-message-attachment conversation-message-platform-fact" title={type}>
+      const detail = platformFactDetail(fact);
+      return <button type="button" key={index} ref={element => { if (element) anchors.current.set(index, element); else anchors.current.delete(index); }}
+        className="conversation-message-attachment conversation-message-platform-fact" aria-haspopup="dialog" aria-expanded={openIndex === index}
+        title={`查看${PLATFORM_FACT_LABELS[type] ?? type}详情`} onClick={() => setOpenIndex(openIndex === index ? undefined : index)}>
         <ClipboardList size={16}/><span><b>{PLATFORM_FACT_LABELS[type] ?? type}</b>{detail && <small>{detail}</small>}</span>
-      </span>;
+      </button>;
     })}
+    {active && openIndex !== undefined && <ViewportPopover ref={popover} anchor={() => anchors.current.get(openIndex)} gap={6} className="platform-fact-popover" role="dialog" aria-label={`${PLATFORM_FACT_LABELS[active.fact_type ?? ''] ?? active.fact_type}详情`}>
+      <header>{PLATFORM_FACT_LABELS[active.fact_type ?? ''] ?? active.fact_type}</header>
+      {active.snapshot && <dl><dt>场景</dt><dd>{active.snapshot.name}</dd>{active.snapshot.objective && <><dt>目标</dt><dd>{active.snapshot.objective}</dd></>}</dl>}
+      {(active.gates?.length ?? 0) > 0 && <ul>{active.gates!.map((gate, index) => <li key={index} className={`gate-${String(gate.decision ?? '').toLowerCase()}`}><b>{gate.decision}</b><span>{gate.policy_id}</span><small>{gate.stage}{gate.error_code ? ` · ${gate.error_code}` : ''}</small></li>)}</ul>}
+      {rows.length > 0 && <dl>{rows.map(([label, value]) => <Fragment key={label}><dt>{label}</dt><dd title={value}>{value}</dd></Fragment>)}</dl>}
+    </ViewportPopover>}
   </div>;
 }
 

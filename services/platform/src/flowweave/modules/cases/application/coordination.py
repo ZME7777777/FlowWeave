@@ -61,13 +61,13 @@ def _snapshot(item: Case, stages: list[CaseStage]) -> dict[str, Any]:
     )
 
 
-def _prompt(snapshot: dict[str, Any], workspace_id: str, round_id: str) -> str:
+_PROMPT_MARKER = "---FLOWWEAVE_MESSAGE_CONTEXT_V6---\n"
+
+
+def _rules() -> str:
+    """Standing coordinator rules. They never change per round, so they ride in the
+    conversation's system context instead of being repeated in the first message."""
     return (
-        f"你是场景“{snapshot['name']}”的协调 Agent。本协调轮次：{round_id}。\n"
-        "以下是本轮启动时冻结的场景目标、说明、完整有序路径与资料目录，资料正文按需读取。\n"
-        + json.dumps(snapshot, ensure_ascii=False, indent=2)
-        + f"\n工作目录：{user_runtime_project_root(workspace_id)}"
-        f"/.flowweave/cases/{snapshot['case_id']}。\n"
         "case.toml 是平台投影的最新场景状态，memory.md 用于可复用工作记忆；"
         "启动快照可能过时，行动前必须核对最新事实。LINK 是资料原始链接，FILE 是本场景资料路径。\n"
         "先判断目标、资料与节点输入是否匹配；会话已启动不代表流程已启动或业务输入已满足。"
@@ -155,6 +155,27 @@ def _prompt(snapshot: dict[str, Any], workspace_id: str, round_id: str) -> str:
         "事实作为新消息追加到本会话（即使你正在工作也会在下一步收到）并唤醒你。没有新事实说明节点"
         "仍在运行，结束本轮是正常且被期待的。"
     )
+
+
+def _prompt(snapshot: dict[str, Any], workspace_id: str, round_id: str) -> str:
+    """First message: only this round's frozen facts, as a snapshot the UI shows as a chip."""
+    payload = {
+        "version": 6,
+        "case_id": snapshot["case_id"],
+        "current_user_request": {
+            "content": f"你是场景“{snapshot['name']}”的协调 Agent，本协调轮次：{round_id}。",
+        },
+        "platform_facts": [
+            {
+                "fact_type": "CASE_SNAPSHOT",
+                "snapshot": snapshot,
+                "working_directory": (
+                    f"{user_runtime_project_root(workspace_id)}/.flowweave/cases/{snapshot['case_id']}"
+                ),
+            }
+        ],
+    }
+    return _PROMPT_MARKER + json.dumps(payload, ensure_ascii=False)
 
 
 def reserve_control_round(
@@ -315,6 +336,10 @@ def deliver_control_round(db: Session, round_id: str) -> None:
                 capability_version_ids=tuple(config["capability_version_ids"]),
                 credential_ids=tuple(config["credential_ids"]),
                 content=entry.initial_prompt,
+                # Rounds created before the split already carry the rules in their prompt.
+                system_message_suffix_append=(
+                    _rules() if entry.initial_prompt.startswith(_PROMPT_MARKER) else ""
+                ),
                 idempotency_key=f"case-round:{entry.id}",
             )
             if str(created["conversation"]["id"]) != entry.binding_id:
