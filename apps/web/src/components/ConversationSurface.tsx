@@ -1,6 +1,6 @@
 import { ViewportPopover } from './ViewportPopover';
 import { BookOpen, Box, Check, CircleCheck, Circle, MessageCirclePlus, MessageCircleQuestion, ChevronDown, ChevronRight, CircleAlert, ClipboardList, Copy, ExternalLink, Eye, FileCode2, FileCog, FileJson, FilePenLine, FilePlus2, FileText, FileType2, GitFork, Link, LoaderCircle, PanelRightOpen, PanelTop, Pencil, PlugZap, Quote, Search, ShieldCheck, Sparkles, SquareTerminal, Target, Workflow, Wrench } from 'lucide-react';
-import { createContext, Fragment, lazy, useContext, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
+import { createContext, Fragment, useState, lazy, useContext, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
 import type { AgentActivitySummary, AgentAttachment, AgentConversationAnnotation, AgentConversationReference, AgentWorkspaceReference, OpenHandsConversationEvent, RuntimeTaskControlSnapshot } from '../types';
 import { SubagentAvatar } from './SubagentAvatar';
 import { FileTypeIcon } from './FileTypeIcon';
@@ -24,6 +24,11 @@ type PlatformFact = {
 /** A host that can open what a platform fact refers to returns the action for that fact, or nothing. */
 export const PlatformFactContext = createContext<(fact: Record<string, unknown>) => (() => void) | undefined>(() => undefined);
 
+
+const PLATFORM_FACT_FIELDS: Record<string, string> = {
+  node_key: '节点', stage_key: '阶段', node_attempt_id: '尝试', execution_flow_run_id: '执行',
+  artifact_version_id: '产物版本', field_key: '字段', version_no: '版本号',
+};
 const PLATFORM_FACT_LABELS: Record<string, string> = {
   GATE_EVALUATED: '门禁结果', ARTIFACT_REGISTERED: '产物登记', NODE_ACCEPTED: '节点已接受', NODE_REJECTED: '节点被拒绝',
   NODE_EXECUTION_FINISHED: '节点执行结束', EXECUTION_FAILED: '执行失败', REVIEW_REQUIRED: '需要复核',
@@ -51,17 +56,76 @@ function platformChips(facts: PlatformFact[]): PlatformChip[] {
   });
 }
 
-/** Platform events read like attachments: one named chip per fact, and a click opens what it refers to. */
+/** Platform events: named chips with popover details and optional jump-to-target. */
 function PlatformFactChips({ facts }: { facts: PlatformFact[] }) {
+  const [openKey, setOpenKey] = useState<string | undefined>(undefined);
+  const anchors = useRef(new Map<string, HTMLElement>());
+  const popover = useRef<HTMLDivElement>(null);
   const resolve = useContext(PlatformFactContext);
+
+  useEffect(() => {
+    if (openKey === undefined) return;
+    const close = () => setOpenKey(undefined);
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') close(); };
+    const onPointer = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (popover.current?.contains(target) || anchors.current.get(openKey)?.contains(target)) return;
+      close();
+    };
+    document.addEventListener('keydown', onKey, true);
+    document.addEventListener('pointerdown', onPointer, true);
+    return () => { document.removeEventListener('keydown', onKey, true); document.removeEventListener('pointerdown', onPointer, true); };
+  }, [openKey]);
+
+  const chips = platformChips(facts);
+  const active = chips.find(chip => chip.key === openKey);
+  const { fact } = active ?? {};
+  const rows = fact ? Object.entries(PLATFORM_FACT_FIELDS).flatMap(([key, label]) =>
+    typeof fact[key] === 'string' && fact[key] ? [[label, fact[key] as string] as const] : []
+  ) : [];
+  const jumpTarget = fact ? resolve(fact) : undefined;
+
   return <div className="conversation-message-attachments" aria-label="平台事实">
-    {platformChips(facts).map(chip => {
-      const open = resolve(chip.fact);
-      const body = <><ClipboardList size={16}/><span><b>{chip.title}</b>{chip.detail && <small>{chip.detail}</small>}</span>{open && <ExternalLink size={13}/>}</>;
-      return open
-        ? <button type="button" key={chip.key} className="conversation-message-attachment conversation-message-platform-fact" title={`打开：${chip.title}`} onClick={open}>{body}</button>
-        : <span key={chip.key} className="conversation-message-attachment conversation-message-platform-fact static">{body}</span>;
-    })}
+    {chips.map(chip => (
+      <button type="button" key={chip.key} ref={element => {
+        if (element) anchors.current.set(chip.key, element);
+        else anchors.current.delete(chip.key);
+      }}
+        className="conversation-message-attachment conversation-message-platform-fact"
+        aria-haspopup="dialog" aria-expanded={openKey === chip.key}
+        title={`查看 ${chip.title} 详情`}
+        onClick={() => setOpenKey(openKey === chip.key ? undefined : chip.key)}>
+        <ClipboardList size={16}/>
+        <span><b>{chip.title}</b>{chip.detail && <small>{chip.detail}</small>}</span>
+      </button>
+    ))}
+    {active && openKey && <ViewportPopover ref={popover} anchor={() => anchors.current.get(openKey)} gap={6}
+      className="platform-fact-popover" role="dialog" aria-label={`${active.title}详情`}>
+      <header>{active.title}</header>
+      {fact?.snapshot && typeof fact.snapshot === 'object' && <dl>
+        <dt>场景</dt><dd>{(fact.snapshot as { name?: string }).name}</dd>
+        {(fact.snapshot as { objective?: string }).objective && <>
+          <dt>目标</dt><dd>{(fact.snapshot as { objective?: string }).objective}</dd>
+        </>}
+      </dl>}
+      {(fact?.gates?.length ?? 0) > 0 && <ul>
+        {fact!.gates!.map((gate, index) => (
+          <li key={index} className={`gate-${String(gate.decision ?? '').toLowerCase()}`}>
+            <b>{GATE_DECISIONS[gate.decision ?? ''] ?? gate.decision}</b>
+            <span>{gate.label ?? gate.policy_id}</span>
+            <small>{gate.stage}{gate.error_code ? ` · ${gate.error_code}` : ''}</small>
+          </li>
+        ))}
+      </ul>}
+      {rows.length > 0 && <dl>{rows.map(([label, value]) => (
+        <Fragment key={label}><dt>{label}</dt><dd title={value}>{value}</dd></Fragment>
+      ))}</dl>}
+      {jumpTarget && <footer className="platform-fact-popover-footer">
+        <button type="button" className="secondary" onClick={() => { setOpenKey(undefined); jumpTarget(); }}>
+          <ExternalLink size={14}/>打开节点会话
+        </button>
+      </footer>}
+    </ViewportPopover>}
   </div>;
 }
 

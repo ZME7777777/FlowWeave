@@ -57,15 +57,18 @@ test('Platform fact notifications keep the coordinator process in one activity g
   await page.goto(`/agent/conversations/${conversation.id}`);
 
   await expect(page.locator('.conversation-message-platform-fact', { hasText: '场景快照' })).toContainText('2 个阶段 · 1 份资料');
-  // Each gate and artifact is named; outside a Case host nothing can be opened, so chips are not buttons.
-  const chips = page.locator('.conversation-message-platform-fact', { hasNotText: '场景快照' });
-  await expect(chips).toHaveCount(3);
-  await expect(chips.nth(0)).toContainText('平台交付校验');
-  await expect(chips.nth(0)).toContainText('采集 · 通过');
-  await expect(chips.nth(1)).toContainText('完成门禁 1');
-  await expect(chips.nth(1)).toContainText('未通过');
-  await expect(chips.nth(2)).toContainText('report v2');
-  await expect(page.locator('button.conversation-message-platform-fact')).toHaveCount(0);
+  // Each gate and artifact is named; the first turn has a snapshot chip, the second has 2 gates + 1 artifact.
+  const chips = page.locator('.conversation-message-platform-fact');
+  await expect(chips).toHaveCount(4);  // 1 snapshot + 2 gates + 1 artifact
+  const nonSnapshot = chips.filter({ hasNotText: '场景快照' });
+  await expect(nonSnapshot).toHaveCount(3);
+  await expect(nonSnapshot.nth(0)).toContainText('平台交付校验');
+  await expect(nonSnapshot.nth(0)).toContainText('采集 · 通过');
+  await expect(nonSnapshot.nth(1)).toContainText('完成门禁 1');
+  await expect(nonSnapshot.nth(1)).toContainText('未通过');
+  await expect(nonSnapshot.nth(2)).toContainText('report v2');
+  // Chips are buttons (open popover), but jump-target button appears only in Case host.
+  await expect(page.locator('button.conversation-message-platform-fact')).toHaveCount(4);
   await expect(page.getByText('FLOWWEAVE_MESSAGE_CONTEXT')).toHaveCount(0);
   await expect(page.locator('.conversation-turn')).toHaveCount(2);
   await expect(page.locator('.conversation-activity-group')).toHaveCount(1);
