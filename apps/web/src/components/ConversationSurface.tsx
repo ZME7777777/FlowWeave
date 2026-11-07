@@ -715,7 +715,9 @@ function turnsFor(events: OpenHandsConversationEvent[]): Turn[] {
       taskActionForAgentError(event, taskActionsById, taskActionsByToolCallId),
     );
     for (const item of itemsFor(event, taskRetryError)) {
-      if (item.kind === 'user') {
+      // Platform fact notifications are user-source messages with their own card,
+      // but they still open the turn that owns the coordinator's following process.
+      if (item.kind === 'user' || item.kind === 'case-facts' || item.kind === 'platform-facts') {
         const renderKey = typeof item.event.payload._flowweave_render_key === 'string'
           ? item.event.payload._flowweave_render_key
           : item.event.id;

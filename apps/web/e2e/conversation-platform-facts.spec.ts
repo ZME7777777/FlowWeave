@@ -1,0 +1,60 @@
+import { expect, test } from '@playwright/test';
+
+const initialTimestamp = '2026-10-12T09:59:00Z';
+
+test('Platform fact notifications keep the coordinator process in one activity group', async ({ page }) => {
+  let authenticated = false;
+  const user = { id: 'facts-turn-user', username: 'facts-turn-user', role: 'USER', is_super_admin: false };
+  const workspace = { id: 'facts-turn-workspace', display_name: '事实回合工作区', desired_state: 'RUNNING', updated_at: initialTimestamp };
+  const conversation = {
+    id: 'facts-turn-conversation', display_title: '事实回合', title_state: 'MANUAL', lifecycle: 'ACTIVE',
+    streaming_callback_ready: true, write_available: true, execution_status: 'idle', created_at: initialTimestamp, updated_at: initialTimestamp,
+  };
+  const marker = '---FLOWWEAVE_MESSAGE_CONTEXT_V6---\n' + JSON.stringify({
+    version: 6, case_id: 'case-1', current_case_row_version: 1,
+    current_user_request: { content: '场景收到 2 条平台事实（节点 collect）。' },
+    platform_facts: [{ fact_type: 'GATE_EVALUATED', node_key: 'collect', stage_key: 'stage-1' }, { fact_type: 'NODE_ACCEPTED', node_key: 'collect', stage_key: 'stage-1' }],
+  });
+  const call = (id: string, parent: string, text: string) => ({ id, event_type: 'TOOL_CALL', payload: { source: 'agent', parent_id: parent, action_id: id, tool_call_id: id + '-call', event_name: 'TerminalAction', tool_name: 'terminal', content: text, details: { command: 'pwd' }, timestamp: '2026-10-12T10:00:10Z' } });
+  const events = [
+    { id: 'facts-user', event_type: 'MESSAGE', payload: { source: 'user', parent_id: '__root__', content: marker, timestamp: initialTimestamp } },
+    call('facts-action-1', 'facts-user', '核对状态'),
+    call('facts-action-2', 'facts-action-1', '读取会话'),
+    call('facts-action-3', 'facts-action-2', '更新清单'),
+  ];
+
+  const batch = { events, next_cursor: 'facts-action-3', history_cursor: null, result: { status: 'COMPLETED' } };
+
+  await page.routeWebSocket('**/agent-workspaces/**/stream', () => undefined);
+  await page.route('**/api/v1/**', async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    if (path.endsWith('/auth/me')) return authenticated ? json(user) : json({ error: { code: 'AUTHENTICATION_REQUIRED', message: '请先登录' } }, 401);
+    if (path.endsWith('/auth/login')) { authenticated = true; return json(user); }
+    if (path.endsWith('/agent-workspaces/default')) return json(workspace);
+    if (path.endsWith('/runtime')) return json({ state: 'ACTIVE', write_available: true, updated_at: initialTimestamp });
+    if (path.endsWith('/conversations')) return json({ items: [conversation], next_cursor: null });
+    if (path.endsWith('/hydration')) return json({ events: batch, context: { model_name: 'test-model', window_tokens: 128_000, used_tokens: 100, usage_current: true }, readiness: { ready: true, execution_status: 'idle' } });
+    if (path.endsWith('/events')) return json(batch);
+    if (path.endsWith('/input-readiness')) return json({ ready: true, execution_status: 'idle' });
+    if (path.endsWith('/pending-confirmation')) return json({ pending: false });
+    if (path.endsWith('/context')) return json({ model_name: 'test-model', window_tokens: 128_000, used_tokens: 100, usage_current: true });
+    if (path.endsWith('/work-directories')) return json({ root: { kind: 'ROOT', display_name: '根工作区', working_directory: '/runtime/workspace/project' }, items: [] });
+    if (path.endsWith('/workspace')) return json({ root: '/runtime/workspace/project', scope: { kind: 'ROOT', display_name: '根工作区' }, working_directory: '/runtime/workspace/project', work_directory: null, files: [], repositories: [], runtime: {}, ide: { workspace_path: '/runtime/workspace/project', gateway: { supported: false, status: '不可用', note: '' } } });
+    if (path.endsWith('/model-providers')) return json([{ id: 'facts-turn-provider', name: '测试模型', connection_state: 'CONNECTED', models: [{ model_name: 'test-model', enabled: true, is_default: true }] }]);
+    if (path.endsWith('/capabilities') || path.endsWith('/capability-collections')) return json([]);
+    if (path.includes('/conversations/') && request.method() === 'GET') return json(conversation);
+    return json({ error: { code: 'RESOURCE_NOT_FOUND', message: 'not found' } }, 404);
+  });
+
+  await page.goto('/');
+  await page.getByLabel('账号').fill(user.username);
+  await page.getByLabel('密码').fill('test-password');
+  await page.getByRole('button', { name: '进入工作空间' }).click();
+  await page.goto(`/agent/conversations/${conversation.id}`);
+
+  await expect(page.locator('.platform-facts')).toHaveCount(1);
+  await expect(page.locator('.conversation-turn')).toHaveCount(1);
+  await expect(page.locator('.conversation-activity-group')).toHaveCount(1);
+});
