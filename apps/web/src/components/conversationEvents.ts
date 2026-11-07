@@ -11,6 +11,9 @@ export function isFlowWeaveInternalProtocolMessage(value: string): boolean {
   return INTERNAL_PROTOCOL_MARKER.test(value.trimStart());
 }
 
+// Coordinator start prompts written before the rules moved to the system context.
+const LEGACY_CASE_PROMPT = /^你是场景“([\s\S]+?)”的协调 Agent。本协调轮次：([^。\s]+)。\n以下是本轮启动时冻结的[^\n]*\n([\s\S]+?)\n工作目录：([^\n]+?)。\n/;
+
 const APPENDED_PROTOCOL_MARKER = /\n\s*\[FLOWWEAVE_[A-Z0-9_]+\](?:\r?\n|$)/;
 
 export function projectFlowWeaveMessageContext(event: OpenHandsConversationEvent): OpenHandsConversationEvent {
@@ -19,6 +22,22 @@ export function projectFlowWeaveMessageContext(event: OpenHandsConversationEvent
   // Startup requests append platform gate/result contracts after the real prompt;
   // show only the prompt and keep the raw event untouched.
   const source = String(event.payload.source ?? '').toLowerCase();
+  const legacy = (source === 'user' || source === 'human') ? LEGACY_CASE_PROMPT.exec(content) : null;
+  if (legacy && typeof event.payload.display_content !== 'string') {
+    try {
+      const snapshot: unknown = JSON.parse(legacy[3]);
+      if (snapshot && typeof snapshot === 'object') {
+        return {
+          ...event,
+          payload: {
+            ...event.payload,
+            display_content: `你是场景“${legacy[1]}”的协调 Agent，本协调轮次：${legacy[2]}。`,
+            platform_facts: [{ fact_type: 'CASE_SNAPSHOT', snapshot, working_directory: legacy[4] }],
+          },
+        };
+      }
+    } catch { /* not the legacy shape: show as typed */ }
+  }
   const appended = APPENDED_PROTOCOL_MARKER.exec(content);
   if ((source === 'user' || source === 'human') && appended && appended.index > 0 && typeof event.payload.display_content !== 'string') {
     const visible = content.slice(0, appended.index).trim();
