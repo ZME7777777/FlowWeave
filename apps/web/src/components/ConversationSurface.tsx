@@ -127,14 +127,16 @@ function PlatformFactChips({ facts }: { facts: PlatformFact[] }) {
           <dt>目标</dt><dd>{(fact.snapshot as { objective?: string }).objective}</dd>
         </>}
       </dl>}
-      {(fact?.gates?.length ?? 0) > 0 && <ul>
+      {(fact?.gates?.length ?? 0) > 0 && <ul className="platform-fact-gates">
         {fact!.gates!.map((gate, index) => {
           const reason = (gate as any).reason || gate.error_code || '';
           return (
             <li key={index} className={`gate-${String(gate.decision ?? '').toLowerCase()}`}>
-              <b>{GATE_DECISIONS[gate.decision ?? ''] ?? gate.decision}</b>
-              <span>{gate.label ?? gate.policy_id}</span>
-              {reason && <p>{reason}</p>}
+              <div className="gate-header">
+                <b>{GATE_DECISIONS[gate.decision ?? ''] ?? gate.decision}</b>
+                <span>{gate.label ?? gate.policy_id}</span>
+              </div>
+              {reason && <div className="gate-reason">{reason}</div>}
             </li>
           );
         })}
@@ -143,19 +145,18 @@ function PlatformFactChips({ facts }: { facts: PlatformFact[] }) {
         <Fragment key={label}><dt>{label}</dt><dd title={value}>{value}</dd></Fragment>
       ))}</dl>}
       {(fact as any)?.artifact_uri && <div className="platform-fact-artifact-content">
+        <div className="artifact-label">链接</div>
         <a href={(fact as any).artifact_uri} target="_blank" rel="noopener noreferrer">{(fact as any).artifact_uri}</a>
       </div>}
       {(fact as any)?.artifact_content && <div className="platform-fact-artifact-content">
+        <div className="artifact-label">内容</div>
         <pre>{(fact as any).artifact_content}</pre>
       </div>}
       {(fact as any)?.artifact_storage_key && <div className="platform-fact-artifact-content">
-        <small>文件大小：{Math.round((fact as any).artifact_byte_size / 1024)} KB</small>
+        <div className="artifact-label">文件</div>
+        <div>大小：{Math.round((fact as any).artifact_byte_size / 1024)} KB</div>
+        <small className="artifact-note">文件存储在平台，可在节点会话中下载</small>
       </div>}
-      {jumpTarget && <footer className="platform-fact-popover-footer">
-        <button type="button" className="secondary" onClick={() => { setOpenKey(undefined); jumpTarget(); }}>
-          <ExternalLink size={14}/>打开节点会话
-        </button>
-      </footer>}
     </ViewportPopover>}
   </div>;
 }
