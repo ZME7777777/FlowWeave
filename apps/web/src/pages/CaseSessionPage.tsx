@@ -3,6 +3,9 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import { agentWorkspaceSessionGateway } from '../api/agent-session-gateway';
 import { AgentSessionWorkbench } from '../components/agent-session/AgentSessionWorkbench';
+import { PlatformFactContext } from '../components/ConversationSurface';
+import { openFlowRunFromCase } from '../utils/openFlowRunFromCase';
+import { platformFactTarget } from '../utils/platformFactTarget';
 import { caseSessionHost } from '../components/agent-session/session-host';
 import type { Case } from '../types';
 
@@ -49,7 +52,12 @@ export function CaseSessionPage({
   if (!belongsToCase || !item.data?.control_work_directory_id) {
     return <section className="empty"><b>该会话不属于当前场景</b><span>请从场景工作区进入其 Case Agent 会话。</span><button className="secondary" onClick={onReturn}>返回场景</button></section>;
   }
-  return <AgentSessionWorkbench
+  // A fact that names a node attempt opens that node's session; the back button returns here.
+  const openPlatformFact = (fact: Record<string, unknown>) => {
+    const path = platformFactTarget(fact);
+    return path ? () => openFlowRunFromCase(path, onNavigate) : undefined;
+  };
+  return <PlatformFactContext.Provider value={openPlatformFact}><AgentSessionWorkbench
     gateway={gateway}
     host={host}
     onNavigate={onNavigate}
@@ -58,5 +66,5 @@ export function CaseSessionPage({
     embedded
     locatePlanId={new URLSearchParams(window.location.search).get('plan') ?? undefined}
     onHostStateChanged={() => { void queryClient.invalidateQueries({ queryKey: ['cases'] }); void queryClient.invalidateQueries({ queryKey: ['case', caseId] }); }}
-  />;
+  /></PlatformFactContext.Provider>;
 }

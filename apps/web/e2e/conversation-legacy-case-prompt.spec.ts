@@ -17,3 +17,12 @@ test('an ordinary message that merely mentions the phrase is left alone', () => 
   const event = { id: 'e2', event_type: 'MESSAGE', payload: { source: 'user', content: '你是场景“演示”的协调 Agent' } } as never;
   expect((projectFlowWeaveMessageContext(event) as { payload: Record<string, unknown> }).payload.platform_facts).toBeUndefined();
 });
+
+test('a platform fact opens the node session only when it names a node attempt', async () => {
+  const { platformFactTarget } = await import('../src/utils/platformFactTarget');
+  expect(platformFactTarget({ execution_flow_run_id: 'r 1', node_run_id: 'n1', node_attempt_id: 'a1' }))
+    .toBe('/flow-runs/r%201/nodes/n1/attempts/a1/agent-sessions');
+  expect(platformFactTarget({ execution_flow_run_id: 'r1', node_run_id: 'n1' })).toBeUndefined();
+  expect(platformFactTarget({ fact_type: 'MATERIALS_CHANGED' })).toBeUndefined();
+  expect(platformFactTarget({ execution_flow_run_id: 'r1', node_run_id: '', node_attempt_id: 'a1' })).toBeUndefined();
+});

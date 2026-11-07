@@ -13,7 +13,7 @@ test('Platform fact notifications keep the coordinator process in one activity g
   const marker = '---FLOWWEAVE_MESSAGE_CONTEXT_V6---\n' + JSON.stringify({
     version: 6, case_id: 'case-1', current_case_row_version: 1,
     current_user_request: { content: '场景收到 2 条平台事实（节点 collect）。' },
-    platform_facts: [{ fact_type: 'GATE_EVALUATED', node_key: 'collect', stage_key: 'stage-1', node_attempt_id: 'attempt-1', gates: [{ policy_id: '__platform_output_contract__', stage: 'END', decision: 'PASS' }] }, { fact_type: 'NODE_ACCEPTED', node_key: 'collect', stage_key: 'stage-1' }],
+    platform_facts: [{ fact_type: 'GATE_EVALUATED', node_key: 'collect', node_name: '采集', node_attempt_id: 'attempt-1', gates: [{ policy_id: '__platform_output_contract__', label: '平台交付校验', stage: 'END', decision: 'PASS' }, { policy_id: 'author-1', label: '完成门禁 1', stage: 'END', decision: 'FAIL' }] }, { fact_type: 'ARTIFACT_REGISTERED', node_key: 'collect', node_name: '采集', artifact_label: 'report v2' }],
   });
   const call = (id: string, parent: string, text: string) => ({ id, event_type: 'TOOL_CALL', payload: { source: 'agent', parent_id: parent, action_id: id, tool_call_id: id + '-call', event_name: 'TerminalAction', tool_name: 'terminal', content: text, details: { command: 'pwd' }, timestamp: '2026-10-12T10:00:10Z' } });
   const events = [
@@ -57,22 +57,16 @@ test('Platform fact notifications keep the coordinator process in one activity g
   await page.goto(`/agent/conversations/${conversation.id}`);
 
   await expect(page.locator('.conversation-message-platform-fact', { hasText: '场景快照' })).toContainText('2 个阶段 · 1 份资料');
+  // Each gate and artifact is named; outside a Case host nothing can be opened, so chips are not buttons.
   const chips = page.locator('.conversation-message-platform-fact', { hasNotText: '场景快照' });
-  await expect(chips).toHaveCount(2);
-  await expect(chips.first()).toContainText('门禁结果');
+  await expect(chips).toHaveCount(3);
+  await expect(chips.nth(0)).toContainText('平台交付校验');
+  await expect(chips.nth(0)).toContainText('采集 · 通过');
+  await expect(chips.nth(1)).toContainText('完成门禁 1');
+  await expect(chips.nth(1)).toContainText('未通过');
+  await expect(chips.nth(2)).toContainText('report v2');
+  await expect(page.locator('button.conversation-message-platform-fact')).toHaveCount(0);
   await expect(page.getByText('FLOWWEAVE_MESSAGE_CONTEXT')).toHaveCount(0);
-  // A chip opens the identities behind it; Esc and an outside click both close it.
-  await chips.first().click();
-  const popover = page.locator('.platform-fact-popover');
-  await expect(popover).toBeVisible();
-  await expect(popover).toContainText('attempt-1');
-  await expect(popover).toContainText('PASS');
-  await page.keyboard.press('Escape');
-  await expect(popover).toHaveCount(0);
-  await chips.nth(1).click();
-  await expect(popover).toBeVisible();
-  await page.mouse.click(5, 5);
-  await expect(popover).toHaveCount(0);
   await expect(page.locator('.conversation-turn')).toHaveCount(2);
   await expect(page.locator('.conversation-activity-group')).toHaveCount(1);
 });

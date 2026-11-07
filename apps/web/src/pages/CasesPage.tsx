@@ -10,6 +10,7 @@ import { useEscapeClose } from '../components/useEscapeClose';
 import { useProductDialog } from '../components/ProductDialogContext';
 import { CaseChoice } from './CaseChoice';
 import { withoutDeploymentBase } from '../deploymentPath';
+import { openFlowRunFromCase } from '../utils/openFlowRunFromCase';
 import './cases.css';
 
 const CASE_STATE: Record<Case['state'], string> = { DRAFT: '草稿', ACTIVE: '进行中', PAUSED: '已暂停', COMPLETED: '已完成', ARCHIVED: '已归档' };
@@ -35,12 +36,6 @@ const nodeStateLabel = (state: string) => ({
   CANCELLED: '已取消', START_BLOCKED: '启动受阻', END_BLOCKED: '完成受阻',
   FAILED: '执行失败', ACTIVE: '执行中',
 })[state] ?? state;
-
-function openFlowRunFromCase(path: string, onNavigate: (path: string, replace?: boolean) => void) {
-  const state = { ...(window.history.state ?? {}), flowweavePendingReturn: { path: `${withoutDeploymentBase(window.location.pathname)}${window.location.search}${window.location.hash}`, view: 'cases' } };
-  window.history.replaceState(state, '', window.location.href);
-  onNavigate(path);
-}
 
 /** Lay the stage's nodes out as a left-to-right layered DAG (longest-path layering). */
 function layoutStageGraph(nodes: NonNullable<CaseStageExecution['nodes']>, edges: NonNullable<CaseStageExecution['edges']>) {

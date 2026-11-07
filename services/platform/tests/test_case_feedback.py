@@ -639,7 +639,17 @@ def test_feedback_registration_preparation_is_local_and_rejects_revoked_grants(
 def test_node_finished_is_held_then_merged_into_gate_evaluated(feedback_case):
     g = feedback_case
     g.attempt.state = "END_GATES"
-    g.attempt.gate_policies_json = {"policies": [{"stage": "END", "enabled": True}]}
+    # The real frozen shape: a list of policy dicts (enabled may be omitted).
+    g.attempt.gate_policies_json = [
+        {
+            "id": "__platform_output_contract__",
+            "stage": "END",
+            "gate_type": "PLATFORM_OUTPUT_CONTRACT",
+            "enabled": True,
+            "config": {"system_owned": True},
+        },
+        {"id": "author-1", "stage": "END", "gate_type": "PROMPT", "config": {}},
+    ]
     g.db.commit()
     enqueue_event(g, "RUNTIME_COMPLETION_PROJECTED")
     execute(g, expected_wait="NODE_END_GATES_RUNNING")
@@ -655,4 +665,6 @@ def test_node_finished_is_held_then_merged_into_gate_evaluated(feedback_case):
     assert len(g.posts) == 1
     assert str(gate.cursor) in g.posts[0][1]
     assert "NODE_EXECUTION_FINISHED" not in g.posts[0][1]
-    assert "GATE_EVALUATED" in g.posts[0][1]
+    facts = event_payload(g.posts[0][1])["platform_facts"]
+    assert [fact["fact_type"] for fact in facts] == ["GATE_EVALUATED"]
+    assert facts[0]["node_name"]  # people read the node's name, not an id

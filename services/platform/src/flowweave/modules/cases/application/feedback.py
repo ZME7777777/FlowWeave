@@ -29,7 +29,7 @@ from flowweave.modules.cases.infrastructure.models import (
     CaseFeedbackDelivery,
     CaseStage,
 )
-from flowweave.modules.runs.infrastructure.models import NodeAttempt
+from flowweave.modules.runs.infrastructure.models import ArtifactVersion, NodeAttempt, NodeRun
 from flowweave.modules.tasks.application.service import TaskDeferred
 from flowweave.modules.tasks.public import Lease, enqueue, lease_is_current
 from flowweave.modules.users.application.security import tenant_user
@@ -242,6 +242,33 @@ _FACT_ID_KEYS = (
 )
 
 
+_PLATFORM_GATE_LABELS = {
+    "PLATFORM_OUTPUT_CONTRACT": "平台交付校验",
+    "BUSINESS_RESULT_CONTRACT": "业务结果契约",
+}
+
+
+def _gate_label(attempt: NodeAttempt | None, policy_id: str, stage: str) -> str:
+    """Name a gate for people: platform gates by kind, author gates by stage and order."""
+    policies = [
+        policy
+        for policy in (attempt.gate_policies_json if attempt else None) or []
+        if isinstance(policy, dict)
+    ]
+    policy = next((item for item in policies if str(item.get("id")) == policy_id), {})
+    gate_type = str(policy.get("gate_type") or "")
+    if gate_type in _PLATFORM_GATE_LABELS:
+        return _PLATFORM_GATE_LABELS[gate_type]
+    same_stage = [
+        item
+        for item in policies
+        if item.get("stage") == stage and not (item.get("config") or {}).get("system_owned")
+    ]
+    order = next((i for i, item in enumerate(same_stage, 1) if str(item.get("id")) == policy_id), 0)
+    kind = "启动门禁" if stage == "START" else "完成门禁"
+    return f"{kind} {order}" if order else kind
+
+
 def _facts(db: Session, batch: list[CaseFeedbackDelivery], item: Case) -> str:
     """Event notice: names and identities only; the coordinator reads details itself.
 
@@ -259,12 +286,22 @@ def _facts(db: Session, batch: list[CaseFeedbackDelivery], item: Case) -> str:
                 value = getattr(source, key)
                 if value:
                     fact[key] = value
+            node_run = db.get(NodeRun, source.node_run_id) if source.node_run_id else None
+            fact["node_name"] = (node_run.name if node_run else None) or source.node_key
+            if source.artifact_version_id:
+                artifact = db.get(ArtifactVersion, source.artifact_version_id)
+                if artifact is not None:
+                    fact["artifact_label"] = f"{artifact.field_key} v{artifact.version_no}"
+            attempt = (
+                db.get(NodeAttempt, source.node_attempt_id) if source.node_attempt_id else None
+            )
             if source.node_attempt_id and source.fact_type in _GATE_FACTS:
                 # Verdicts only; reasons may echo Agent output, so they stay behind
                 # read_case_flow section=gates.
                 fact["gates"] = [
                     {
                         "policy_id": row.policy_snapshot_key,
+                        "label": _gate_label(attempt, row.policy_snapshot_key, row.stage),
                         "stage": row.stage,
                         "decision": row.decision,
                         **({"error_code": row.error_code} if row.error_code else {}),
@@ -383,7 +420,9 @@ def _deliver_locked(db: Session, delivery_id: str, lease: Lease) -> None:
                     func.jsonb_path_exists(
                         cast(NodeAttempt.gate_policies_json, JSONB),
                         cast(
-                            '$.policies[*] ? (@.stage == "END" && @.enabled == true)',
+                            # Frozen policies are a list of dicts; "enabled" is omitted when true.
+                            '$[*] ? (@.stage == "END" && '
+                            "(!exists(@.enabled) || @.enabled == true))",
                             JSONPATH,
                         ),
                     ),
