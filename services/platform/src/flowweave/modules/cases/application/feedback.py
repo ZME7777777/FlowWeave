@@ -313,7 +313,13 @@ def _facts(db: Session, batch: list[CaseFeedbackDelivery], item: Case) -> str:
                         "stage": row.stage,
                         "decision": row.decision,
                         **({"error_code": row.error_code} if row.error_code else {}),
-                        "reason": (row.result_json.get("reason") or row.result_json.get("message") or "").strip()[:500],
+                        "reason": (
+                            row.result_json.get("summary")
+                            or (row.result_json.get("reasons", [])[0] if row.result_json.get("reasons") else None)
+                            or row.result_json.get("reason")
+                            or row.result_json.get("message")
+                            or ""
+                        ).strip()[:500],
                     }
                     for row in latest_gate_evaluations(db, source.node_attempt_id)
                 ]

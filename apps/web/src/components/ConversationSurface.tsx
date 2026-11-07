@@ -1,7 +1,9 @@
 import { ViewportPopover } from './ViewportPopover';
 import { BookOpen, Box, Check, CircleCheck, Circle, MessageCirclePlus, MessageCircleQuestion, ChevronDown, ChevronRight, CircleAlert, ClipboardList, Copy, ExternalLink, Eye, FileCode2, FileCog, FileJson, FilePenLine, FilePlus2, FileText, FileType2, GitFork, Link, LoaderCircle, PanelRightOpen, PanelTop, Pencil, PlugZap, Quote, Search, ShieldCheck, Sparkles, SquareTerminal, Target, Workflow, Wrench } from 'lucide-react';
 import { createContext, Fragment, useState, lazy, useContext, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
-import type { AgentActivitySummary, AgentAttachment, AgentConversationAnnotation, AgentConversationReference, AgentWorkspaceReference, OpenHandsConversationEvent, RuntimeTaskControlSnapshot } from '../types';
+import { useQuery } from '@tanstack/react-query';
+import type { AgentActivitySummary, AgentAttachment, AgentConversationAnnotation, AgentConversationReference, AgentWorkspaceReference, OpenHandsConversationEvent, RuntimeTaskControlSnapshot, GateEvaluation } from '../types';
+import { api, artifactContentUrl } from '../api/client';
 import { SubagentAvatar } from './SubagentAvatar';
 import { FileTypeIcon } from './FileTypeIcon';
 import { ConversationTextReveal } from './ConversationTextReveal';
@@ -25,10 +27,6 @@ type PlatformFact = {
 export const PlatformFactContext = createContext<(fact: Record<string, unknown>) => (() => void) | undefined>(() => undefined);
 
 
-const PLATFORM_FACT_FIELDS: Record<string, string> = {
-  node_name: '节点',
-  // Technical IDs are omitted: node_key, node_attempt_id, execution_flow_run_id, artifact_version_id
-};
 const PLATFORM_FACT_LABELS: Record<string, string> = {
   GATE_EVALUATED: '门禁结果', ARTIFACT_REGISTERED: '产物登记', NODE_ACCEPTED: '节点已接受', NODE_REJECTED: '节点被拒绝',
   NODE_EXECUTION_FINISHED: '节点执行结束', EXECUTION_FAILED: '执行失败', REVIEW_REQUIRED: '需要复核',
@@ -54,28 +52,96 @@ function platformFactSummary(facts: PlatformFact[]): string {
 }
 const GATE_DECISIONS: Record<string, string> = { PASS: '通过', FAIL: '未通过', ERROR: '出错' };
 
-interface PlatformChip { key: string; title: string; detail: string; fact: PlatformFact }
+interface PlatformChip { key: string; title: string; detail: string; fact: PlatformFact; gate?: PlatformGate }
 
 /** One chip per concrete thing: each gate and each artifact is named, not just typed. */
 function platformChips(facts: PlatformFact[]): PlatformChip[] {
   return facts.flatMap((fact, index): PlatformChip[] => {
     const type = fact.fact_type ?? '';
     const node = fact.node_name ?? fact.node_key ?? '';
-    // Hide meaningless event types.
-    if (type === 'NODE_RECEIVED') return [];
+    // Acceptance carries no content of its own; the gate and artifact chips say what happened.
+    if (type === 'NODE_ACCEPTED') return [];
     if (type === 'CASE_SNAPSHOT') return [{ key: `${index}`, title: PLATFORM_FACT_LABELS[type], detail: `${fact.snapshot?.stages?.length ?? 0} 个阶段 · ${fact.snapshot?.materials?.length ?? 0} 份资料`, fact }];
     if (fact.gates?.length) return fact.gates.map((gate, gateIndex) => ({
       key: `${index}:${gateIndex}`,
       title: gate.label ?? gate.policy_id ?? PLATFORM_FACT_LABELS[type] ?? type,
       detail: [node, GATE_DECISIONS[gate.decision ?? ''] ?? gate.decision].filter(Boolean).join(' · '),
-      fact,
+      fact, gate,
     }));
     if (type === 'ARTIFACT_REGISTERED' && fact.artifact_label) return [{ key: `${index}`, title: fact.artifact_label, detail: [node, '产物登记'].filter(Boolean).join(' · '), fact }];
     return [{ key: `${index}`, title: PLATFORM_FACT_LABELS[type] ?? type, detail: node, fact }];
   });
 }
 
-/** Platform events: named chips with popover details and optional jump-to-target. */
+const factString = (fact: PlatformFact, key: string) => typeof fact[key] === 'string' && fact[key] ? fact[key] as string : undefined;
+
+/** The latest recorded evaluation of one gate, read from the execution run like the node page does. */
+function PlatformGateDetail({ fact, gate }: { fact: PlatformFact; gate: PlatformGate }) {
+  const runId = factString(fact, 'execution_flow_run_id');
+  const attemptId = factString(fact, 'node_attempt_id');
+  const query = useQuery({
+    queryKey: ['flow-run', runId],
+    queryFn: () => api.flowRun(runId!),
+    enabled: Boolean(runId && attemptId),
+    staleTime: 30_000,
+  });
+  const attempt = query.data?.node_runs.flatMap(run => run.attempts).find(item => item.id === attemptId);
+  const evaluation: GateEvaluation | undefined = attempt?.gate_evaluations
+    .filter(item => item.policy_snapshot_key === gate.policy_id && (!gate.stage || item.stage === gate.stage))
+    .sort((a, b) => b.evaluation_attempt - a.evaluation_attempt)[0];
+  const fallback = typeof (gate as { reason?: unknown }).reason === 'string' ? (gate as { reason: string }).reason : '';
+  const decision = evaluation?.decision ?? gate.decision ?? '';
+  const summary = evaluation?.result.summary ?? fallback;
+  const reasons = Array.isArray(evaluation?.result.reasons) ? evaluation!.result.reasons.filter(item => typeof item === 'string' && item.trim()) : [];
+  const rawEvidence = evaluation?.result.evidence;
+  const evidence = Array.isArray(rawEvidence) ? rawEvidence : [];
+  const errorCode = evaluation?.error_code ?? gate.error_code;
+  return <div className={`platform-fact-gate gate-${decision.toLowerCase()}`}>
+    <div className="gate-header"><b>{GATE_DECISIONS[decision] ?? decision}</b>{gate.stage && <span>{gate.stage === 'START' ? '启动门禁' : '结束门禁'}</span>}</div>
+    {query.isLoading && <small className="artifact-note">正在读取门禁结果…</small>}
+    {query.isError && <small className="artifact-note">门禁结果读取失败，以下为通知中的摘要。</small>}
+    {summary && <p className="gate-reason">{summary}</p>}
+    {reasons.length > 0 && <ul className="gate-reasons">{reasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul>}
+    {evidence.length > 0 && <div className="platform-fact-artifact-content">
+      <div className="artifact-label">证据</div>
+      <pre>{evidence.map(item => typeof item === 'string' ? item : JSON.stringify(item, null, 2)).join('\n\n')}</pre>
+    </div>}
+    {errorCode && <div className="gate-reason">错误码：{errorCode}</div>}
+    {evaluation?.log_excerpt && <div className="platform-fact-artifact-content">
+      <div className="artifact-label">日志</div>
+      <pre>{evaluation.log_excerpt}</pre>
+    </div>}
+    {!query.isLoading && !summary && !reasons.length && !evidence.length && !evaluation?.log_excerpt && <small className="artifact-note">该门禁没有记录说明。</small>}
+  </div>;
+}
+
+const ARTIFACT_PREVIEW_LIMIT = 20_000;
+
+/** File content of one registered artifact, previewed like the node page. */
+function PlatformArtifactDetail({ fact }: { fact: PlatformFact }) {
+  const artifactId = factString(fact, 'artifact_version_id');
+  const mime = factString(fact, 'artifact_mime_type') ?? '';
+  const inline = factString(fact, 'artifact_content');
+  const image = mime.startsWith('image/');
+  const query = useQuery({
+    queryKey: ['artifact-content', artifactId],
+    queryFn: () => api.artifactContent(artifactId!),
+    enabled: Boolean(artifactId) && !image,
+    staleTime: Infinity,
+  });
+  const text = query.data ?? inline;
+  const size = typeof fact.artifact_byte_size === 'number' ? fact.artifact_byte_size : undefined;
+  return <div className="platform-fact-artifact-content">
+    {(mime || size !== undefined) && <div className="artifact-label">{[mime, size !== undefined ? `${Math.max(1, Math.round(size / 1024))} KB` : ''].filter(Boolean).join(' · ')}</div>}
+    {image && artifactId && <img src={artifactContentUrl(artifactId)} alt={fact.artifact_label ?? '产物图片'}/>}
+    {!image && query.isLoading && !inline && <small className="artifact-note">正在读取文件内容…</small>}
+    {!image && query.isError && !inline && <small className="artifact-note">文件内容读取失败。</small>}
+    {!image && text !== undefined && <pre>{text.length > ARTIFACT_PREVIEW_LIMIT ? `${text.slice(0, ARTIFACT_PREVIEW_LIMIT)}\n…（内容过长，已截断）` : text || '（空文件）'}</pre>}
+    {artifactId && <a href={artifactContentUrl(artifactId, true)} target="_blank" rel="noopener noreferrer">下载文件</a>}
+  </div>;
+}
+
+/** Platform events: named chips; gates and artifacts open their recorded content. */
 function PlatformFactChips({ facts }: { facts: PlatformFact[] }) {
   const [openKey, setOpenKey] = useState<string | undefined>(undefined);
   const anchors = useRef(new Map<string, HTMLElement>());
@@ -98,65 +164,38 @@ function PlatformFactChips({ facts }: { facts: PlatformFact[] }) {
 
   const chips = platformChips(facts);
   const active = chips.find(chip => chip.key === openKey);
-  const { fact } = active ?? {};
-  const rows = fact ? Object.entries(PLATFORM_FACT_FIELDS).flatMap(([key, label]) =>
-    typeof fact[key] === 'string' && fact[key] ? [[label, fact[key] as string] as const] : []
-  ) : [];
+  const fact = active?.fact;
+  const snapshot = fact?.snapshot as { name?: string; objective?: string } | undefined;
   const jumpTarget = fact ? resolve(fact) : undefined;
 
   return <div className="conversation-message-attachments" aria-label="平台事实">
-    {chips.map(chip => (
-      <button type="button" key={chip.key} ref={element => {
+    {chips.map(chip => {
+      const link = chip.fact.fact_type === 'ARTIFACT_REGISTERED' ? factString(chip.fact, 'artifact_uri') : undefined;
+      return <button type="button" key={chip.key} ref={element => {
         if (element) anchors.current.set(chip.key, element);
         else anchors.current.delete(chip.key);
       }}
         className="conversation-message-attachment conversation-message-platform-fact"
-        aria-haspopup="dialog" aria-expanded={openKey === chip.key}
-        title={`查看 ${chip.title} 详情`}
-        onClick={() => setOpenKey(openKey === chip.key ? undefined : chip.key)}>
-        <ClipboardList size={16}/>
+        aria-haspopup={link ? undefined : 'dialog'} aria-expanded={link ? undefined : openKey === chip.key}
+        title={link ? `打开 ${link}` : `查看 ${chip.title}`}
+        onClick={() => {
+          if (link) { window.open(link, '_blank', 'noopener,noreferrer'); return; }
+          setOpenKey(openKey === chip.key ? undefined : chip.key);
+        }}>
+        {link ? <ExternalLink size={16}/> : <ClipboardList size={16}/>}
         <span><b>{chip.title}</b>{chip.detail && <small>{chip.detail}</small>}</span>
-      </button>
-    ))}
+      </button>;
+    })}
     {active && openKey && <ViewportPopover ref={popover} anchor={() => anchors.current.get(openKey)} gap={6}
       className="platform-fact-popover" role="dialog" aria-label={`${active.title}详情`}>
-      <header>{active.title}</header>
-      {fact?.snapshot && typeof fact.snapshot === 'object' && <dl>
-        <dt>场景</dt><dd>{(fact.snapshot as { name?: string }).name}</dd>
-        {(fact.snapshot as { objective?: string }).objective && <>
-          <dt>目标</dt><dd>{(fact.snapshot as { objective?: string }).objective}</dd>
-        </>}
+      <header>{active.title}{active.detail && <small>{active.detail}</small>}</header>
+      {snapshot && typeof snapshot === 'object' && <dl>
+        {snapshot.name && <><dt>场景</dt><dd>{snapshot.name}</dd></>}
+        {snapshot.objective && <><dt>目标</dt><dd>{snapshot.objective}</dd></>}
       </dl>}
-      {(fact?.gates?.length ?? 0) > 0 && <ul className="platform-fact-gates">
-        {fact!.gates!.map((gate, index) => {
-          const reason = (gate as any).reason || gate.error_code || '';
-          return (
-            <li key={index} className={`gate-${String(gate.decision ?? '').toLowerCase()}`}>
-              <div className="gate-header">
-                <b>{GATE_DECISIONS[gate.decision ?? ''] ?? gate.decision}</b>
-                <span>{gate.label ?? gate.policy_id}</span>
-              </div>
-              {reason && <div className="gate-reason">{reason}</div>}
-            </li>
-          );
-        })}
-      </ul>}
-      {rows.length > 0 && <dl>{rows.map(([label, value]) => (
-        <Fragment key={label}><dt>{label}</dt><dd title={value}>{value}</dd></Fragment>
-      ))}</dl>}
-      {(fact as any)?.artifact_uri && <div className="platform-fact-artifact-content">
-        <div className="artifact-label">链接</div>
-        <a href={(fact as any).artifact_uri} target="_blank" rel="noopener noreferrer">{(fact as any).artifact_uri}</a>
-      </div>}
-      {(fact as any)?.artifact_content && <div className="platform-fact-artifact-content">
-        <div className="artifact-label">内容</div>
-        <pre>{(fact as any).artifact_content}</pre>
-      </div>}
-      {(fact as any)?.artifact_storage_key && <div className="platform-fact-artifact-content">
-        <div className="artifact-label">文件</div>
-        <div>大小：{Math.round((fact as any).artifact_byte_size / 1024)} KB</div>
-        <small className="artifact-note">文件存储在平台，可在节点会话中下载</small>
-      </div>}
+      {active.gate && fact && <PlatformGateDetail fact={fact} gate={active.gate}/>}
+      {!active.gate && fact?.fact_type === 'ARTIFACT_REGISTERED' && <PlatformArtifactDetail fact={fact}/>}
+      {jumpTarget && <button type="button" className="platform-fact-jump" onClick={() => { setOpenKey(undefined); jumpTarget(); }}>在节点页面查看</button>}
     </ViewportPopover>}
   </div>;
 }
@@ -3426,7 +3465,7 @@ export const ConversationSurface = memo(function ConversationSurface({ events, i
                   event.currentTarget.form?.requestSubmit();
                 }}/><footer><button type="button" onClick={() => setEditingEventId(undefined)}>取消</button><button type="submit" disabled={!editingContent.trim() || rewritePending}>重新思考</button></footer></form>
                 : <article data-user-event-id={message.event.id} data-conversation-event-id={message.event.id} className="conversation-message user">{Boolean(message.event.payload.parent_instruction) && <small className="conversation-parent-instruction">来自父会话的指令</small>}{message.kind === 'platform-facts' && Array.isArray(message.event.payload.platform_facts) && <>
-                  <small className="conversation-platform-fact-summary">{platformFactSummary(message.event.payload.platform_facts as PlatformFact[])}</small>
+                  <div className="conversation-message-content"><p>{platformFactSummary(message.event.payload.platform_facts as PlatformFact[])}</p></div>
                   <PlatformFactChips facts={message.event.payload.platform_facts as PlatformFact[]}/>
                 </>}<MessageAttachments attachments={eventAttachments(message.event)} references={message.event.payload.conversation_references} workspaceReferences={message.event.payload.workspace_references} annotations={eventAnnotations(message.event)} onOpen={onOpenAttachment} onOpenReference={reference => { if (onOpenConversationReference) onOpenConversationReference(reference); else setViewingReference(reference); }} onOpenWorkspaceReference={onOpenWorkspaceReference} onOpenAnnotation={locateAnnotation} conversationName={conversationName} imageUrl={attachmentImageUrl}/>{(() => {
                   // Platform facts show chips only, not the text summary.

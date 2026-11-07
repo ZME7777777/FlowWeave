@@ -324,3 +324,17 @@
 .platform-fact-artifact-content a{color:#205d3c;text-decoration:underline}
 .platform-fact-popover-footer{display:flex;gap:8px;padding-top:4px;border-top:1px solid #e8ede9}
 .platform-fact-popover-footer button{display:flex;align-items:center;gap:6px;font-size:12px}
+.platform-fact-gate{margin:8px 0}
+.platform-fact-gate .gate-header{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.platform-fact-gate .gate-header b{font-size:12px;font-weight:600}
+.platform-fact-gate .gate-header span{font-size:11px;color:#78857e}
+.platform-fact-gate .gate-reason{margin:6px 0;padding:8px;border-radius:4px;background:#f6f8f7;color:#2d3936;font-size:11px;line-height:1.5;white-space:pre-wrap}
+.platform-fact-gate .gate-reasons{margin:6px 0;padding:0;list-style:disc inside;color:#2d3936;font-size:11px;line-height:1.6}
+.platform-fact-gate .gate-reasons li{margin:4px 0;padding-left:8px}
+.platform-fact-gate.gate-pass .gate-header b{color:#22a05a}
+.platform-fact-gate.gate-fail .gate-header b{color:#c23030}
+.platform-fact-gate.gate-blocked .gate-header b{color:#e07a2f}
+.platform-fact-gate.gate-error .gate-header b{color:#c23030}
+.platform-fact-jump{border:0;border-radius:6px;background:#e8f3ea;padding:6px 12px;color:#2f7a52;font:500 12px/1.4 inherit;cursor:pointer;transition:background .15s ease;margin-top:8px}
+.platform-fact-jump:hover{background:#d4ebe0}
+.platform-fact-popover>header small{display:block;color:#78857e;font-size:11px;font-weight:400;margin-top:2px}
