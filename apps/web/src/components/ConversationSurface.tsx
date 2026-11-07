@@ -44,6 +44,8 @@ function platformChips(facts: PlatformFact[]): PlatformChip[] {
   return facts.flatMap((fact, index): PlatformChip[] => {
     const type = fact.fact_type ?? '';
     const node = fact.node_name ?? fact.node_key ?? '';
+    // Hide meaningless event types.
+    if (type === 'NODE_RECEIVED') return [];
     if (type === 'CASE_SNAPSHOT') return [{ key: `${index}`, title: PLATFORM_FACT_LABELS[type], detail: `${fact.snapshot?.stages?.length ?? 0} 个阶段 · ${fact.snapshot?.materials?.length ?? 0} 份资料`, fact }];
     if (fact.gates?.length) return fact.gates.map((gate, gateIndex) => ({
       key: `${index}:${gateIndex}`,
@@ -109,17 +111,29 @@ function PlatformFactChips({ facts }: { facts: PlatformFact[] }) {
         </>}
       </dl>}
       {(fact?.gates?.length ?? 0) > 0 && <ul>
-        {fact!.gates!.map((gate, index) => (
-          <li key={index} className={`gate-${String(gate.decision ?? '').toLowerCase()}`}>
-            <b>{GATE_DECISIONS[gate.decision ?? ''] ?? gate.decision}</b>
-            <span>{gate.label ?? gate.policy_id}</span>
-            <small>{gate.stage}{gate.error_code ? ` · ${gate.error_code}` : ''}</small>
-          </li>
-        ))}
+        {fact!.gates!.map((gate, index) => {
+          const reason = (gate as any).reason || gate.error_code || '';
+          return (
+            <li key={index} className={`gate-${String(gate.decision ?? '').toLowerCase()}`}>
+              <b>{GATE_DECISIONS[gate.decision ?? ''] ?? gate.decision}</b>
+              <span>{gate.label ?? gate.policy_id}</span>
+              {reason && <p>{reason}</p>}
+            </li>
+          );
+        })}
       </ul>}
       {rows.length > 0 && <dl>{rows.map(([label, value]) => (
         <Fragment key={label}><dt>{label}</dt><dd title={value}>{value}</dd></Fragment>
       ))}</dl>}
+      {(fact as any)?.artifact_uri && <div className="platform-fact-artifact-content">
+        <a href={(fact as any).artifact_uri} target="_blank" rel="noopener noreferrer">{(fact as any).artifact_uri}</a>
+      </div>}
+      {(fact as any)?.artifact_content && <div className="platform-fact-artifact-content">
+        <pre>{(fact as any).artifact_content}</pre>
+      </div>}
+      {(fact as any)?.artifact_storage_key && <div className="platform-fact-artifact-content">
+        <small>文件大小：{Math.round((fact as any).artifact_byte_size / 1024)} KB</small>
+      </div>}
       {jumpTarget && <footer className="platform-fact-popover-footer">
         <button type="button" className="secondary" onClick={() => { setOpenKey(undefined); jumpTarget(); }}>
           <ExternalLink size={14}/>打开节点会话
@@ -3394,6 +3408,8 @@ export const ConversationSurface = memo(function ConversationSurface({ events, i
                   event.currentTarget.form?.requestSubmit();
                 }}/><footer><button type="button" onClick={() => setEditingEventId(undefined)}>取消</button><button type="submit" disabled={!editingContent.trim() || rewritePending}>重新思考</button></footer></form>
                 : <article data-user-event-id={message.event.id} data-conversation-event-id={message.event.id} className="conversation-message user">{Boolean(message.event.payload.parent_instruction) && <small className="conversation-parent-instruction">来自父会话的指令</small>}{message.kind === 'platform-facts' && Array.isArray(message.event.payload.platform_facts) && <PlatformFactChips facts={message.event.payload.platform_facts as PlatformFact[]}/>}<MessageAttachments attachments={eventAttachments(message.event)} references={message.event.payload.conversation_references} workspaceReferences={message.event.payload.workspace_references} annotations={eventAnnotations(message.event)} onOpen={onOpenAttachment} onOpenReference={reference => { if (onOpenConversationReference) onOpenConversationReference(reference); else setViewingReference(reference); }} onOpenWorkspaceReference={onOpenWorkspaceReference} onOpenAnnotation={locateAnnotation} conversationName={conversationName} imageUrl={attachmentImageUrl}/>{(() => {
+                  // Platform facts show chips only, not the text summary.
+                  if (message.kind === 'platform-facts') return null;
                   const asked = typeof message.event.payload.answered_question === 'string' ? message.event.payload.answered_question.trim() : '';
                   if (!asked) return message.content && <div className="conversation-message-content"><MessageMarkdown preserveLiteralTrailingBackslashContinuations>{message.content}</MessageMarkdown></div>;
                   const pairs = pairAnsweredQuestions(asked, message.content);

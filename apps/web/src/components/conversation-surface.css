@@ -308,5 +308,9 @@
 .platform-fact-popover li>b{flex:0 0 auto;font-size:10px;font-weight:600;text-transform:uppercase}
 .platform-fact-popover li>span{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}
 .platform-fact-popover li>small{color:#78857e;font-size:11px}
+.platform-fact-popover li>p{margin:4px 0 0;color:#5a6861;font-size:11px;white-space:normal;line-height:1.4}
+.platform-fact-artifact-content{margin-top:4px;padding:8px;border-radius:6px;background:#f6f8f7;font-size:11px}
+.platform-fact-artifact-content pre{margin:0;white-space:pre-wrap;word-wrap:break-word;font-family:'DM Mono',ui-monospace,monospace}
+.platform-fact-artifact-content a{color:#205d3c;text-decoration:underline}
 .platform-fact-popover-footer{display:flex;gap:8px;padding-top:4px;border-top:1px solid #e8ede9}
 .platform-fact-popover-footer button{display:flex;align-items:center;gap:6px;font-size:12px}

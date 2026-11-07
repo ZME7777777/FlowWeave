@@ -292,12 +292,20 @@ def _facts(db: Session, batch: list[CaseFeedbackDelivery], item: Case) -> str:
                 artifact = db.get(ArtifactVersion, source.artifact_version_id)
                 if artifact is not None:
                     fact["artifact_label"] = f"{artifact.field_key} v{artifact.version_no}"
+                    fact["artifact_type"] = artifact.artifact_type
+                    if artifact.uri:
+                        fact["artifact_uri"] = artifact.uri
+                    elif artifact.inline_content and len(artifact.inline_content) < 2000:
+                        fact["artifact_content"] = artifact.inline_content
+                    elif artifact.storage_key:
+                        fact["artifact_storage_key"] = artifact.storage_key
+                    fact["artifact_mime_type"] = artifact.mime_type
+                    fact["artifact_byte_size"] = artifact.byte_size
             attempt = (
                 db.get(NodeAttempt, source.node_attempt_id) if source.node_attempt_id else None
             )
             if source.node_attempt_id and source.fact_type in _GATE_FACTS:
-                # Verdicts only; reasons may echo Agent output, so they stay behind
-                # read_case_flow section=gates.
+                # Include reasons for display; result_json holds the full evaluation outcome.
                 fact["gates"] = [
                     {
                         "policy_id": row.policy_snapshot_key,
@@ -305,6 +313,7 @@ def _facts(db: Session, batch: list[CaseFeedbackDelivery], item: Case) -> str:
                         "stage": row.stage,
                         "decision": row.decision,
                         **({"error_code": row.error_code} if row.error_code else {}),
+                        "reason": (row.result_json.get("reason") or row.result_json.get("message") or "").strip()[:500],
                     }
                     for row in latest_gate_evaluations(db, source.node_attempt_id)
                 ]
