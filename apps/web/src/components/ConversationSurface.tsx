@@ -14,10 +14,11 @@ import { isFlowWeaveInternalProtocolMessage, isFlowWeaveMessageContext, isOpenHa
 import { conversationSearchPattern } from './conversationSearch';
 import { ConversationTurnWindow } from './ConversationTurnWindow';
 import { useConversationTurnWindow, type ConversationTurnLayouts } from './useConversationTurnWindow';
+import { PlatformFactPreviewModal } from './PlatformFactPreviewModal';
 import './conversation-surface.css';
 
 type PlatformGate = { policy_id?: string; label?: string; stage?: string; decision?: string; error_code?: string };
-type PlatformFact = {
+export type PlatformFact = {
   fact_type?: string; node_key?: string; node_name?: string; artifact_label?: string; gates?: PlatformGate[];
   snapshot?: { stages?: unknown[]; materials?: unknown[] };
   [key: string]: unknown;
@@ -141,63 +142,40 @@ function PlatformArtifactDetail({ fact }: { fact: PlatformFact }) {
   </div>;
 }
 
-/** Platform events: named chips; gates and artifacts open their recorded content. */
+/** Platform events: named chips that open in a full preview modal. */
 function PlatformFactChips({ facts }: { facts: PlatformFact[] }) {
-  const [openKey, setOpenKey] = useState<string | undefined>(undefined);
-  const anchors = useRef(new Map<string, HTMLElement>());
-  const popover = useRef<HTMLDivElement>(null);
-  const resolve = useContext(PlatformFactContext);
-
-  useEffect(() => {
-    if (openKey === undefined) return;
-    const close = () => setOpenKey(undefined);
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') close(); };
-    const onPointer = (event: PointerEvent) => {
-      const target = event.target as Node;
-      if (popover.current?.contains(target) || anchors.current.get(openKey)?.contains(target)) return;
-      close();
-    };
-    document.addEventListener('keydown', onKey, true);
-    document.addEventListener('pointerdown', onPointer, true);
-    return () => { document.removeEventListener('keydown', onKey, true); document.removeEventListener('pointerdown', onPointer, true); };
-  }, [openKey]);
+  const [previewChip, setPreviewChip] = useState<PlatformChip | undefined>(undefined);
 
   const chips = platformChips(facts);
-  const active = chips.find(chip => chip.key === openKey);
-  const fact = active?.fact;
-  const snapshot = fact?.snapshot as { name?: string; objective?: string } | undefined;
-  const jumpTarget = fact ? resolve(fact) : undefined;
 
-  return <div className="conversation-message-attachments" aria-label="平台事实">
-    {chips.map(chip => {
-      const link = chip.fact.fact_type === 'ARTIFACT_REGISTERED' ? factString(chip.fact, 'artifact_uri') : undefined;
-      return <button type="button" key={chip.key} ref={element => {
-        if (element) anchors.current.set(chip.key, element);
-        else anchors.current.delete(chip.key);
-      }}
-        className="conversation-message-attachment conversation-message-platform-fact"
-        aria-haspopup={link ? undefined : 'dialog'} aria-expanded={link ? undefined : openKey === chip.key}
-        title={link ? `打开 ${link}` : `查看 ${chip.title}`}
-        onClick={() => {
-          if (link) { window.open(link, '_blank', 'noopener,noreferrer'); return; }
-          setOpenKey(openKey === chip.key ? undefined : chip.key);
-        }}>
-        {link ? <ExternalLink size={16}/> : <ClipboardList size={16}/>}
-        <span><b>{chip.title}</b>{chip.detail && <small>{chip.detail}</small>}</span>
-      </button>;
-    })}
-    {active && openKey && <ViewportPopover ref={popover} anchor={() => anchors.current.get(openKey)} gap={6}
-      className="platform-fact-popover" role="dialog" aria-label={`${active.title}详情`}>
-      <header>{active.title}{active.detail && <small>{active.detail}</small>}</header>
-      {snapshot && typeof snapshot === 'object' && <dl>
-        {snapshot.name && <><dt>场景</dt><dd>{snapshot.name}</dd></>}
-        {snapshot.objective && <><dt>目标</dt><dd>{snapshot.objective}</dd></>}
-      </dl>}
-      {active.gate && fact && <PlatformGateDetail fact={fact} gate={active.gate}/>}
-      {!active.gate && fact?.fact_type === 'ARTIFACT_REGISTERED' && <PlatformArtifactDetail fact={fact}/>}
-      {jumpTarget && <button type="button" className="platform-fact-jump" onClick={() => { setOpenKey(undefined); jumpTarget(); }}>在节点页面查看</button>}
-    </ViewportPopover>}
-  </div>;
+  return <>
+    <div className="conversation-message-attachments" aria-label="平台事实">
+      {chips.map(chip => {
+        const link = chip.fact.fact_type === 'ARTIFACT_REGISTERED' ? factString(chip.fact, 'artifact_uri') : undefined;
+        return <button
+          type="button"
+          key={chip.key}
+          className="conversation-message-attachment conversation-message-platform-fact"
+          title={link ? `打开 ${link}` : `查看 ${chip.title}`}
+          onClick={() => {
+            if (link) {
+              window.open(link, '_blank', 'noopener,noreferrer');
+              return;
+            }
+            setPreviewChip(chip);
+          }}>
+          {link ? <ExternalLink size={16}/> : <FileJson size={16}/>}
+          <span><b>{chip.title}</b>{chip.detail && <small>{chip.detail}</small>}</span>
+        </button>;
+      })}
+    </div>
+    {previewChip && <PlatformFactPreviewModal
+      fact={previewChip.fact}
+      title={previewChip.title}
+      detail={previewChip.detail}
+      onClose={() => setPreviewChip(undefined)}
+    />}
+  </>;
 }
 
 type ItemKind = 'user' | 'assistant' | 'thought' | 'tool' | 'error' | 'condensation' | 'goal' | 'security' | 'platform-facts';
@@ -3464,10 +3442,7 @@ export const ConversationSurface = memo(function ConversationSurface({ events, i
                   event.preventDefault();
                   event.currentTarget.form?.requestSubmit();
                 }}/><footer><button type="button" onClick={() => setEditingEventId(undefined)}>取消</button><button type="submit" disabled={!editingContent.trim() || rewritePending}>重新思考</button></footer></form>
-                : <article data-user-event-id={message.event.id} data-conversation-event-id={message.event.id} className="conversation-message user">{Boolean(message.event.payload.parent_instruction) && <small className="conversation-parent-instruction">来自父会话的指令</small>}{message.kind === 'platform-facts' && Array.isArray(message.event.payload.platform_facts) && <>
-                  <div className="conversation-message-content"><p>{platformFactSummary(message.event.payload.platform_facts as PlatformFact[])}</p></div>
-                  <PlatformFactChips facts={message.event.payload.platform_facts as PlatformFact[]}/>
-                </>}<MessageAttachments attachments={eventAttachments(message.event)} references={message.event.payload.conversation_references} workspaceReferences={message.event.payload.workspace_references} annotations={eventAnnotations(message.event)} onOpen={onOpenAttachment} onOpenReference={reference => { if (onOpenConversationReference) onOpenConversationReference(reference); else setViewingReference(reference); }} onOpenWorkspaceReference={onOpenWorkspaceReference} onOpenAnnotation={locateAnnotation} conversationName={conversationName} imageUrl={attachmentImageUrl}/>{(() => {
+                : <article data-user-event-id={message.event.id} data-conversation-event-id={message.event.id} className="conversation-message user">{Boolean(message.event.payload.parent_instruction) && <small className="conversation-parent-instruction">来自父会话的指令</small>}{message.kind === 'platform-facts' && Array.isArray(message.event.payload.platform_facts) && <PlatformFactChips facts={message.event.payload.platform_facts as PlatformFact[]}/>}<MessageAttachments attachments={eventAttachments(message.event)} references={message.event.payload.conversation_references} workspaceReferences={message.event.payload.workspace_references} annotations={eventAnnotations(message.event)} onOpen={onOpenAttachment} onOpenReference={reference => { if (onOpenConversationReference) onOpenConversationReference(reference); else setViewingReference(reference); }} onOpenWorkspaceReference={onOpenWorkspaceReference} onOpenAnnotation={locateAnnotation} conversationName={conversationName} imageUrl={attachmentImageUrl}/>{(() => {
                   // Platform facts show chips only, not the text summary.
                   if (message.kind === 'platform-facts') return null;
                   const asked = typeof message.event.payload.answered_question === 'string' ? message.event.payload.answered_question.trim() : '';

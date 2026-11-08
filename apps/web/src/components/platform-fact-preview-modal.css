@@ -1,0 +1,142 @@
+.platform-fact-preview-modal-overlay {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(24, 39, 29, 0.42);
+  backdrop-filter: blur(2px);
+}
+
+.platform-fact-preview-modal {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(920px, calc(100vw - 48px));
+  max-height: calc(100vh - 80px);
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 16px 48px rgba(24, 39, 29, 0.24), 0 0 0 1px rgba(24, 39, 29, 0.08);
+  overflow: hidden;
+}
+
+.platform-fact-preview-modal > header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 1px solid #e8ece9;
+  padding: 20px 24px;
+}
+
+.platform-fact-preview-modal > header > div:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.platform-fact-preview-modal > header span {
+  display: block;
+  margin: 0 0 4px;
+  color: #77857b;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.platform-fact-preview-modal > header h1 {
+  margin: 0 0 2px;
+  color: #232824;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.platform-fact-preview-modal > header p {
+  margin: 0;
+  color: #59665e;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.platform-fact-preview-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.platform-fact-preview-actions a,
+.platform-fact-preview-actions button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid #d7e0da;
+  border-radius: 7px;
+  background: #fff;
+  padding: 6px 10px;
+  color: #405047;
+  font: 600 11px/1 inherit;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.platform-fact-preview-actions a:hover,
+.platform-fact-preview-actions button:hover {
+  border-color: #b8cdbd;
+  background: #f8fbf8;
+}
+
+.platform-fact-preview-actions button {
+  padding: 6px;
+}
+
+.platform-fact-preview-modal > section {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 20px 24px;
+  background: #fafbfa;
+}
+
+.platform-fact-preview-content {
+  margin: 0;
+  border-radius: 8px;
+  background: #fff;
+  padding: 16px;
+  color: #232824;
+  font-family: ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, Monaco, 'Courier New', monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre;
+  overflow-x: auto;
+  tab-size: 2;
+}
+
+.platform-fact-preview-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 200px;
+  margin: 0;
+  color: #77857b;
+  font-size: 13px;
+}
+
+.platform-fact-preview-state.error {
+  color: #c74b43;
+}
+
+.platform-fact-preview-state svg {
+  flex: 0 0 auto;
+}
