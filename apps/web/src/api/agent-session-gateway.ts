@@ -74,6 +74,8 @@ export type AgentSessionTerminalOptions = Omit<AgentSessionFileOptions, 'downloa
   terminalInstanceId: string;
 };
 export type AgentSessionBrowserOptions = Omit<AgentSessionFileOptions, 'download'>;
+export type AgentMessageSubmissionPhase = 'PREPARING' | 'DISPATCHING' | 'DELIVERED' | 'FAILED' | 'AMBIGUOUS' | 'CANCELLED';
+export interface AgentMessageSubmissionStatus { submission_id: string; phase: AgentMessageSubmissionPhase; event_id: string | null }
 export type AgentSessionStreamStatus = 'connecting' | 'live' | 'recovering' | 'disabled';
 
 /** Product capabilities deliberately supplied by each session host. */
@@ -166,6 +168,8 @@ export interface AgentSessionApi {
    * event idempotency field, so callers must not retry ambiguous delivery.
    */
   readonly cancelMessageSubmission: (hostId: AgentSessionHostId, bindingId: AgentSessionBindingId, submissionId: string) => Promise<{ cancelled: boolean }>;
+  /** Reads the durable server outcome of one browser submission identity. */
+  readonly messageSubmissionStatus: (hostId: AgentSessionHostId, bindingId: AgentSessionBindingId, submissionId: string) => Promise<AgentMessageSubmissionStatus>;
   readonly sendMessage: (hostId: AgentSessionHostId, bindingId: AgentSessionBindingId, content: string, attachments?: AgentAttachment[], references?: AgentConversationReference[], workspaceReferences?: AgentWorkspaceReference[], annotations?: AgentConversationAnnotation[], clientMessageId?: string, answeredQuestion?: string) => Promise<{ accepted: boolean; cursor?: string | null; event_id?: string | null; compacted?: boolean; queued_during_turn?: boolean }>;
   readonly migrateStreamingConversation: (hostId: AgentSessionHostId, bindingId: AgentSessionBindingId, modelProviderId: string, modelName?: string | null, reasoningEffort?: string | null) => Promise<AgentConversation>;
   readonly uploadConversationAttachment: (hostId: AgentSessionHostId, bindingId: AgentSessionBindingId, file: File, onProgress?: UploadProgressHandler) => Promise<AgentAttachment>;
@@ -265,6 +269,7 @@ export const agentWorkspaceSessionGateway: AgentSessionGateway = {
     pendingQuestion: api.agentPendingQuestion,
     sendMessage: api.sendAgentMessage,
     cancelMessageSubmission: api.cancelAgentMessageSubmission,
+    messageSubmissionStatus: api.agentMessageSubmissionStatus,
     migrateStreamingConversation: api.migrateAgentStreamingConversation,
     uploadConversationAttachment: api.uploadAgentAttachment,
     uploadDraftAttachment: api.uploadAgentWorkspaceAttachment,
@@ -409,6 +414,8 @@ export function flowNodeSessionGateway(
       pendingConfirmation: (_hostId, bindingId) => nodeSessionApi.pendingConfirmation(flowRunId, attemptId, bindingId),
       cancelMessageSubmission: (_hostId, bindingId, submissionId) =>
         nodeSessionApi.cancelMessageSubmission(flowRunId, attemptId, bindingId, submissionId),
+      messageSubmissionStatus: (_hostId, bindingId, submissionId) =>
+        nodeSessionApi.messageSubmissionStatus(flowRunId, attemptId, bindingId, submissionId),
       sendMessage: (_hostId, bindingId, content, attachments = [], references = [], workspaceReferences = [], annotations = [], clientMessageId, answeredQuestion) =>
         nodeSessionApi.message(flowRunId, attemptId, bindingId, content, attachments, references, workspaceReferences, clientMessageId, annotations, answeredQuestion),
       migrateStreamingConversation: (_hostId, bindingId, providerId, modelName, reasoningEffort) =>

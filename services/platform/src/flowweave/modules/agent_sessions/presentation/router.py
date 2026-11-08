@@ -1375,6 +1375,31 @@ async def node_session_message(
         raise
 
 
+@router.get(f"{_BASE}/{{binding_id}}/messages/{{submission_id}}")
+async def node_message_submission_status(
+    flow_run_id: str,
+    attempt_id: str,
+    binding_id: str,
+    submission_id: str,
+    db: Db,
+) -> dict[str, str | None]:
+    """Read the durable delivery outcome; never touches the Runtime."""
+
+    node_messages = agent_sessions.flow_node_conversations
+    return await run_sync(
+        db,
+        lambda session: (
+            node_messages.authorize_node_message_submission(
+                session,
+                flow_run_id=flow_run_id,
+                attempt_id=attempt_id,
+                binding_id=binding_id,
+            ),
+            message_submissions.status(session, binding_id, submission_id),
+        )[1],
+    )
+
+
 @router.post(f"{_BASE}/{{binding_id}}/messages/{{submission_id}}/cancel")
 async def cancel_node_message_submission(
     flow_run_id: str,

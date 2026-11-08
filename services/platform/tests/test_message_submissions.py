@@ -302,3 +302,123 @@ def test_cancellation_migration_roundtrip_preserves_existing_bindings(
             db.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
             == expected_head
         )
+
+
+def _dispatching(sessions, binding: str, submission_id: str):
+    with sessions() as db:
+        submissions.begin(db, binding, submission_id)
+        db.commit()
+    return submissions.DispatchFence(sessions, binding, submission_id)
+
+
+def _status(sessions, binding: str, submission_id: str):
+    with sessions() as db:
+        return submissions.status(db, binding, submission_id)
+
+
+def test_delivered_submission_records_formal_event_and_rejects_duplicates(submission_scope):
+    binding, sessions = submission_scope
+    fence = _dispatching(sessions, binding, "delivered")
+    runtime = SimpleNamespace(send_message=lambda *_: SimpleNamespace(cursor="formal-user-event"))
+    with submissions.fenced(fence):
+        submissions.dispatch(runtime, object(), "message")
+    assert _status(sessions, binding, "delivered") == {
+        "submission_id": "delivered",
+        "phase": "DELIVERED",
+        "event_id": "formal-user-event",
+    }
+    with sessions() as db, pytest.raises(DomainError) as raised:
+        submissions.begin(db, binding, "delivered")
+    assert raised.value.code == "AGENT_MESSAGE_SUBMISSION_EXISTS"
+    assert raised.value.details == {
+        "submission_id": "delivered",
+        "phase": "DELIVERED",
+        "event_id": "formal-user-event",
+    }
+
+
+def test_in_flight_submission_reports_dispatching_to_a_reloaded_browser(submission_scope):
+    binding, sessions = submission_scope
+    fence = _dispatching(sessions, binding, "in-flight")
+    fence.claim()
+    with sessions() as db, pytest.raises(DomainError) as raised:
+        submissions.begin(db, binding, "in-flight")
+    assert raised.value.details["phase"] == "DISPATCHING"
+    assert raised.value.details["event_id"] is None
+
+
+def test_definite_rejection_releases_identity_but_ambiguous_failure_does_not(submission_scope):
+    binding, sessions = submission_scope
+
+    def reject(*_):
+        raise DomainError("AGENT_CONVERSATION_BUSY", "busy", 409)
+
+    fence = _dispatching(sessions, binding, "rejected")
+    with submissions.fenced(fence), pytest.raises(DomainError):
+        submissions.dispatch(SimpleNamespace(send_message=reject), object(), "message")
+    assert _status(sessions, binding, "rejected")["phase"] == "FAILED"
+    with sessions() as db:
+        submissions.begin(db, binding, "rejected")
+        db.commit()
+    assert _status(sessions, binding, "rejected")["phase"] == "PREPARING"
+
+    def lost(*_):
+        raise DomainError("EXECUTOR_UNAVAILABLE", "timeout", 503, {"outcome_unknown": True})
+
+    fence = _dispatching(sessions, binding, "lost")
+    with submissions.fenced(fence), pytest.raises(DomainError):
+        submissions.dispatch(SimpleNamespace(send_message=lost), object(), "message")
+    assert _status(sessions, binding, "lost")["phase"] == "AMBIGUOUS"
+    with sessions() as db, pytest.raises(DomainError) as raised:
+        submissions.begin(db, binding, "lost")
+    assert raised.value.details["phase"] == "AMBIGUOUS"
+
+
+def test_persisted_event_without_run_capacity_is_delivered(submission_scope):
+    binding, sessions = submission_scope
+
+    def saved_without_run(*_):
+        raise DomainError(
+            "AGENT_RUN_CAPACITY_EXCEEDED",
+            "saved",
+            429,
+            {"event_persisted": True, "cursor": "saved-event", "outcome_unknown": False},
+        )
+
+    fence = _dispatching(sessions, binding, "saved")
+    with submissions.fenced(fence), pytest.raises(DomainError):
+        submissions.dispatch(SimpleNamespace(send_message=saved_without_run), object(), "m")
+    assert _status(sessions, binding, "saved")["event_id"] == "saved-event"
+    assert _status(sessions, binding, "saved")["phase"] == "DELIVERED"
+
+
+def test_submission_status_http_is_host_authorized(client, settings, submission_scope):
+    from flowweave.modules.agent_workspaces.application.service import (
+        ensure_default_agent_workspace,
+    )
+    from flowweave.shared.settings import settings_context
+
+    binding, sessions = submission_scope
+    with settings_context(settings), sessions() as db:
+        workspace = ensure_default_agent_workspace(db)
+        item = db.get(AgentConversationBinding, binding)
+        item.workspace_id = workspace.id
+        item.host_id = workspace.id
+        workspace_id = workspace.id
+        db.commit()
+    fence = _dispatching(sessions, binding, "http-status")
+    fence.claim()
+    fence.settle("DELIVERED", "formal-event")
+    base = f"/api/v1/agent-workspaces/{workspace_id}/conversations/{binding}/messages"
+    response = client.get(base + "/http-status")
+    assert response.status_code == 200, response.text
+    assert response.json() == {
+        "submission_id": "http-status",
+        "phase": "DELIVERED",
+        "event_id": "formal-event",
+    }
+    missing = client.get(base + "/unknown")
+    assert missing.status_code == 404
+    assert missing.json()["error"]["code"] == "AGENT_MESSAGE_SUBMISSION_NOT_FOUND"
+    wrong = base.replace(workspace_id, str(uuid4()))
+    assert client.get(wrong + "/http-status").status_code == 404

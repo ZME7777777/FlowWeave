@@ -63,6 +63,8 @@ const PAUSE_CONFIRMATION_RETRY_INTERVAL_MS = 500;
 const SUBMISSION_EVENT_CONFIRMATION_TIMEOUT_MS = 60_000;
 const SUBMISSION_EVENT_CONFIRMATION_RETRY_WINDOW_MS = 5_000;
 const SUBMISSION_EVENT_CONFIRMATION_RETRY_INTERVAL_MS = 250;
+const SUBMISSION_STATUS_POLL_INTERVAL_MS = 3_000;
+const SUBMISSION_STATUS_MAX_POLLS = 20;
 const CONVERSATION_HYDRATION_SELECTION_DELAY_MS = 120;
 const HYDRATION_UI_DEADLINE_MS = 12_000;
 const MAX_UNAVAILABLE_HYDRATION_RETRIES = 2;
@@ -5192,6 +5194,8 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   const sendingMessageIds = useRef(new Set<string>());
   const outgoingSubmissions = useRef(new Map<string, BoundQueuedMessage>());
   const restoredSubmissionIds = useRef(new Set<string>());
+  const activeStatusPolls = useRef(new Map<string, { count: number; timeoutId: number }>());
+  const checkedRecoverySubmissionIds = useRef(new Set<string>());
   const [cancellingSubmission, setCancellingSubmission] = useState<{ bindingId: string; submissionId: string }>();
   const backgroundQueueDispatches = useRef(new Set<string>());
   const localMessageProjections = useRef(new Map<string, LocalMessageProjection>());
@@ -7494,10 +7498,19 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   // Preserve only the current POST-to-formal-event handoff and ignore a failed
   // readiness snapshot that predates this browser's new submission.
   const reconnectingCurrentConversation = flowWeaveReconnect?.bindingId === selected?.id;
+  const readinessObservedAfterSubmission = !foregroundTurnPending || (readinessSynchronization.current.scope === selected?.id
+    && (readinessSynchronization.current.lastObservedRequestAt ?? 0) > currentForegroundTurn!.submittedAt);
   const nativeFailureSettled = !reconnectingCurrentConversation && nativeTurnFailed && !foregroundDeliveryPending
-    && (!foregroundTurnPending || (readinessSynchronization.current.scope === selected?.id
-      && (readinessSynchronization.current.lastObservedRequestAt ?? 0) > currentForegroundTurn!.submittedAt));
-  const foregroundSubmissionAwaitingFormalEvent = !nativeFailureSettled
+    && readinessObservedAfterSubmission;
+  // ask_user parks the native run in waiting_for_user_input without a final
+  // reply, FinishAction or error, so the formal turn never "finishes". The
+  // native state is the evidence the agent stopped: settle the foreground turn
+  // the same way as a failure, once readiness postdates this tab's submission.
+  const nativeAwaitingUserInputSettled = !reconnectingCurrentConversation && !foregroundDeliveryPending
+    && inputReadinessQuery.data?.ready === true
+    && nativeExecutionStatus?.trim().toLowerCase() === 'waiting_for_user_input'
+    && readinessObservedAfterSubmission;
+  const foregroundSubmissionAwaitingFormalEvent = !nativeFailureSettled && !nativeAwaitingUserInputSettled
     && (foregroundTurnPending || foregroundDeliveryPending);
   // A recovered local pointer may still name an older branch. Resolve formal
   // completion from the latest user turn; the submission bridge above owns
@@ -7523,6 +7536,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   );
   const nativeTurnIdle = nativeExecutionStatus?.trim().toLowerCase() === 'idle';
   const terminalSyncTurnKey = selected && nativeTurnTerminal && activeFormalTurnUnfinished && activeFormalTurnId
+    && !nativeAwaitingUserInputSettled
     && (!nativeTurnIdle || runningConversationIds.has(selected.id))
     ? `${selected.id}:${activeFormalTurnId}`
     : undefined;
@@ -7562,7 +7576,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     && pendingBootstrap?.draft.id !== conversationDraft.id,
   );
   const streamCompletionAcknowledged = streamCompletedBindingId === selected?.id;
-  const effectiveTurnState: TurnState = idleUncreatedConversationDraft || nativeFailureSettled || streamCompletionAcknowledged
+  const effectiveTurnState: TurnState = idleUncreatedConversationDraft || nativeFailureSettled || nativeAwaitingUserInputSettled || streamCompletionAcknowledged
     ? 'idle'
     : reconnectingCurrentConversation
       ? 'reconnecting'
@@ -8634,6 +8648,14 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     if (nativeFailureSettled) setForegroundTurn(current => current?.bindingId === selected.id ? undefined : current);
   }, [latestFormalTurnFinished, nativeFailureSettled, selected]);
   useEffect(() => {
+    if (!selected || !nativeAwaitingUserInputSettled) return;
+    // The question card owns the composer now; drop the local running bridge.
+    setActiveTurnEventId(undefined);
+    setRequestStartedAt(undefined);
+    setTurnState(current => current === 'running' || current === 'resuming' ? 'idle' : current);
+    setForegroundTurn(current => current?.bindingId === selected.id ? undefined : current);
+  }, [nativeAwaitingUserInputSettled, selected]);
+  useEffect(() => {
     // Do not infer "thinking" while the initial native state is still loading.
     // Once readiness has answered, an unfinished formal user event can bridge
     // a transient non-terminal status without mislabelling completed history.
@@ -9112,6 +9134,193 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     setAttachments(snapshot.attachments); setReferences(snapshot.references);
     setWorkspaceReferences(snapshot.workspaceReferences); setComposerAnnotations(snapshot.annotations);
   }, [host.id, persistComposerDraft, replaceComposerDraft, workspace]);
+  const resolveSubmissionStatusRef = useRef<(message: BoundQueuedMessage) => Promise<void>>(async () => undefined);
+  const resolveSubmissionStatus = useCallback(async (message: BoundQueuedMessage) => {
+    if (!workspace) return;
+    const pollState = activeStatusPolls.current.get(message.id);
+    if (!pollState) return;
+    try {
+      const status = await api.messageSubmissionStatus(workspace.id, message.bindingId, message.id);
+      if (activeStatusPolls.current.get(message.id) !== pollState) return;
+      if (status.phase === 'DELIVERED' && status.event_id) {
+        activeStatusPolls.current.delete(message.id);
+        acknowledgeSubmission(message);
+        updateLocalMessageProjections(current => {
+          const projection = current.get(message.id);
+          if (!projection || projection.scope !== message.bindingId) return;
+          current.set(message.id, {
+            ...projection,
+            canonicalEventId: status.event_id!,
+            state: 'accepted',
+            confirmationExpiresAt: Date.now() + SUBMISSION_EVENT_CONFIRMATION_TIMEOUT_MS,
+          });
+        });
+        releaseDeferredFormalUserEvents(message.bindingId);
+        if (!message.nativeGuidance && activeComposerScope.current === message.bindingId) {
+          setPendingSubmissionConfirmation({
+            submissionId: message.id,
+            bindingId: message.bindingId,
+            cursor: status.event_id,
+            expiresAt: Date.now() + SUBMISSION_EVENT_CONFIRMATION_TIMEOUT_MS,
+          });
+          setActiveTurnEventId(status.event_id);
+        }
+        refresh(message.bindingId);
+        return;
+      }
+      if (status.phase === 'FAILED') {
+        activeStatusPolls.current.delete(message.id);
+        removeLocalMessageProjection(message.id, message.bindingId);
+        restoreUnconfirmedSubmission(message);
+        return;
+      }
+      if (status.phase === 'AMBIGUOUS') {
+        activeStatusPolls.current.delete(message.id);
+        removeLocalMessageProjection(message.id, message.bindingId);
+        restoreUnconfirmedSubmission(message);
+        setSubmissionRecoveryNotice({
+          scope: message.bindingId,
+          error: new Error('已恢复上次未确认发送的消息，请核对会话记录后再发送。'),
+        });
+        return;
+      }
+      if (pollState.count < SUBMISSION_STATUS_MAX_POLLS) {
+        pollState.count += 1;
+        pollState.timeoutId = window.setTimeout(() => { void resolveSubmissionStatusRef.current(message); }, SUBMISSION_STATUS_POLL_INTERVAL_MS);
+      } else {
+        activeStatusPolls.current.delete(message.id);
+        removeLocalMessageProjection(message.id, message.bindingId);
+        restoreUnconfirmedSubmission(message);
+        setSubmissionRecoveryNotice({
+          scope: message.bindingId,
+          error: new Error('已恢复上次未确认发送的消息，请核对会话记录后再发送。'),
+        });
+      }
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'AGENT_MESSAGE_SUBMISSION_NOT_FOUND') {
+        activeStatusPolls.current.delete(message.id);
+        removeLocalMessageProjection(message.id, message.bindingId);
+        restoreUnconfirmedSubmission(message);
+        return;
+      }
+      if (pollState.count < SUBMISSION_STATUS_MAX_POLLS) {
+        pollState.count += 1;
+        pollState.timeoutId = window.setTimeout(() => { void resolveSubmissionStatusRef.current(message); }, SUBMISSION_STATUS_POLL_INTERVAL_MS);
+      } else {
+        activeStatusPolls.current.delete(message.id);
+        removeLocalMessageProjection(message.id, message.bindingId);
+        restoreUnconfirmedSubmission(message);
+      }
+    }
+  }, [acknowledgeSubmission, api, refresh, releaseDeferredFormalUserEvents, removeLocalMessageProjection, restoreUnconfirmedSubmission, updateLocalMessageProjections, workspace]);
+  resolveSubmissionStatusRef.current = resolveSubmissionStatus;
+  const startSubmissionStatusPolling = useCallback((message: BoundQueuedMessage) => {
+    const existing = activeStatusPolls.current.get(message.id);
+    if (existing) window.clearTimeout(existing.timeoutId);
+    const pollState = { count: 1, timeoutId: 0 };
+    activeStatusPolls.current.set(message.id, pollState);
+    pollState.timeoutId = window.setTimeout(() => { void resolveSubmissionStatusRef.current(message); }, SUBMISSION_STATUS_POLL_INTERVAL_MS);
+  }, []);
+  useEffect(() => () => {
+    for (const poll of activeStatusPolls.current.values()) window.clearTimeout(poll.timeoutId);
+    activeStatusPolls.current.clear();
+  }, []);
+  useEffect(() => {
+    // A restored submission may already be in flight (blocked behind the
+    // current OpenHands step) or delivered. Ask the durable submission fence
+    // before treating the restored composer content as unsent.
+    if (!workspace || !composerScope || !selected) return;
+    const scope = composerScope;
+    const key = conversationComposerDraftStorageKey(host.id, workspace.id, scope);
+    const restoredSubmissions = readComposerSubmissions(key)
+      .filter(item => item.restored && !checkedRecoverySubmissionIds.current.has(item.message.id));
+    if (!restoredSubmissions.length) return;
+    for (const { message } of restoredSubmissions) checkedRecoverySubmissionIds.current.add(message.id);
+    const withdrawRestoredSubmission = (message: QueuedMessage) => {
+      const stored = readConversationComposerDraft(key);
+      const current = composerDraftsByScope.current.get(scope) ?? stored;
+      const sameItem = (left: unknown) => (right: unknown) => JSON.stringify(left) === JSON.stringify(right);
+      const withoutAll = <T,>(items: T[], removed: T[]) => removed.reduce((remaining, item) => {
+        const index = remaining.findIndex(sameItem(item));
+        return index < 0 ? remaining : [...remaining.slice(0, index), ...remaining.slice(index + 1)];
+      }, items);
+      const content = message.content && current.content.startsWith(message.content)
+        ? current.content.slice(message.content.length).replace(/^\n\n/, '')
+        : current.content;
+      const removedPaths = new Set(message.items.map(item => item.path));
+      const next: ComposerDraftRecovery = {
+        content,
+        attachments: current.attachments.filter(item => !removedPaths.has(item.path)),
+        references: withoutAll(current.references, message.references),
+        workspaceReferences: withoutAll(current.workspaceReferences, message.workspaceReferences ?? []),
+        annotations: withoutAll(current.annotations, message.annotations),
+      };
+      composerDraftsByScope.current.set(scope, next);
+      try {
+        const remaining = readComposerSubmissions(key).filter(item => item.message.id !== message.id);
+        window.localStorage.setItem(key, JSON.stringify({ ...stored, ...next, submissions: remaining }));
+      } catch { /* The composer state below remains authoritative for this tab. */ }
+      if (activeComposerScope.current === scope) {
+        replaceComposerDraft(next.content, scope);
+        setAttachments(next.attachments);
+        setReferences(next.references);
+        setWorkspaceReferences(next.workspaceReferences);
+        setComposerAnnotations(next.annotations);
+        if (!readComposerSubmissions(key).some(item => item.restored)) {
+          setSubmissionRecoveryNotice(notice => notice?.scope === scope ? undefined : notice);
+        }
+      }
+      persistComposerDraft(scope);
+    };
+    const resolve = async () => {
+      for (const { message } of restoredSubmissions) {
+        const boundMessage: BoundQueuedMessage = { ...message, bindingId: message.scope };
+        try {
+          const status = await api.messageSubmissionStatus(workspace.id, boundMessage.bindingId, boundMessage.id);
+          if (activeComposerScope.current !== boundMessage.bindingId) continue;
+          if (status.phase === 'DELIVERED' && status.event_id) {
+            withdrawRestoredSubmission(message);
+            showOptimisticUserBubble(boundMessage, 'pending-user', 'submitting');
+            updateLocalMessageProjections(current => {
+              const projection = current.get(boundMessage.id);
+              if (projection && projection.scope === boundMessage.bindingId) {
+                current.set(boundMessage.id, {
+                  ...projection,
+                  canonicalEventId: status.event_id!,
+                  state: 'accepted',
+                  confirmationExpiresAt: Date.now() + SUBMISSION_EVENT_CONFIRMATION_TIMEOUT_MS,
+                });
+              }
+            });
+            releaseDeferredFormalUserEvents(boundMessage.bindingId);
+            if (!message.nativeGuidance) {
+              setPendingSubmissionConfirmation({
+                submissionId: boundMessage.id,
+                bindingId: boundMessage.bindingId,
+                cursor: status.event_id,
+                expiresAt: Date.now() + SUBMISSION_EVENT_CONFIRMATION_TIMEOUT_MS,
+              });
+              setActiveTurnEventId(status.event_id);
+            }
+            refresh(boundMessage.bindingId);
+          } else if (status.phase === 'DISPATCHING' || status.phase === 'PREPARING') {
+            withdrawRestoredSubmission(message);
+            showOptimisticUserBubble(boundMessage, 'pending-user', 'submitting');
+            startSubmissionStatusPolling(boundMessage);
+          }
+          // FAILED keeps the restored composer content for a direct resend;
+          // AMBIGUOUS keeps the existing "please verify" notice.
+        } catch {
+          // NOT_FOUND means the request never reached the fence; transient
+          // read errors keep the conservative restored state.
+        }
+      }
+    };
+    // Dependency churn must not drop an in-flight status read: the checked-id
+    // guard prevents a second read, and the active-scope check above already
+    // ignores results for a conversation the user has left.
+    void resolve();
+  }, [api, composerScope, host.id, persistComposerDraft, refresh, releaseDeferredFormalUserEvents, replaceComposerDraft, selected, showOptimisticUserBubble, startSubmissionStatusPolling, updateLocalMessageProjections, workspace]);
   const send = useMutation({
     mutationFn: (message: BoundQueuedMessage) => {
       if (restoredSubmissionIds.current.has(message.id)) throw new ApiError('消息已取消', 'AGENT_MESSAGE_CANCELLED', {}, 409);
@@ -9261,6 +9470,43 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
         }
         reportOperationError(message.bindingId, error);
         return;
+      }
+      if (error instanceof ApiError && error.code === 'AGENT_MESSAGE_SUBMISSION_EXISTS') {
+        const phase = error.details?.phase;
+        const eventId = typeof error.details?.event_id === 'string' ? error.details.event_id : undefined;
+        if (phase === 'DELIVERED' && eventId) {
+          acknowledgeSubmission(message);
+          updateLocalMessageProjections(current => {
+            const projection = current.get(message.id);
+            if (!projection || projection.scope !== message.bindingId) return;
+            current.set(message.id, {
+              ...projection,
+              canonicalEventId: eventId,
+              state: 'accepted',
+              confirmationExpiresAt: Date.now() + SUBMISSION_EVENT_CONFIRMATION_TIMEOUT_MS,
+            });
+          });
+          releaseDeferredFormalUserEvents(message.bindingId);
+          if (!context?.nativeGuidance && activeComposerScope.current === message.bindingId) {
+            setPendingSubmissionConfirmation({
+              submissionId: message.id,
+              bindingId: message.bindingId,
+              cursor: eventId,
+              expiresAt: Date.now() + SUBMISSION_EVENT_CONFIRMATION_TIMEOUT_MS,
+            });
+            setActiveTurnEventId(eventId);
+          }
+          refresh(message.bindingId);
+          return;
+        }
+        if (phase === 'DISPATCHING' || phase === 'PREPARING') {
+          // The original submission is still waiting for the native step
+          // boundary. Keep the submitting bubble (formal user events stay
+          // deferred) and resolve the durable outcome with bounded polling.
+          showOptimisticUserBubble(message, 'pending-user', 'submitting');
+          startSubmissionStatusPolling(message);
+          return;
+        }
       }
       restoreUnconfirmedSubmission(message);
       if (error instanceof ApiError && error.status >= 400 && error.status < 500

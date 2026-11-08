@@ -2111,6 +2111,28 @@ async def agent_message(
         raise
 
 
+@router.get(
+    "/agent-workspaces/{workspace_id}/conversations/{binding_id}/messages/{submission_id}"
+)
+async def agent_message_submission_status(
+    workspace_id: str,
+    binding_id: str,
+    submission_id: str,
+    db: Db,
+) -> dict[str, str | None]:
+    """Read the durable delivery outcome; never touches the Runtime."""
+
+    return await run_sync(
+        db,
+        lambda session: (
+            conversations.authorize_message_submission(
+                session, workspace_id, binding_id
+            ),
+            message_submissions.status(session, binding_id, submission_id),
+        )[1],
+    )
+
+
 @router.post(
     "/agent-workspaces/{workspace_id}/conversations/{binding_id}/messages/{submission_id}/cancel"
 )

@@ -119,7 +119,8 @@ class RateLimitPolicy:
 
 def _rate_limit_policy(method: str, path: str, user_id: str, settings: Settings) -> RateLimitPolicy:
     message_match = _MESSAGE_BINDING_PATH.match(path)
-    if message_match is not None:
+    # Submission status reads are read-budgeted; they must not consume sends.
+    if message_match is not None and method not in _READ_METHODS:
         return RateLimitPolicy(
             scope="conversation",
             subject=f"{user_id}:{message_match.group('binding_id')}",

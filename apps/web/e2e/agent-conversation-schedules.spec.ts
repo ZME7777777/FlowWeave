@@ -142,6 +142,9 @@ async function openWorkspace(page: Page, events: unknown[] = [], includeSecondCo
     if (path.endsWith('/website-credentials')) return json(route, [{ id: 'credential-1', name: '测试认证', target_host: 'example.test', target_path: '/', include_subdomains: false, auth_type: 'TOKEN', has_username: false, has_secret: true, row_version: 1, environment_names: { token: 'TEST_TOKEN' }, created_at: now, updated_at: now }]);
     if (path.endsWith('/capabilities') || path.endsWith('/user-configurable-capabilities')) return json(route, capabilities);
     if (path.endsWith('/capability-collections')) return json(route, []);
+    if (/\/conversations\/[^/]+\/messages\/[^/]+$/.test(path) && request.method() === 'GET') {
+      return json(route, { error: { code: 'AGENT_MESSAGE_SUBMISSION_NOT_FOUND', message: 'not found' } }, 404);
+    }
     if (path.includes('/conversations/') && request.method() === 'GET') {
       const bindingId = path.match(/\/conversations\/([^/]+)/)?.[1];
       return json(route, conversations.find(item => item.id === bindingId) ?? { ...conversation, id: bindingId });
@@ -201,6 +204,69 @@ for (const running of [false, true]) {
     await expect(page.getByRole('alert')).toContainText('此消息已提交');
   });
 }
+
+test('refresh resolves an in-flight submission from the server fence instead of restoring it', async ({ page }) => {
+  await openWorkspace(page);
+  const deliveredEvent = { id: 'delivered-user', event_type: 'MESSAGE', payload: { source: 'user', content: '阻塞在当前步骤的消息', timestamp: now } };
+  let delivered = false;
+  const window = () => ({ events: delivered ? [deliveredEvent] : [], next_cursor: null, history_cursor: null });
+  await page.route('**/hydration', route => json(route, { events: { ...window(), result: { status: 'COMPLETED' } }, context: {}, readiness: { ready: true, execution_status: 'idle' } }));
+  await page.route('**/events*', route => json(route, window()));
+  const statusReads: string[] = [];
+  await page.route('**/conversations/scheduled-conversation/messages/*', route => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    statusReads.push(route.request().url());
+    if (statusReads.length < 2) return json(route, { submission_id: 'x', phase: 'DISPATCHING', event_id: null });
+    delivered = true;
+    return json(route, { submission_id: 'x', phase: 'DELIVERED', event_id: deliveredEvent.id });
+  });
+  await page.goto('/agent/conversations/scheduled-conversation');
+  const input = page.getByRole('textbox', { name: '发送 Agent 消息', exact: true });
+  await expect(input).toBeEnabled();
+  let release: (() => void) | undefined;
+  let posts = 0;
+  await page.route('**/conversations/scheduled-conversation/messages', async route => {
+    posts += 1;
+    await new Promise<void>(resolve => { release = resolve; });
+    return route.abort().catch(() => undefined);
+  });
+  await input.fill(deliveredEvent.payload.content);
+  await input.press('Enter');
+  await expect.poll(() => posts).toBe(1);
+  await input.fill('后续草稿');
+  await input.blur();
+  await page.reload();
+  release?.();
+  await expect.poll(() => statusReads.length, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
+  await expect(page.locator('.conversation-surface').getByText(deliveredEvent.payload.content, { exact: true })).toHaveCount(1);
+  await expect(input).toHaveValue('后续草稿');
+  await expect(page.getByRole('alert').filter({ hasText: '已恢复上次未确认发送的消息' })).toHaveCount(0);
+  expect(posts).toBe(1);
+  const key = 'flowweave:agent-conversation-composer-draft:v2:agent-workspace:schedule-workspace:scheduled-conversation';
+  const snapshot = await page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '{}'), key);
+  expect(snapshot.submissions ?? []).toHaveLength(0);
+});
+
+test('a duplicate submission already delivered is claimed instead of reported as an error', async ({ page }) => {
+  await openWorkspace(page);
+  const deliveredEvent = { id: 'duplicate-user', event_type: 'MESSAGE', payload: { source: 'user', content: '已经送达的消息', timestamp: now } };
+  let delivered = false;
+  const window = () => ({ events: delivered ? [deliveredEvent] : [], next_cursor: null, history_cursor: null });
+  await page.route('**/hydration', route => json(route, { events: { ...window(), result: { status: 'COMPLETED' } }, context: {}, readiness: { ready: true, execution_status: 'idle' } }));
+  await page.route('**/events*', route => json(route, window()));
+  await page.goto('/agent/conversations/scheduled-conversation');
+  const input = page.getByRole('textbox', { name: '发送 Agent 消息', exact: true });
+  await expect(input).toBeEnabled();
+  await page.route('**/conversations/scheduled-conversation/messages', route => {
+    delivered = true;
+    return json(route, { error: { code: 'AGENT_MESSAGE_SUBMISSION_EXISTS', message: '此消息已提交，请勿重复发送', details: { submission_id: 'x', phase: 'DELIVERED', event_id: deliveredEvent.id } } }, 409);
+  });
+  await input.fill(deliveredEvent.payload.content);
+  await input.press('Enter');
+  await expect(page.locator('.conversation-surface').getByText(deliveredEvent.payload.content, { exact: true })).toHaveCount(1);
+  await expect(input).toHaveValue('');
+  await expect(page.getByRole('alert').filter({ hasText: '此消息已提交' })).toHaveCount(0);
+});
 
 test('submission recovery restores complete context and isolates another conversation', async ({ page }) => {
   await openWorkspace(page, [], true);

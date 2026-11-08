@@ -682,7 +682,11 @@ __all__ = (
 
 
 class AgentMessageSubmission(Base):
-    """Cancellation fence for one HTTP submission; contains no message/event data."""
+    """Cancellation/delivery fence for one HTTP submission; never stores message text.
+
+    ``event_id`` is the formal OpenHands user event created by a DELIVERED
+    submission, so a browser that lost the HTTP response can claim it.
+    """
 
     __tablename__ = "agent_message_submissions"
     __table_args__ = (
@@ -690,7 +694,9 @@ class AgentMessageSubmission(Base):
             "owner_user_id", "binding_id", "submission_id", name="uq_agent_submission"
         ),
         CheckConstraint(
-            "phase IN ('PREPARING', 'DISPATCHING', 'CANCELLED')", name="ck_agent_submission_phase"
+            "phase IN ('PREPARING', 'DISPATCHING', 'DELIVERED', 'FAILED', 'AMBIGUOUS', "
+            "'CANCELLED')",
+            name="ck_agent_submission_phase",
         ),
     )
 
@@ -700,5 +706,6 @@ class AgentMessageSubmission(Base):
     )
     submission_id: Mapped[str] = mapped_column(String(200))
     phase: Mapped[str] = mapped_column(String(20), default="PREPARING")
+    event_id: Mapped[str | None] = mapped_column(String(200), nullable=True)
     pause_requested: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
