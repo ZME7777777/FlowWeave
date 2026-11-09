@@ -3735,6 +3735,8 @@ def _open_question_binding_ids(
 
     ask_user parks the run in waiting_for_user_input (ready for input).
     Only a formal waiting status warrants reading the question's event identity.
+    A parked question emits no further events, so its activity timestamp ages
+    while it remains open; staleness must not hide it.
     """
 
     candidates = [
@@ -3742,7 +3744,6 @@ def _open_question_binding_ids(
         for item in bindings
         if (activity := native_activity.get(item.openhands_conversation_id)) is not None
         and activity.execution_status == "waiting_for_user_input"
-        and not activity_timestamp_is_stale(activity.updated_at)
     ]
     candidates.sort(
         key=lambda item: native_activity[item.openhands_conversation_id].updated_at or "",

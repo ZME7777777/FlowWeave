@@ -3039,6 +3039,29 @@ def test_workspace_activity_reads_questions_only_for_native_waiting_status(monke
     assert probes == ["waiting_for_user_input"]
 
 
+def test_workspace_activity_keeps_long_waiting_questions(monkeypatch):
+    bindings = [SimpleNamespace(id="waiting", openhands_conversation_id="waiting")]
+    native_activity = {
+        "waiting": RuntimeConversationActivity(
+            "waiting",
+            "waiting_for_user_input",
+            (datetime.now(UTC) - timedelta(hours=1)).isoformat(),
+        )
+    }
+
+    def pending_question(_handle):
+        return SimpleNamespace(action_id="q")
+
+    monkeypatch.setattr(
+        conversations, "get_runtime", lambda: SimpleNamespace(get_pending_question=pending_question)
+    )
+    monkeypatch.setattr(conversations, "_handle", lambda _db, _workspace, binding: binding.id)
+
+    assert conversations._open_question_binding_ids(None, None, bindings, native_activity) == {
+        "waiting": "q"
+    }
+
+
 @pytest.mark.parametrize("source_version_state", ["PUBLISHED", "RETIRED", "missing"])
 def test_sidebar_conversation_inherits_source_configuration_and_appends_context(
     settings, container, db_session_factory, monkeypatch, skill_capability, source_version_state
