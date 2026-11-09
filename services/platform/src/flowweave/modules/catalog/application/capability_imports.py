@@ -334,27 +334,55 @@ def _context_bundle_entry_name(item: zipfile.ZipInfo) -> str:
     Python correctly follows the ZIP specification and decodes an unflagged name
     as CP437. Some ZIP writers nevertheless store UTF-8 or Windows GBK/GB18030
     bytes without setting the UTF-8 flag, which would otherwise surface as
-    mojibake in the immutable Manifest. Only attempt recovery for names with
-    CP437 box-drawing characters, retaining valid legacy CP437 names.
+    mojibake in the immutable Manifest. A strict UTF-8 decode is trusted on its
+    own because genuine CP437 text practically never forms valid multi-byte
+    UTF-8. GB18030 accepts almost any byte sequence, so it is only attempted for
+    names with CP437 box-drawing characters, retaining valid legacy CP437 names.
     """
 
     name = item.filename
-    if (
-        item.flag_bits & 0x800
-        or name.isascii()
-        or not any("\u2500" <= character <= "\u259f" for character in name)
-    ):
+    if item.flag_bits & 0x800 or name.isascii():
         return name
     try:
         raw_name = name.encode("cp437")
     except UnicodeError:
         return name
-    for encoding in ("utf-8", "gb18030"):
+    try:
+        return raw_name.decode("utf-8")
+    except UnicodeDecodeError:
+        pass
+    if any("\u2500" <= character <= "\u259f" for character in name):
         try:
-            return raw_name.decode(encoding)
+            return raw_name.decode("gb18030")
         except UnicodeDecodeError:
-            continue
+            pass
     return name
+
+
+def _normalize_legacy_zip_names(content: bytes) -> bytes:
+    """Rewrite unflagged UTF-8/GB18030 member names as flagged UTF-8.
+
+    Freezing the recovered names once keeps file listings, edits, exports and
+    Runtime extraction consistent. Archives without recoverable names are
+    returned unchanged so their digest and blob reuse stay stable. Call only
+    after the archive passed size and entry-count validation.
+    """
+
+    with zipfile.ZipFile(io.BytesIO(content)) as archive:
+        entries = archive.infolist()
+        names = [_context_bundle_entry_name(item) for item in entries]
+        if all(name == item.filename for name, item in zip(names, entries, strict=True)):
+            return content
+        if len(set(names)) != len(names):
+            raise _reject("ZIP contains duplicate paths after filename decoding")
+        output = io.BytesIO()
+        with zipfile.ZipFile(output, "w") as rewritten:
+            for item, name in zip(entries, names, strict=True):
+                renamed = copy(item)
+                renamed.filename = name
+                renamed.orig_filename = name
+                rewritten.writestr(renamed, b"" if item.is_dir() else archive.read(item))
+    return output.getvalue()
 
 
 def _bundle_root(paths: list[PurePosixPath]) -> str | None:
@@ -1723,7 +1751,14 @@ def _decode_and_validate(payload: CapabilityValidateWrite) -> tuple[bytes, dict[
         validator = (
             _validate_skill if payload.capability_type == "SKILL" else validate_plugin_archive
         )
-        return content, validator(content, Path(filename).stem)
+        preview = validator(content, Path(filename).stem)
+        try:
+            normalized = _normalize_legacy_zip_names(content)
+        except (zipfile.BadZipFile, RuntimeError, OSError, ValueError) as exc:
+            raise _reject("Invalid ZIP") from exc
+        if normalized is content:
+            return content, preview
+        return normalized, validator(normalized, Path(filename).stem)
     if payload.capability_type == "CONTEXT":
         if payload.mcp_scripts or payload.hook_scripts:
             raise _reject("Context cannot include detached scripts")

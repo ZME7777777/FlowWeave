@@ -114,8 +114,9 @@ def _files(content: bytes) -> RepositoryFiles:
             result = RepositoryFiles()
             roots = set()
             for item in entries:
-                path = PurePosixPath(item.filename)
-                if path.is_absolute() or ".." in path.parts or "\\" in item.filename:
+                name = capability_imports._context_bundle_entry_name(item)
+                path = PurePosixPath(name)
+                if path.is_absolute() or ".." in path.parts or "\\" in name:
                     raise DomainError(
                         "MARKET_ARCHIVE_UNSAFE", "来源仓库含不安全路径或符号链接", 422
                     )
