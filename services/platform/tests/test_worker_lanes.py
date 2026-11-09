@@ -41,7 +41,9 @@ def test_worker_lanes_cover_each_handler_once_with_bounded_total_concurrency() -
 
 def test_single_worker_uses_one_generic_lane() -> None:
     worker = object.__new__(TaskWorker)
-    worker.container = SimpleNamespace(settings=Settings(worker_concurrency=1))
+    worker.container = SimpleNamespace(
+        settings=Settings(worker_concurrency=1, runtime_poll_worker_concurrency=1)
+    )
 
     assert worker._lane_specs() == (("all", _ALL_TASK_TYPES, 1),)
 
@@ -204,13 +206,14 @@ async def test_stalled_poll_executor_does_not_block_runtime_control_executor() -
         assert await asyncio.wait_for(blocked, timeout=1) == "poll-released"
 
 
-def test_temporary_sidebar_expiration_uses_maintenance_lane_and_restores_owner() -> None:
+@pytest.mark.parametrize(
+    "task_type", ["EXPIRE_AGENT_SIDEBAR_CONVERSATION", "DELETE_FLOW_RUN_SCHEDULE"]
+)
+def test_user_cleanup_uses_maintenance_lane_and_restores_owner(task_type: str) -> None:
     from flowweave.modules.users.application.security import current_user_id
 
-    task = SimpleNamespace(
-        task_type="EXPIRE_AGENT_SIDEBAR_CONVERSATION", owner_user_id="sidebar-owner"
-    )
+    task = SimpleNamespace(task_type=task_type, owner_user_id="cleanup-owner")
     assert task.task_type in _MAINTENANCE_TASK_TYPES
     assert task.task_type in HANDLERS
     with TaskWorker._task_tenant_context(task):
-        assert current_user_id() == "sidebar-owner"
+        assert current_user_id() == "cleanup-owner"
