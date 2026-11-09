@@ -39,7 +39,6 @@ from flowweave.runtime.base import (
     RuntimeEvent,
     RuntimeEventBatch,
     RuntimeEventType,
-    RuntimeForkRecovery,
     RuntimeForkResult,
     RuntimeHandle,
     RuntimeInputReadiness,
@@ -4333,6 +4332,7 @@ class OpenHandsRuntime:
         stop_event_id: str,
         base_url: str,
         session_api_key: str,
+        abort_on: Callable[[dict[str, Any]], bool] | None = None,
     ) -> list[dict[str, Any]] | None:
         """Read the native active branch backwards until ``stop_event_id``.
 
@@ -4340,6 +4340,10 @@ class OpenHandsRuntime:
         contain far more copied events, so a single page must never be used to
         reconstruct its active branch. Start from the formal HEAD and follow
         formal parent identities across the server-provided descending pages.
+
+        ``abort_on`` lets a caller that only needs to reject a branch stop at
+        the first event that already decides the answer, returning ``None``
+        without walking (and budgeting) the rest of a long branch.
         """
 
         current_event_id = leaf_event_id
@@ -4410,6 +4414,8 @@ class OpenHandsRuntime:
                 branch_newest_first.append(item)
                 if current_event_id == stop_event_id:
                     return list(reversed(branch_newest_first))
+                if abort_on is not None and abort_on(item):
+                    return None
                 parent_id = self._formal_identity(
                     item.get("parent_id"), field="parent_id", required=False
                 )
@@ -7011,86 +7017,15 @@ class OpenHandsRuntime:
             stop_event_id=fork_event_id,
             base_url=self._base_url_for_handle(handle),
             session_api_key=self._session_key_for_handle(handle),
+            # A newer user turn already answers the question; stop there so a
+            # long source branch cannot exhaust the bounded history budget.
+            abort_on=self._is_user_turn_start,
         )
         if branch is None:
             # A visible event outside the active branch cannot belong to its
             # currently executing turn.
             return True
         return any(self._is_user_turn_start(item) for item in branch[1:])
-
-    def incomplete_fork_recovery(self, handle: RuntimeHandle) -> RuntimeForkRecovery | None:
-        """Describe a legacy fork that never advanced beyond its copied finish.
-
-        Affected forks may contain retries, but their active tail consists only
-        of user messages followed by ``FinishObservation`` events still tied to
-        the copied source action.  Any new agent action, assistant message, or
-        error proves that the fork made real progress and must never be rebuilt.
-        """
-
-        state = self._conversation_state(handle)
-        source_conversation_id = str(state.get("forked_from_conversation_id") or "")
-        requested_event_id = str(state.get("forked_from_event_id") or "")
-        leaf_event_id = str(state.get("leaf_event_id") or "")
-        if not source_conversation_id or not requested_event_id or not leaf_event_id:
-            return None
-        self._formal_identity(source_conversation_id, field="conversation_id", required=True)
-        self._formal_identity(requested_event_id, field="id", required=True)
-        branch = self._active_branch_through(
-            handle.conversation_id,
-            leaf_event_id=leaf_event_id,
-            stop_event_id=requested_event_id,
-            base_url=self._base_url_for_handle(handle),
-            session_api_key=self._session_key_for_handle(handle),
-        )
-        if branch is None or not self._is_finish_action(branch[0]):
-            return None
-        requested_tool_call_id = self._event_identity(branch[0])[3]
-        tail = branch[1:]
-        for item in tail:
-            kind = str(item.get("kind") or "")
-            if kind == "MessageEvent":
-                message = item.get("llm_message")
-                role = (
-                    str(cast(dict[str, object], message).get("role") or "").lower()
-                    if isinstance(message, dict)
-                    else ""
-                )
-                if role == "user" and str(item.get("source") or "").lower() in {
-                    "user",
-                    "human",
-                }:
-                    continue
-                return None
-            if self._is_finish_observation(item):
-                _, _, action_id, tool_call_id = self._event_identity(item)
-                if action_id == requested_event_id and (
-                    requested_tool_call_id is None or tool_call_id == requested_tool_call_id
-                ):
-                    continue
-            return None
-        source_handle = RuntimeHandle(
-            job_id=handle.job_id,
-            conversation_id=source_conversation_id,
-            cursor=requested_event_id,
-            runtime_resource_id=handle.runtime_resource_id,
-            runtime_resource_name=handle.runtime_resource_name,
-            workspace_root=handle.workspace_root,
-            llm_timeout_policy=handle.llm_timeout_policy,
-        )
-        completed_event_id = self.resolve_fork_boundary(source_handle, requested_event_id)
-        if completed_event_id == requested_event_id:
-            return None
-        source_state = self._conversation_state(source_handle)
-        source_leaf_event_id = self._formal_identity(
-            source_state.get("leaf_event_id"), field="leaf_event_id", required=True
-        )
-        assert source_leaf_event_id is not None
-        return RuntimeForkRecovery(
-            source_conversation_id=source_conversation_id,
-            requested_event_id=requested_event_id,
-            completed_event_id=completed_event_id,
-            source_leaf_event_id=source_leaf_event_id,
-        )
 
     def fork_conversation(
         self,

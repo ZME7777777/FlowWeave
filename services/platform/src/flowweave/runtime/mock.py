@@ -12,7 +12,6 @@ from flowweave.runtime.base import (
     RuntimeConversationIdentity,
     RuntimeEvent,
     RuntimeEventBatch,
-    RuntimeForkRecovery,
     RuntimeForkResult,
     RuntimeHandle,
     RuntimeInputReadiness,
@@ -591,10 +590,6 @@ class MockRuntime:
     def resolve_fork_boundary(self, handle: RuntimeHandle, event_id: str) -> str:
         del handle
         return event_id
-
-    def incomplete_fork_recovery(self, handle: RuntimeHandle) -> RuntimeForkRecovery | None:
-        del handle
-        return None
 
     def fork_conversation(
         self,

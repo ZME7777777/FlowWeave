@@ -3885,44 +3885,13 @@ def message(
         model_name=binding.model_name,
         reasoning_effort=binding.reasoning_effort,
     )
-    recovery = runtime.incomplete_fork_recovery(handle)
-    if binding.child_parent_manifest_json is not None and (
-        recovery is not None or condenser_recovery_event_id is not None
-    ):
+    if binding.child_parent_manifest_json is not None and condenser_recovery_event_id is not None:
         from flowweave.modules.agent_sessions.application.child_parent import (
             require_forkable_parent,
         )
 
         require_forkable_parent(binding)
-    if recovery is not None:
-        source_handle = replace(
-            handle,
-            conversation_id=recovery.source_conversation_id,
-            cursor=recovery.source_leaf_event_id,
-        )
-        replacement_id = str(
-            uuid5(
-                UUID(binding.id),
-                f"finish-boundary-recovery:{handle.conversation_id}:{recovery.completed_event_id}",
-            )
-        )
-        repaired = runtime.fork_conversation(
-            source_handle,
-            target_conversation_id=replacement_id,
-            title=binding.display_title or "未命名会话",
-            from_event_id=recovery.completed_event_id,
-            expected_source_leaf_event_id=recovery.source_leaf_event_id,
-            reset_metrics=True,
-        )
-        if repaired.leaf_event_id != recovery.completed_event_id:
-            raise DomainError("RUNTIME_FORK_IDENTITY_DRIFT", "异常分叉会话恢复边界校验失败", 409)
-        handle = repaired.handle
-        if not runtime.can_accept_input(handle):
-            raise DomainError("RUNTIME_FORK_NOT_WRITABLE", "异常分叉会话恢复后仍不可继续输入", 503)
-        binding.openhands_conversation_id = replacement_id
-        binding.updated_at = now()
-        db.flush()
-    elif condenser_recovery_event_id is not None:
+    if condenser_recovery_event_id is not None:
         previous_conversation_id = binding.openhands_conversation_id
         replacement_id = str(
             uuid5(
@@ -3967,7 +3936,7 @@ def message(
             handle,
             operation="agent_idle_send",
             model_rebind=True,
-            fork_recovery=recovery is not None or condenser_recovery_event_id is not None,
+            fork_recovery=condenser_recovery_event_id is not None,
             compaction=False,
         )
     try:
