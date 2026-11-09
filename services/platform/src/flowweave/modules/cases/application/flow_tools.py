@@ -1042,13 +1042,20 @@ def read_node_session(db: Session, token: str, args: NodeSessionArguments) -> di
         run = db.get(FlowRun, run_id) if run_id else None
         if stage is None or run is None or run.owner_user_id != item.owner_user_id:
             raise conflict("the stage has no current execution")
-        node = db.scalar(
-            select(NodeRun).where(
-                NodeRun.flow_run_id == run.id,
-                NodeRun.flow_node_snapshot_key == args.flow_node_key,
-            )
+        # A rerun creates a new NodeRun for the same flow node key, so the key alone is
+        # ambiguous: resolve the explicit Attempt's own NodeRun, else the latest NodeRun.
+        node_query = select(NodeRun).where(
+            NodeRun.flow_run_id == run.id,
+            NodeRun.flow_node_snapshot_key == args.flow_node_key,
         )
+        if args.attempt_id:
+            node_query = node_query.join(NodeAttempt, NodeAttempt.node_run_id == NodeRun.id).where(
+                NodeAttempt.id == args.attempt_id
+            )
+        node = db.scalar(node_query.order_by(NodeRun.sequence_no.desc()).limit(1))
         if node is None:
+            if args.attempt_id:
+                raise conflict("the node Attempt is not part of this node")
             raise conflict("the node has not been started in the current execution")
         attempt_query = select(NodeAttempt).where(NodeAttempt.node_run_id == node.id)
         if args.attempt_id:

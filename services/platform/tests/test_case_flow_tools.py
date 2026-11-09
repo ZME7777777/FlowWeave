@@ -1756,3 +1756,77 @@ def test_answered_question_round_trips_through_the_message_envelope():
     assert c._project_conversation_references(prompt)[0] == "先灰度"
     plain, _ = c._message_payload("先灰度", ())
     assert plain == "先灰度" and c.project_answered_question(plain) is None
+
+
+def _rerun_sessions(g, monkeypatch):
+    """Two NodeRuns of one node key (original + rerun), each with its own native binding."""
+    from flowweave.modules.agent_sessions.application import flow_node_conversations
+    from flowweave.modules.agent_sessions.infrastructure.models import AgentConversationBinding
+
+    stepwise(g)
+    created = []
+    for sequence in (1, 2):
+        node = NodeRun(
+            flow_run_id=g.execution.id,
+            flow_node_snapshot_key="first",
+            sequence_no=sequence,
+            state="ACCEPTED" if sequence == 1 else "ACTIVE",
+            created_from="STEPWISE_DRAFT_START",
+        )
+        g.db.add(node)
+        g.db.flush()
+        attempt = NodeAttempt(
+            node_run_id=node.id,
+            attempt_no=1,
+            snapshot_id=g.execution.active_snapshot_id,
+            state="ACCEPTED" if sequence == 1 else "EXECUTING",
+            agent_preset_json=g.preset,
+            gate_policies_json=[],
+        )
+        g.db.add(attempt)
+        g.db.flush()
+        binding = AgentConversationBinding(
+            host_kind="FLOW_NODE",
+            host_id=g.execution.id,
+            conversation_scope_id=attempt.id,
+            runtime_session_id=str(uuid4()),
+            openhands_conversation_id=str(uuid4()),
+            flow_run_id=g.execution.id,
+            node_run_id=node.id,
+            node_attempt_id=attempt.id,
+            working_directory="/runtime/workspace/project",
+            lifecycle="ACTIVE",
+            create_idempotency_key=f"attempt-runtime:{attempt.id}",
+        )
+        g.db.add(binding)
+        g.db.flush()
+        created.append((node, attempt, binding))
+    g.db.commit()
+    monkeypatch.setattr(
+        flow_node_conversations,
+        "read_node_conversation_events",
+        lambda db, **kwargs: {"events": [], "next_cursor": None},
+    )
+    return created
+
+
+def test_node_session_resolves_the_rerun_attempts_own_node_run(flow_case, monkeypatch):
+    g = flow_case
+    (old_node, old_attempt, old_binding), (new_node, new_attempt, new_binding) = _rerun_sessions(
+        g, monkeypatch
+    )
+    for attempt, node, binding in (
+        (new_attempt, new_node, new_binding),
+        (old_attempt, old_node, old_binding),
+    ):
+        view = projection(
+            rpc(g, "read_case_node_session", {"flow_node_key": "first", "attempt_id": attempt.id})
+        )
+        assert "error_code" not in view, view
+        assert view["node_run_id"] == node.id and view["binding_id"] == binding.id
+    latest = projection(rpc(g, "read_case_node_session", {"flow_node_key": "first"}))
+    assert latest["node_run_id"] == new_node.id and latest["attempt_id"] == new_attempt.id
+    foreign = projection(
+        rpc(g, "read_case_node_session", {"flow_node_key": "second", "attempt_id": new_attempt.id})
+    )
+    assert foreign["error_code"] == "VERSION_CONFLICT"
