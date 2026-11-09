@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { createPortal } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, ArrowDown, Bot, Boxes, Check, ChevronDown, ChevronRight, CirclePause, CirclePlay, ClipboardList, Clock3, ExternalLink, FileText, GitBranch, GripVertical, Copy, Download, Info, Link2, ListChecks, LoaderCircle, Pencil, Play, Plus, RotateCcw, Search, Settings2, Trash2, Upload, X } from 'lucide-react';
-import { api, caseMaterialFileUrl } from '../api/client';
+import { api, caseMaterialFileUrl, randomId } from '../api/client';
 import type { Case, CaseBasics, CaseMaterial, CaseStage, CaseStageExecution } from '../types';
 import { CapabilityManager } from '../components/agent-session/AgentSessionWorkbench';
 import { CaseSessionPage } from './CaseSessionPage';
@@ -505,7 +505,7 @@ function ScenarioWorkspace({ item, workspaceId, onUpdated, onDelete, onOpenConve
   const start = useMutation({
     mutationFn: (session: 'CURRENT' | 'NEW') => {
       if (session === 'CURRENT' && currentRound?.state === 'FAILED') return api.retryCaseControlRound(item.id, currentRound.id);
-      startKey.current ??= crypto.randomUUID();
+      startKey.current ??= randomId();
       return api.startCase(item.id, { session, expected_row_version: item.row_version }, startKey.current);
     },
     onSuccess: result => {

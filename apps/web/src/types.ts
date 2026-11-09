@@ -128,9 +128,9 @@ export interface AgentProfileVersion {
 }
 export interface NamedDeleteReference { id: string; name: string }
 export interface BlockedCapabilityDelete {
-  id: string; name: string; relation: 'NODE_CAPABILITY' | 'NODE_CONTEXT' | 'CAPABILITY_COLLECTION' | 'BUILTIN_CAPABILITY' | 'AGENT_WORKSPACE' | 'AGENT_CONVERSATION' | 'CAPABILITY_GOVERNANCE';
+  id: string; name: string; relation: 'NODE_CAPABILITY' | 'NODE_CONTEXT' | 'CAPABILITY_COLLECTION' | 'BUILTIN_CAPABILITY' | 'AGENT_WORKSPACE' | 'AGENT_CONVERSATION' | 'AUTOMATIC_RUN' | 'CAPABILITY_GOVERNANCE';
   nodes?: NamedDeleteReference[]; collections?: NamedDeleteReference[];
-  workspaces?: NamedDeleteReference[]; conversations?: NamedDeleteReference[]; governance?: Array<{ id: string; relation: string }>;
+  workspaces?: NamedDeleteReference[]; conversations?: NamedDeleteReference[]; automatic_runs?: NamedDeleteReference[]; governance?: Array<{ id: string; relation: string }>;
 }
 export interface BlockedNodeDelete {
   id: string; name: string; relation: 'FLOW_NODE';

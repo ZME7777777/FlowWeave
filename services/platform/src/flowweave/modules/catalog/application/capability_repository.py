@@ -25,6 +25,7 @@ from flowweave.shared.domain.runtime_policy import (
 )
 from flowweave.shared.errors import DomainError
 from flowweave.shared.models import (
+    AgentConversationCapability,
     AgentWorkspaceCapability,
     CapabilityBlob,
     CapabilityDependency,
@@ -32,7 +33,11 @@ from flowweave.shared.models import (
     CapabilityPackage,
     CapabilityValidation,
     CapabilityVersion,
+    FlowRun,
+    MCPOAuthAuthorization,
+    MCPOAuthSecretReference,
     NodeContextCapability,
+    PluginSourceResolution,
 )
 
 
@@ -616,19 +621,37 @@ def list_versions(db: Session, package_ids: list[str] | None = None) -> list[dic
     version_ids = select(CapabilityVersion.id)
     if package_ids is not None:
         version_ids = version_ids.where(CapabilityVersion.package_id.in_(package_ids))
-    reference_rows = db.execute(
-        select(AgentWorkspaceCapability.capability_version_id, func.count())
-        .where(AgentWorkspaceCapability.capability_version_id.in_(version_ids))
-        .group_by(AgentWorkspaceCapability.capability_version_id)
-    ).all()
-    references: dict[str, int] = {version_id: int(count) for version_id, count in reference_rows}
-    context_reference_rows = db.execute(
-        select(NodeContextCapability.capability_version_id, func.count())
-        .where(NodeContextCapability.capability_version_id.in_(version_ids))
-        .group_by(NodeContextCapability.capability_version_id)
-    ).all()
-    for version_id, count in context_reference_rows:
-        references[version_id] = references.get(version_id, 0) + int(count)
+    references: dict[str, int] = {}
+    # Count every relation that delete_capabilities() treats as blocking, so the
+    # displayed reference count never reads 0 for a version that cannot be deleted.
+    for model in (
+        AgentWorkspaceCapability,
+        NodeContextCapability,
+        AgentConversationCapability,
+        MCPOAuthSecretReference,
+        MCPOAuthAuthorization,
+        PluginSourceResolution,
+    ):
+        for version_id, count in db.execute(
+            select(model.capability_version_id, func.count())
+            .where(model.capability_version_id.in_(version_ids))
+            .group_by(model.capability_version_id)
+        ).all():
+            references[version_id] = references.get(version_id, 0) + int(count)
+    for (plan,) in db.execute(
+        select(FlowRun.automation_plan_json).where(FlowRun.run_mode == "AUTOMATIC")
+    ).all():
+        node_plans = (plan or {}).get("node_plans") if isinstance(plan, dict) else None
+        if not isinstance(node_plans, dict):
+            continue
+        run_version_ids: set[str] = set()
+        for node_plan in cast(dict[object, object], node_plans).values():
+            preset = node_plan.get("agent_preset") if isinstance(node_plan, dict) else None
+            ids = preset.get("capability_version_ids") if isinstance(preset, dict) else None
+            if isinstance(ids, list):
+                run_version_ids.update(str(value) for value in cast(list[object], ids))
+        for version_id in run_version_ids:
+            references[version_id] = references.get(version_id, 0) + 1
     rows = db.execute(
         select(CapabilityVersion, CapabilityPackage, CapabilityBlob)
         .join(CapabilityPackage, CapabilityPackage.id == CapabilityVersion.package_id)

@@ -167,8 +167,9 @@ function blockedCapabilityMessage(blocked: BlockedCapabilityDelete[]): string {
     const collections = item.collections?.length ? `Skill 组合 ${item.collections.map(collection => `“${collection.name}”`).join('、')}` : '';
     const workspaces = item.workspaces?.length ? `Agent 工作区 ${item.workspaces.map(workspace => `“${workspace.name}”`).join('、')}` : '';
     const conversations = item.conversations?.length ? `Agent 会话 ${item.conversations.map(conversation => `“${conversation.name}”`).join('、')}` : '';
-    const governance = item.governance?.length ? '治理记录' : '';
-    return `“${item.name}”被${[nodes, collections, workspaces, conversations, governance].filter(Boolean).join('、')}引用`;
+    const automaticRuns = item.automatic_runs?.length ? `连续运行 ${item.automatic_runs.map(run => `“${run.name}”`).join('、')}` : '';
+    const governance = item.governance?.length ? '治理记录（MCP 认证或插件来源）' : '';
+    return `“${item.name}”被${[nodes, collections, workspaces, conversations, automaticRuns, governance].filter(Boolean).join('、')}引用`;
   }).join('；')}。`;
 }
 function groupCapabilities(capabilities: CapabilityAsset[]): CapabilityLineage[] {

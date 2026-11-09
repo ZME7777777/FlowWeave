@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { randomId } from '../../api/client';
 
 const LOAD_MESSAGE = 'flowweave-browser-preview-load';
 const LOAD_TIMEOUT_MS = 25_000;
@@ -73,7 +74,7 @@ export function RuntimeBrowserFrame({ source, title }: { source: string; title: 
   const [snapshot, setSnapshot] = useState<PreviewSnapshot>();
   useEffect(() => {
     const controller = new AbortController();
-    const loadId = crypto.randomUUID();
+    const loadId = randomId();
     let timer: ReturnType<typeof setTimeout>;
     const updatePhase = (phase: PreviewSnapshot['phase']) => {
       if (controller.signal.aborted) return;
