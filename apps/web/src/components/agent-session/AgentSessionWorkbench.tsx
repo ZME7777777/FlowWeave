@@ -8538,7 +8538,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       if (composerScope) composerDraftsByScope.current.set(composerScope, { content: '', attachments: [], references: [], workspaceReferences: [], annotations: [] });
       replaceComposerDraft('', composerScope); setAttachments([]); setReferences([]); setWorkspaceReferences([]); setComposerAnnotations([]);
     }
-    if (recovery && workspace && readComposerSubmissions(conversationComposerDraftStorageKey(host.id, workspace.id, composerScope)).some(item => item.restored)) {
+    if (recovery?.recovered) {
       setSubmissionRecoveryNotice({ scope: composerScope, error: new Error('已恢复上次未确认发送的消息，请核对会话记录后再发送。') });
     }
     setOperationError(undefined);

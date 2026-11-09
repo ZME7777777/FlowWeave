@@ -1,6 +1,6 @@
 # Case 协调 Agent：上下文与事件时间线
 
-本文按**事实发生顺序**说明：一个场景从启动到结束，协调 Agent 在每个时刻收到什么文字、从哪里取得信息、哪些事件会唤醒它。以当前代码为准，路径相对 `services/platform/src/flowweave/modules/`。对象模型与动作清单见 `docs/case-agent-design.md`。
+本文按**事实发生顺序**说明：一个场景从启动到结束，协调 Agent 在每个时刻收到什么文字、从哪里取得信息、哪些事件会唤醒它。以当前代码为准，路径相对 `services/platform/src/flowweave/modules/`。
 
 总原则：**规则一次性进系统上下文；场景只在首条消息里冻结一份快照；之后只推送“发生了什么”，细节由 Agent 自己用工具读取。** Agent 的文字不是可执行协议，只有 `manage_case_flow` 提交的动作才会执行。
 
@@ -169,7 +169,7 @@ Agent 需要的细节都按需拉取，不由平台推送：
 
 | 时机 | 事实 | 附带文字 |
 | --- | --- | --- |
-| 已有会话时再次点击“启动”（`session=CURRENT`） | `CASE_START_REQUESTED` | `instruction`：读目标、资料和各阶段流程，判断是否满足当前活动阶段的启动条件；不得假设平台已启动流程。⚠ 用户填写的 `note` 只参与去重键，**不会**送达 Agent |
+| 已有会话时再次点击“启动”（`session=CURRENT`） | `CASE_START_REQUESTED` | `instruction`：读目标、资料和各阶段流程，判断是否满足当前活动阶段的启动条件；不得假设平台已启动流程。 |
 | 新增/删除资料 | `MATERIALS_CHANGED` | 无，Agent 自行重读 |
 | 保存的会话配置有变化 | `SESSION_CONFIG_CHANGED` | 无；系统规则已说明它只供后续轮次使用 |
 | 场景从暂停恢复 | `CASE_RESUMED` | `resume_note`，见 T10 |
@@ -236,9 +236,3 @@ Agent 需要的细节都按需拉取，不由平台推送：
 ```
 
 分工：**系统上下文给规则，首条消息给方向，事件给时机，工具给最新事实，版本前置条件保证安全。**
-
-## 与旧文档的差异与待办
-
-- `case-agent-design.md` 第 3.1、6.1 节称规则写在初始提示词里，现已迁到 `system_message_suffix`（`_rules()`），首条消息只放快照；
-- 该文档第 4.4 节称 `CASE_START_REQUESTED` 会指示“满足则复制并启动”，当前代码的 `instruction` 只要求判断启动条件，是否启动由系统规则驱动；
-- 启动时用户填写的 `note` 目前不会送达 Agent，如有需要，应在 `_facts` 的 `CASE_START_REQUESTED` 分支中附上。
