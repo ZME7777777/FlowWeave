@@ -2469,11 +2469,16 @@ function WorkspaceFileTree({ entries, root, selectedFile, selectedPaths, expande
   }, [nodes, selectedPaths]);
   useEffect(() => {
     const copySelectedEntries = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() !== 'c' || !(event.metaKey || event.ctrlKey) || !selectedNodes.length) return;
+      // Cmd/Ctrl+C copies names; Cmd/Ctrl+Shift+C copies workspace-relative paths.
+      const isCopyKey = event.code === 'KeyC' || event.key.toLowerCase() === 'c';
+      if (!isCopyKey || !(event.metaKey || event.ctrlKey) || event.altKey || !selectedNodes.length) return;
       const target = event.target as HTMLElement | null;
       if (target?.isContentEditable || target?.closest('input, textarea, select, [contenteditable=true]')) return;
+      // A page text selection (e.g. inside a diff) keeps the native copy behaviour.
+      const selection = window.getSelection();
+      if (!event.shiftKey && selection && !selection.isCollapsed && selection.toString().trim()) return;
       event.preventDefault();
-      const values = selectedNodes.map(node => event.altKey ? relativeWorkspacePath(node.path, root) : node.name);
+      const values = selectedNodes.map(node => event.shiftKey ? relativeWorkspacePath(node.path, root) : node.name);
       void copyTextToClipboard(values.join('\n')).catch(() => undefined);
     };
     document.addEventListener('keydown', copySelectedEntries);
