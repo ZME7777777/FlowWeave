@@ -169,11 +169,19 @@ class CaseArtifactReference(Base):
 
 class CaseFlowRun(Base):
     __tablename__ = "case_flow_runs"
-    __table_args__ = (UniqueConstraint("case_id", "flow_run_id", name="uq_case_flow_run"),)
+    __table_args__ = (
+        UniqueConstraint("case_id", "flow_run_id", name="uq_case_flow_run"),
+        CheckConstraint(
+            "ownership IN ('EXECUTION', 'OBSERVED')", name="ck_case_flow_run_ownership"
+        ),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
     case_id: Mapped[str] = mapped_column(String(36), index=True)
     flow_run_id: Mapped[str] = mapped_column(String(36), index=True)
+    # EXECUTION: an isolated execution copy this Case created; deleted with the Case.
+    # OBSERVED: an externally attached FlowRun; deleting the Case only unlinks it.
+    ownership: Mapped[str] = mapped_column(String(20), default="OBSERVED")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 

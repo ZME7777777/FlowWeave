@@ -146,6 +146,67 @@ def test_case_delete_removes_control_plane_but_preserves_linked_flow_run(client,
     assert preserved.status_code == 200, preserved.text
 
 
+def test_case_delete_removes_owned_execution_copy_but_keeps_template(
+    client, skill_capability, db_session_factory, monkeypatch
+):
+    from flowweave.modules.cases.infrastructure.models import CaseFlowRun, CaseStage
+    from flowweave.modules.sandboxes.infrastructure.docker import DockerSandboxProvider
+
+    # Physical Runtime cleanup is the provider's concern; this test covers record ownership.
+    monkeypatch.setattr(
+        DockerSandboxProvider, "delete_flow_run_runtime_network", lambda self, run_id: None
+    )
+
+    asset = create_asset(client, skill_capability, "事项执行删除节点")
+    flow = create_flow(client, asset["id"])
+    template = client.post(
+        f"/api/v1/flows/{flow['id']}/runs",
+        json={"environment_version_id": client.environment_version_id},
+    )
+    execution = client.post(
+        f"/api/v1/flows/{flow['id']}/runs",
+        json={"environment_version_id": client.environment_version_id},
+    )
+    observed = client.post(
+        f"/api/v1/flows/{flow['id']}/runs",
+        json={"environment_version_id": client.environment_version_id},
+    )
+    for response in (template, execution, observed):
+        assert response.status_code == 201, response.text
+    case = client.post(
+        "/api/v1/cases",
+        json={"name": "执行副本删除", "stages": [{"stage_key": "run", "name": "执行"}]},
+    )
+    assert case.status_code == 201, case.text
+    case_id = case.json()["id"]
+    attached = client.post(
+        f"/api/v1/cases/{case_id}/flow-runs", json={"flow_run_id": observed.json()["id"]}
+    )
+    assert attached.status_code == 200, attached.text
+    with db_session_factory() as db:
+        stage = db.get(CaseStage, case.json()["stages"][0]["id"])
+        assert stage is not None
+        stage.flow_run_id = template.json()["id"]
+        stage.current_execution_flow_run_id = execution.json()["id"]
+        for run_id in (template.json()["id"], execution.json()["id"]):
+            db.get(FlowRun, run_id).state = "COMPLETED"
+        db.add(
+            CaseFlowRun(
+                owner_user_id=stage.owner_user_id,
+                case_id=case_id,
+                flow_run_id=execution.json()["id"],
+                ownership="EXECUTION",
+            )
+        )
+        db.commit()
+
+    deleted = client.delete(f"/api/v1/cases/{case_id}")
+    assert deleted.status_code == 204, deleted.text
+    assert client.get(f"/api/v1/flow-runs/{execution.json()['id']}").status_code == 404
+    assert client.get(f"/api/v1/flow-runs/{template.json()['id']}").status_code == 200
+    assert client.get(f"/api/v1/flow-runs/{observed.json()['id']}").status_code == 200
+
+
 def test_case_delete_rejects_active_execution(client, skill_capability, db_session_factory):
     from flowweave.modules.cases.infrastructure.models import CaseStage
 
@@ -4167,7 +4228,11 @@ def test_model_change_divider_is_recorded_only_when_the_sent_model_differs(db_se
         # Switching only the model inside the same provider also produces a divider.
         binding.model_name = "beta-2"
         conversations.record_model_change(db, binding, "event-5")
-        rows = db.scalars(select(AgentMessageModelChange).order_by(AgentMessageModelChange.event_id)).all()
+        rows = db.scalars(
+            select(AgentMessageModelChange).order_by(AgentMessageModelChange.event_id)
+        ).all()
         assert [(row.event_id, row.from_model_name, row.to_model_name) for row in rows][-1] == (
-            "event-5", "beta-1", "beta-2"
+            "event-5",
+            "beta-1",
+            "beta-2",
         )

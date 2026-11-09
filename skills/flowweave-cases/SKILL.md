@@ -92,7 +92,7 @@ flowweave case resume <case-id> --expected-row-version <n>
 
 ## 删除
 
-`case delete` 与 `case conversation-delete` 不可逆；先 `case get` 读取精确 ID，用 `--dry-run` 核对，仅在用户对该精确 ID 明确授权后执行。删除场景不得被当作清理 FlowRun/Runtime 的手段。
+`case delete` 与 `case conversation-delete` 不可逆；先 `case get` 读取精确 ID，用 `--dry-run` 核对，仅在用户对该精确 ID 明确授权后执行。删除场景会一并删除 Case 创建的执行副本（及其节点会话、工作区和产物），但保留阶段模板与 `attach-flow-run` 手动关联的 FlowRun；不得把删除场景当作清理其他 FlowRun/Runtime 的手段。
 
 ## 排障
 

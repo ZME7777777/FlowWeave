@@ -1274,6 +1274,77 @@ def delete_case_control_conversation(
     finish(db)
 
 
+def _case_owned_execution_run_ids(db: Session, case_id: str) -> list[str]:
+    """Execution copies this Case created and no other Case still references.
+
+    Stage templates (from any Case) are never included, nor runs another Case links.
+    Parents come before their nested records, so a nested record already removed
+    together with its parent is skipped.
+    """
+
+    candidates = set(
+        db.scalars(
+            select(CaseFlowRun.flow_run_id).where(
+                CaseFlowRun.case_id == case_id, CaseFlowRun.ownership == "EXECUTION"
+            )
+        )
+    )
+    candidates.update(
+        run_id
+        for run_id in db.scalars(
+            select(CaseStage.current_execution_flow_run_id).where(
+                CaseStage.case_id == case_id,
+                CaseStage.current_execution_flow_run_id.is_not(None),
+            )
+        )
+        if run_id
+    )
+    if not candidates:
+        return []
+    templates = set(
+        db.scalars(select(CaseStage.flow_run_id).where(CaseStage.flow_run_id.in_(candidates)))
+    )
+    shared = set(
+        db.scalars(
+            select(CaseFlowRun.flow_run_id).where(
+                CaseFlowRun.flow_run_id.in_(candidates), CaseFlowRun.case_id != case_id
+            )
+        )
+    )
+    shared.update(
+        run_id
+        for run_id in db.scalars(
+            select(CaseStage.current_execution_flow_run_id).where(
+                CaseStage.current_execution_flow_run_id.in_(candidates),
+                CaseStage.case_id != case_id,
+            )
+        )
+        if run_id
+    )
+    runs = list(
+        db.scalars(
+            select(FlowRun)
+            .where(FlowRun.id.in_(candidates - templates - shared))
+            .order_by(FlowRun.started_at, FlowRun.id)
+        )
+    )
+    # Never delete a parent that still owns a protected template or foreign record.
+    protected = templates | shared
+    blocked_parents = {
+        parent
+        for parent in db.scalars(
+            select(FlowRun.parent_flow_run_id).where(FlowRun.id.in_(protected))
+        )
+        if parent
+    }
+    ids = {run.id for run in runs}
+    return [
+        run.id
+        for run in sorted(runs, key=lambda run: run.parent_flow_run_id in ids)
+        if run.id not in blocked_parents
+    ]
+
+
 def delete_case(db: Session, case_id: str) -> None:
     item = _case(db, case_id, lock=True)
     if _case_has_active_execution(db, item.id):
@@ -1281,6 +1352,15 @@ def delete_case(db: Session, case_id: str) -> None:
     if _case_has_unresolved_control_plan(db, item.id):
         raise DomainError(
             "CASE_CONTROL_PLAN_PENDING", "事项仍有未完成的受控计划，完成或取消后才能删除", 409
+        )
+    execution_run_ids = _case_owned_execution_run_ids(db, item.id)
+    blocker = orchestration.case_execution_run_delete_blocker(db, execution_run_ids)
+    if blocker:
+        raise DomainError(
+            "CASE_EXECUTION_RUNNING",
+            "事项的执行记录仍在运行，停止后才能删除",
+            409,
+            {"flow_run_id": blocker},
         )
     workspace = agent_workspaces.ensure_default_agent_workspace(db)
     rounds = list(db.scalars(select(CaseControlRound).where(CaseControlRound.case_id == item.id)))
@@ -1313,6 +1393,9 @@ def delete_case(db: Session, case_id: str) -> None:
 
     delete_case_artifact_references(db, item.id)
     db.execute(delete(CaseFlowRun).where(CaseFlowRun.case_id == item.id))
+    db.flush()
+    # Execution copies belong to this Case; templates and observed runs survive.
+    orchestration.delete_case_execution_runs(db, execution_run_ids)
     db.execute(delete(CaseStage).where(CaseStage.case_id == item.id))
     db.delete(item)
     finish(db)
@@ -1480,7 +1563,7 @@ def launch_case_stage(
         )
         is None
     ):
-        db.add(CaseFlowRun(case_id=item.id, flow_run_id=execution_id))
+        db.add(CaseFlowRun(case_id=item.id, flow_run_id=execution_id, ownership="EXECUTION"))
     item.row_version += 1
     write_case_files(db, item)
     finish(db)
@@ -1656,7 +1739,7 @@ def attach_case_flow_run(db: Session, case_id: str, payload: CaseFlowRunWrite) -
         )
     )
     if existing is None:
-        db.add(CaseFlowRun(case_id=item.id, flow_run_id=run.id))
+        db.add(CaseFlowRun(case_id=item.id, flow_run_id=run.id, ownership="OBSERVED"))
         db.flush()
     return project_case_observations(db, item.id)
 
@@ -1993,7 +2076,7 @@ def execute_case_control_plan(db: Session, case_id: str, plan_id: str) -> dict[s
                 copied_id = str(copied["id"])
                 stage.current_execution_flow_run_id = copied_id
                 stage.state = "ACTIVE"
-                db.add(CaseFlowRun(case_id=item.id, flow_run_id=copied_id))
+                db.add(CaseFlowRun(case_id=item.id, flow_run_id=copied_id, ownership="EXECUTION"))
                 item.row_version += 1
                 db.flush()
                 result = {
@@ -2016,7 +2099,7 @@ def execute_case_control_plan(db: Session, case_id: str, plan_id: str) -> dict[s
                 copied_id = str(copied["id"])
                 stage.current_execution_flow_run_id = copied_id
                 stage.state = "ACTIVE"
-                db.add(CaseFlowRun(case_id=item.id, flow_run_id=copied_id))
+                db.add(CaseFlowRun(case_id=item.id, flow_run_id=copied_id, ownership="EXECUTION"))
                 item.row_version += 1
                 db.flush()
                 result = {
@@ -2512,7 +2595,11 @@ def execute_case_decision_proposal(db: Session, case_id: str, proposal_id: str) 
                 )
                 is None
             ):
-                db.add(CaseFlowRun(case_id=proposal.case_id, flow_run_id=copied["id"]))
+                db.add(
+                    CaseFlowRun(
+                        case_id=proposal.case_id, flow_run_id=copied["id"], ownership="EXECUTION"
+                    )
+                )
             result = {"flow_run": copied}
         else:
             raise illegal("Case decision action is not dispatchable", action=proposal.action)

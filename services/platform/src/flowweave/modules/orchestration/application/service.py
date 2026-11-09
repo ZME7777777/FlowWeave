@@ -5,6 +5,7 @@ import copy
 import hashlib
 import json
 import shutil
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
@@ -11574,6 +11575,55 @@ def _delete_run_records(db: Session, run_id: str, *, allow_schedule_record: bool
         register_commit_action(db, lambda key=key: store.delete(key))
     for path in workspace_paths:
         register_commit_action(db, lambda path=path: shutil.rmtree(path, ignore_errors=True))
+
+
+def case_execution_run_delete_blocker(db: Session, run_ids: Sequence[str]) -> str | None:
+    """Return the first Case-owned run whose execution has not fully settled."""
+
+    if not run_ids:
+        return None
+    active = db.scalar(
+        select(FlowRun.id)
+        .where(
+            FlowRun.id.in_(run_ids),
+            FlowRun.state.in_((FlowRunState.ACTIVE, FlowRunState.WAITING_HUMAN)),
+        )
+        .limit(1)
+    )
+    if active:
+        return active
+    return db.scalar(
+        select(NodeRun.flow_run_id)
+        .join(NodeAttempt, NodeAttempt.node_run_id == NodeRun.id)
+        .where(
+            NodeRun.flow_run_id.in_(run_ids),
+            or_(
+                NodeAttempt.state.not_in(
+                    (AttemptState.ACCEPTED, AttemptState.REJECTED, AttemptState.CANCELLED)
+                ),
+                NodeAttempt.runtime_phase.in_(("CANCELLING", "CANCEL_FAILED")),
+            ),
+        )
+        .limit(1)
+    )
+
+
+def delete_case_execution_runs(db: Session, run_ids: Sequence[str]) -> None:
+    """Delete settled Case execution copies inside the caller's transaction.
+
+    The caller owns the commit, so a failure leaves the Case and every run intact.
+    Records nested under another deleted run are removed with their parent.
+    """
+
+    for run_id in run_ids:
+        run = db.scalar(select(FlowRun).where(FlowRun.id == run_id).with_for_update())
+        if run is None:
+            continue
+        parent_id = run.parent_flow_run_id
+        _delete_run_records(db, run.id)
+        if parent_id and run.run_mode == "MANUAL" and db.get(FlowRun, parent_id) is not None:
+            _event(db, parent_id, "STEPWISE_RUN_RECORD_DELETED", {"record_id": run_id})
+    db.flush()
 
 
 def delete_run(db: Session, run_id: str) -> None:

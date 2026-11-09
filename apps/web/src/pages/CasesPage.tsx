@@ -525,7 +525,7 @@ function ScenarioWorkspace({ item, workspaceId, onUpdated, onDelete, onOpenConve
     } else if (round?.state === 'FAILED') setOpeningRound(undefined);
   }, [item.control_rounds, item.row_version, openingRound, onOpenConversation]);
   const deleteCase = async () => {
-    if (!await dialog.confirm({ title: `删除 Case“${item.name}”？`, message: '会永久删除 Case、其阶段控制元数据、协调会话及专属工作目录，无法恢复。关联 FlowRun 历史会保留。进行中的执行、运行中会话或未完成受控计划会阻止删除。', confirmLabel: '删除 Case', tone: 'danger' })) return;
+    if (!await dialog.confirm({ title: `删除 Case“${item.name}”？`, message: '会永久删除 Case、其阶段控制元数据、协调会话、专属工作目录，以及 Case 创建的执行记录（含节点会话、工作区与产物），无法恢复。阶段模板和手动关联的 FlowRun 会保留。进行中的执行、运行中会话或未完成受控计划会阻止删除。', confirmLabel: '删除 Case', tone: 'danger' })) return;
     setDeleting(true); setError('');
     try { await api.deleteCase(item.id); onDelete(); }
     catch (reason) { setError(errorMessage(reason)); }
@@ -681,7 +681,7 @@ export function CasesPage({ onNavigate, sessionRoute }: { onNavigate: (path: str
     finally { setBatchBusy(false); }
   };
   const batchDelete = async () => {
-    if (!checkedCases.length || !await batchDialog.confirm({ title: `删除 ${checkedCases.length} 个场景？`, message: '会永久删除所选 Case、阶段控制元数据、协调会话及专属工作目录，无法恢复。关联 FlowRun 历史会保留。进行中的执行、运行中会话或未完成受控计划会阻止对应场景删除。', confirmLabel: '批量删除', tone: 'danger' })) return;
+    if (!checkedCases.length || !await batchDialog.confirm({ title: `删除 ${checkedCases.length} 个场景？`, message: '会永久删除所选 Case、阶段控制元数据、协调会话、专属工作目录，以及 Case 创建的执行记录（含节点会话、工作区与产物），无法恢复。阶段模板和手动关联的 FlowRun 会保留。进行中的执行、运行中会话或未完成受控计划会阻止对应场景删除。', confirmLabel: '批量删除', tone: 'danger' })) return;
     await runBatch('批量删除', async item => { await api.deleteCase(item.id); remove(item.id); });
   };
   return <main className="scenario-space"><aside><header className="scenario-side-head"><label className="case-sidebar-search"><Search size={13}/><input aria-label="搜索场景" placeholder="搜索场景…" value={query} onChange={event => setQuery(event.target.value)}/></label><button className="primary" aria-label="新建场景" onClick={() => setCreating(true)}><Plus size={14}/><span>新建</span></button></header>
