@@ -7959,11 +7959,13 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   }, [host.id, persistComposerDraft, workspace]);
   const composerAttachmentImageUrl = useCallback((attachment: AgentAttachment) => {
     if (attachment.image_data_url) return attachment.image_data_url;
-    if (!workspace) return undefined;
+    const isImage = attachment.mime_type.startsWith('image/') || /\.(?:avif|gif|jpe?g|png|svg|webp)$/i.test(attachment.filename);
+    if (!workspace || !isImage) return undefined;
     return fileUrl(workspace.id, attachment.path, {
       bindingId: selected?.id,
       workDirectoryId: selected ? undefined : conversationDraft?.workDirectoryId,
       draftAttachmentOwnerId: selected ? undefined : conversationDraft?.id,
+      includeHidden: true,
       download: false,
     });
   }, [conversationDraft?.id, conversationDraft?.workDirectoryId, fileUrl, selected, workspace]);

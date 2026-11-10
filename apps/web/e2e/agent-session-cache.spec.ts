@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Route, type WebSocketRoute } from '@playwright/test';
 
 const now = '2026-09-12T09:30:00Z';
+const previewPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLzwwAAAABJRU5ErkJggg==', 'base64');
 const nestedMarkdownSource = [
   '```markdown',
   '# 内层标题',
@@ -1345,21 +1346,38 @@ test('Existing conversation composers keep text and attachments isolated', async
     lifecycle: 'ACTIVE', streaming_callback_ready: true, write_available: true, execution_status: 'idle',
     created_at: now, updated_at: now,
   }));
+  const attachmentPath = (bindingId: string) => `/runtime/workspace/project/.uploads/${bindingId}.png`;
 
   await page.routeWebSocket('**/agent-workspaces/**/stream', () => undefined);
   await page.route('**/api/v1/**', async route => {
     const request = route.request();
-    const path = new URL(request.url()).pathname;
+    const { pathname: path, searchParams } = new URL(request.url());
     if (path.endsWith('/auth/me')) return authenticated ? json(route, user) : json(route, { error: { code: 'AUTHENTICATION_REQUIRED', message: '请先登录' } }, 401);
     if (path.endsWith('/auth/login') && request.method() === 'POST') { authenticated = true; return json(route, user); }
     if (path.endsWith('/agent-workspaces/default')) return json(route, workspace);
     if (path.endsWith('/runtime')) return json(route, { state: 'ACTIVE', write_available: true, updated_at: now });
     if (path.endsWith('/conversations') && request.method() === 'GET') return json(route, { items: conversations, next_cursor: null });
-    if (path.endsWith('/attachments') && request.method() === 'POST') {
+    if (path.endsWith('/attachments/uploads') && request.method() === 'POST') {
+      const bindingId = path.split('/').at(-3)!;
+      return json(route, { upload_id: bindingId, chunk_size: 262_144, uploaded_parts: [] }, 201);
+    }
+    if (path.endsWith('/parts/0') && request.method() === 'PUT') return route.fulfill({ status: 200 });
+    if (path.endsWith('/complete') && request.method() === 'POST') {
       const bindingId = path.split('/').at(-2)!;
       return json(route, {
-        filename: `${bindingId}.txt`, mime_type: 'text/plain', byte_size: 8,
-        path: `/runtime/workspace/project/uploads/${bindingId}.txt`,
+        filename: `${bindingId}.png`, mime_type: 'image/png', byte_size: previewPng.length,
+        path: attachmentPath(bindingId), image_data_url: `data:image/png;base64,${previewPng.toString('base64')}`,
+      }, 201);
+    }
+    if (path.endsWith('/workspace/file') && searchParams.get('include_hidden') === 'true'
+      && conversations.some(({ id }) => searchParams.get('binding_id') === id && searchParams.get('path') === attachmentPath(id))) {
+      return route.fulfill({ status: 200, contentType: 'image/png', body: previewPng });
+    }
+    if (path.endsWith('/hydration')) {
+      return json(route, {
+        events: { events: [], next_cursor: null, history_cursor: null, result: { status: 'COMPLETED' } },
+        context: { model_name: 'test-model', window_tokens: 128_000, used_tokens: 1_024, usage_current: true },
+        readiness: { ready: true, execution_status: 'idle' },
       });
     }
     if (path.endsWith('/events')) return json(route, { events: [], next_cursor: null, history_cursor: null, result: { status: 'COMPLETED' } });
@@ -1380,11 +1398,12 @@ test('Existing conversation composers keep text and attachments isolated', async
   await login(page);
   await page.goto('/agent/conversations/composer-scope-a');
   const composer = page.getByLabel('发送 Agent 消息');
-  const attachment = (name: string) => page.locator('.agent-composer .agent-attachments').getByText(name, { exact: true });
+  const attachment = (name: string) => page.locator('.agent-composer').getByTitle(`预览附件：${name}.png`);
+  const imageA = attachment('composer-scope-a').locator('img');
 
   await composer.fill('只属于会话 A 的草稿');
-  await page.getByLabel('上传附件').setInputFiles({ name: 'composer-scope-a.txt', mimeType: 'text/plain', buffer: Buffer.from('scope-a') });
-  await expect(attachment('composer-scope-a.txt')).toBeVisible();
+  await page.getByLabel('上传附件').setInputFiles({ name: 'composer-scope-a.png', mimeType: 'image/png', buffer: previewPng });
+  await expect(imageA).toHaveJSProperty('naturalWidth', 1);
 
   await page.getByRole('button', { name: '输入会话 B', exact: true }).click();
   await expect(page).toHaveURL(/\/agent\/conversations\/composer-scope-b$/);
@@ -1392,18 +1411,24 @@ test('Existing conversation composers keep text and attachments isolated', async
   await expect(page.locator('.agent-composer .agent-attachments')).toHaveCount(0);
 
   await composer.fill('只属于会话 B 的草稿');
-  await page.getByLabel('上传附件').setInputFiles({ name: 'composer-scope-b.txt', mimeType: 'text/plain', buffer: Buffer.from('scope-b') });
-  await expect(attachment('composer-scope-b.txt')).toBeVisible();
+  await page.getByLabel('上传附件').setInputFiles({ name: 'composer-scope-b.png', mimeType: 'image/png', buffer: previewPng });
+  await expect(attachment('composer-scope-b')).toBeVisible();
 
   await page.getByRole('button', { name: '输入会话 A', exact: true }).click();
   await expect(composer).toHaveValue('只属于会话 A 的草稿');
-  await expect(attachment('composer-scope-a.txt')).toBeVisible();
-  await expect(attachment('composer-scope-b.txt')).toHaveCount(0);
+  await expect(imageA).toHaveJSProperty('naturalWidth', 1);
+  await expect(attachment('composer-scope-b')).toHaveCount(0);
+
+  // A reload removes the in-memory upload response and forces the file API path.
+  await page.reload();
+  await expect(composer).toHaveValue('只属于会话 A 的草稿');
+  await expect(imageA).toHaveAttribute('src', /\/workspace\/file\?/);
+  await expect(imageA).toHaveJSProperty('naturalWidth', 1);
 
   await page.getByRole('button', { name: '输入会话 B', exact: true }).click();
   await expect(composer).toHaveValue('只属于会话 B 的草稿');
-  await expect(attachment('composer-scope-b.txt')).toBeVisible();
-  await expect(attachment('composer-scope-a.txt')).toHaveCount(0);
+  await expect(attachment('composer-scope-b').locator('img')).toHaveJSProperty('naturalWidth', 1);
+  await expect(attachment('composer-scope-a')).toHaveCount(0);
 });
 
 
