@@ -110,7 +110,27 @@ containment 隔离文件预览的固有宽度、布局与绘制。
 Web typecheck、新增测试 ESLint、受影响 TSX ESLint 零 error 与 diff 检查通过。
 TSX 的既有 bootstrap Hook 依赖 warning 在 HEAD 源码 stdin 检查中同样存在，严格
 零 warning 检查因此失败。Alembic 唯一 head 为 0204_case_flow_run_ownership。
-本片仅涉及 Web，待单独发布。当前与下一可执行切片均为 NONE。
+本片仅涉及 Web，已完成下述发布验收。当前与下一可执行切片均为 NONE。
+
+#### FIX-WORKSPACE-INTERACTION Web 发布验收
+
+2026-11-10。按用户授权发布 Web 提交
+`55f13e90da59a7a2113d4cc5dd8a1d46d9d3d48b`。正式远端预检、commit 绑定最小
+上下文、linux/amd64 构建和定向 recreate 通过。源码包 SHA-256 为
+`24a6d9febeb5f278475028142c5292c120fa4b90162788b7f6469b0a76518481`，
+镜像 ID 为 `sha256:10d5719cd129b80edc2aa827ebd1b79c9adead5c3c75bf6a941739e31eb09149`。
+
+旧 Web 镜像已保留为回滚版本。实际运行 revision、Web HTTP、API／stream-api
+health 与 readiness 通过，46 个其余容器的镜像／启动时间及服务器配置哈希核对一致。
+127 个外部页面及 JS／CSS 文件 SHA-256 与运行镜像一致，四项 Agent 入口与深层路由、
+根登录页及 API 401 边界通过。全新 Chromium 四个 FlowWeave 登录入口均通过，
+四项 API 请求使用部署前缀，根 API 请求和页面错误均为 0。
+
+以实际发布资源配合隔离 API 夹具，四项浏览器回归通过，覆盖文件标签往返、实时
+分栏宽度、滚动位置、切换文件高亮更新、折叠／展开及全屏／标签样式。
+正式 remote-release-finish 完成，回收两个过期受管上下文和两个精确历史镜像标签，
+沿用最近三份成功上下文、24 小时内上下文、实际路径引用与每仓库一个回滚镜像保留策略。
+发布收尾后复核运行 revision、健康、46 个保护容器和服务器配置通过。
 
 ### CLI-SKILL-SYNC 当前平台 CLI 与 Skills 对齐 — DONE
 
