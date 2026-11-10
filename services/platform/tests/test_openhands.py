@@ -7951,3 +7951,62 @@ def test_openhands_restores_condenser_with_native_confirmation(
     if posts:
         assert posts[0]["restore_missing_condenser_credentials"] is True
         assert posts[0]["llm"]["api_key"] == provider.api_key
+
+
+def _payload_with_tools(openhands_settings, monkeypatch, tools, runtime_contract=None):
+    runtime = OpenHandsRuntime(openhands_settings)
+    captured: dict[str, object] = {}
+
+    def fake_request(method: str, path: str, **kwargs: object) -> dict[str, object]:
+        captured.update({"method": method, "path": path, **kwargs})
+        return {"id": "10000000-0000-4000-8000-000000000060", "leaf_event_id": "event-1"}
+
+    monkeypatch.setattr(runtime, "_request", fake_request)
+    baseline = _request()
+    spec = replace(baseline.agent_spec, tools=tools)
+    if runtime_contract is not None:
+        spec = replace(spec, runtime_contract=runtime_contract)
+    runtime.start(replace(baseline, agent_spec=spec))
+    payload = captured["json"]
+    assert isinstance(payload, dict)
+    return payload["agent"]["agent_context"]["system_message_suffix"]
+
+
+def test_openhands_appends_v6_child_policy_for_governed_parents(openhands_settings, monkeypatch):
+    from flowweave.runtime.child_contract import (
+        CHILD_POLICY_PROMPT_V6,
+        CHILD_TOOL_NAMES,
+        V3_SOURCE_COMMIT,
+    )
+    from flowweave.runtime.protocol_profiles import runtime_contract_for_protocol_profile
+    from flowweave.shared.domain.openhands import OpenHandsServerIdentity
+
+    identity = OpenHandsServerIdentity("1.58.2", V3_SOURCE_COMMIT, V3_SOURCE_COMMIT)
+    tools = (RuntimeTool(name="terminal"), *(RuntimeTool(name=n) for n in CHILD_TOOL_NAMES))
+    suffix = _payload_with_tools(
+        openhands_settings,
+        monkeypatch,
+        tools,
+        runtime_contract_for_protocol_profile("OH_FW_V3", ("terminal",), identity),
+    )
+    assert suffix.startswith("Frozen organization policy\n\n")
+    assert suffix.endswith("\n\n" + CHILD_POLICY_PROMPT_V6)
+    assert "<TASK_DELEGATION_POLICY>" not in suffix
+
+
+def test_openhands_appends_v6_task_policy_for_task_only_parents(openhands_settings, monkeypatch):
+    from flowweave.runtime.child_contract import TASK_POLICY_PROMPT_V6
+
+    tools = (RuntimeTool(name="terminal"), RuntimeTool(name="task_tool_set"))
+    suffix = _payload_with_tools(openhands_settings, monkeypatch, tools)
+    assert suffix.startswith("Frozen organization policy\n\n")
+    assert suffix.endswith("\n\n" + TASK_POLICY_PROMPT_V6)
+    assert "<CHILD_CONVERSATION_POLICY>" not in suffix
+
+
+def test_openhands_omits_delegation_policy_without_delegation_tools(
+    openhands_settings, monkeypatch
+):
+    suffix = _payload_with_tools(openhands_settings, monkeypatch, (RuntimeTool(name="terminal"),))
+    assert "<CHILD_CONVERSATION_POLICY>" not in suffix
+    assert "<TASK_DELEGATION_POLICY>" not in suffix

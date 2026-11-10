@@ -380,7 +380,7 @@ Worker 在释放只读事务之前验证任务 lease 并提交不可变父配置
 `AGENT_CHILD_GATEWAY_BASE_URL` 必须显式配置为 Runtime 可达的可信网关基址，可含反向代理
 路径前缀；不能含凭据、query 或 fragment，不能从请求 Host、模型参数或默认 public URL 猜测。
 装配器生成 `.../api/v1/agent-child-launchers/{owner}/{parent_binding}/start` 以及对应 queries／commands
-目标，将六个固定工具及 Task／子会话选择说明加入创建 spec；正式 `Tool.params.policy` 的 scope
+目标，将六个固定工具加入创建 spec（Task／子会话选择策略见 §3 的 V6 policy）；正式 `Tool.params.policy` 的 scope
 固定为父 binding，Manifest 摘要来自该父冻结的 Runtime Manifest。OpenHands 正式
 `tool_module_qualnames` 负责加载三个原生工厂模块；基础 preset 的 usable_tools 不需要提前注册
 这些带父策略的工厂，V3 来源与八个正式路由的完整握手仍须通过。
@@ -637,10 +637,17 @@ FR-714～716 接入，活动／父删除继续由 FR-713 完成；固定 SDK、s
 不能仅因处于同一个 Agent Server、工作区或用户下就允许访问其他 Conversation。
 工具结果以原生 observation 返回，不伪造成 assistant 最终回复或额外用户消息。
 
-父 Agent 通过 OpenHands 正式工具描述判断 Task 与子会话的使用场景，FlowWeave 的父能力
-装配保留原有 AgentContext，不再追加子会话调用指导。历史 V3／V4／V5 Manifest 中的
-usage_guidance 仅为冻结摘要兼容而保留，不由该装配入口注入系统上下文。正式权限负责
-执行边界。既有原生会话已保存的上下文按其原生命周期保留。
+父 Agent 的委派策略以 V6 版本（`oh-fw-child-policy-v6`）独立维护在
+`runtime/child_contract.py`，并通过 OpenHands 正式 `AgentContext.system_message_suffix`
+追加在冻结 suffix 与运行时上下文之后：父 spec 含六个子会话工具时追加完整
+`<CHILD_CONVERSATION_POLICY>`（自己做 → Task → 子会话的选择顺序、禁止“单子会话 + 反复 wait”
+等串行模式、委派说明要素及跟踪语义）；仅含 `task_tool_set`／`workflow_tool_set`／`workflow`
+时追加 `<TASK_DELEGATION_POLICY>` 子集；两者皆无时不追加。子会话不含子会话工具，因此不会
+获得该策略。策略文本有独立摘要 `CHILD_POLICY_DIGEST`，不进入 Child Manifest；历史
+V3／V4／V5 Manifest 中的 usage_guidance 仅为冻结摘要兼容而保留，不注入系统上下文。
+SDK 工具描述的同类补充需单独的 baseline commit，未纳入本版本。正式权限负责执行边界，
+提示词不替代平台校验。既有原生会话已保存的上下文按其原生命周期保留，新策略仅对新创建的
+父会话生效。
 
 子会话完成只更新产品投影和未读，不自动为已结束父会话注入消息或启动新一轮 run。
 正在执行的父 Agent 可以主动 list／read／wait；读取较长结果必须保留正式分页，不能将截断结果

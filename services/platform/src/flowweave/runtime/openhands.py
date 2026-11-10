@@ -68,7 +68,10 @@ from flowweave.runtime.base import (
 )
 from flowweave.runtime.child_contract import (
     CHILD_HTTP_OPERATIONS,
+    CHILD_POLICY_PROMPT_V6,
     CHILD_TOOL_NAMES,
+    TASK_POLICY_PROMPT_V6,
+    TASK_TOOL_NAMES,
     V3_SOURCE_COMMIT,
 )
 from flowweave.runtime.child_creation import (
@@ -2252,6 +2255,22 @@ class OpenHandsRuntime:
                 + ("governed" if index == 0 else "queries" if index < 4 else "commands")
                 for index, name in enumerate(CHILD_TOOL_NAMES)
             }
+        # V6 delegation policy reaches the model through the native
+        # AgentContext suffix; child conversations have no child tools.
+        delegation_policy = (
+            CHILD_POLICY_PROMPT_V6
+            if child_tools
+            else TASK_POLICY_PROMPT_V6
+            if TASK_TOOL_NAMES & {tool.name for tool in spec.tools}
+            else None
+        )
+        if delegation_policy:
+            existing_suffix = agent["agent_context"].get("system_message_suffix")
+            agent["agent_context"]["system_message_suffix"] = (
+                f"{existing_suffix}\n\n{delegation_policy}"
+                if existing_suffix
+                else delegation_policy
+            )
         # Conversation secrets are a native OpenHands request field.  Keep
         # these values out of Runtime manifests, image configuration, and the
         # persisted FlowWeave conversation locator.
