@@ -93,6 +93,25 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 
 ## 6. 任务清单
 
+### FIX-WORKSPACE-INTERACTION 工作区标签切换与文件分栏性能 — DONE
+
+2026-11-10。基于已提交的工作区文件预览与分栏实现，无前置待完成切片。
+全屏会话／文件标签切换、轮询与分栏拖动会重复执行整份源码高亮及行号树协调。
+按内容、语言和预览类型缓存源码 DOM，同时缓存 Markdown 渲染，并用 CSS
+containment 隔离文件预览的固有宽度、布局与绘制。
+
+900 行 Java 受控 Chromium 场景中，三次标签往返和一次 30 步分栏拖动，重复高亮
+从 38 次降为 0 次，ScriptDuration 从约 725ms 降至约 194ms。该数字仅表示本机
+受控交互样本。新增回归验证拖动实时跟随、滚动位置保留及切换文件后的内容／高亮
+更新，截图核验通过。13 项定向用例中 11 项通过，两项失败分别为复制路径快捷键
+仍使用旧 Alt 断言、最小宽度折叠仍使用旧阈值断言；以 HEAD 原始 TSX／CSS 在独立
+本地 Vite 服务复跑，两项均出现相同失败。
+
+Web typecheck、新增测试 ESLint、受影响 TSX ESLint 零 error 与 diff 检查通过。
+TSX 的既有 bootstrap Hook 依赖 warning 在 HEAD 源码 stdin 检查中同样存在，严格
+零 warning 检查因此失败。Alembic 唯一 head 为 0204_case_flow_run_ownership。
+本片仅涉及 Web，待单独发布。当前与下一可执行切片均为 NONE。
+
 ### CLI-SKILL-SYNC 当前平台 CLI 与 Skills 对齐 — DONE
 
 2026-11-06。按当前公开路由与请求 schema 复核 npm CLI 和全部 FlowWeave

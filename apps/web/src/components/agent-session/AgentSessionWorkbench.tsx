@@ -2103,6 +2103,16 @@ function WorkspaceTextPreview({ path, content, highlight, highlightLine, onAnnot
   const [lineHighlight, setLineHighlight] = useState<number>();
   const markdownPreview = !lightweight && /\.(?:md|mdx|markdown)$/i.test(path);
   const codeLines = useMemo(() => content.split('\n'), [content]);
+  // Keep the source DOM stable while its parent changes tabs, polls or resizes.
+  // Highlighting and reconciling the full file belongs to content changes.
+  const language = filePreviewLanguage(path);
+  const sourcePreview = useMemo(() => lightweight || markdownPreview ? null : <>
+    <ol className="agent-file-line-numbers" aria-hidden="true">{codeLines.map((_, index) => <li key={index}>{index + 1}</li>)}</ol>
+    <code ref={previewContentRef} dangerouslySetInnerHTML={{ __html: highlightedCode(content, language) }}/>
+  </>, [codeLines, content, language, lightweight, markdownPreview]);
+  const markdownContent = useMemo(() => markdownPreview
+    ? <article ref={previewContentRef} className="agent-file-markdown-preview"><ReactMarkdown remarkPlugins={[remarkGfm]} components={{ pre: WorkspaceMarkdownPre, code: WorkspaceMarkdownCode, a: props => <WorkspaceMarkdownLink {...props} onOpenWorkspaceFile={onOpenWorkspaceFile}/> }}>{content}</ReactMarkdown></article>
+    : null, [content, markdownPreview, onOpenWorkspaceFile]);
   const positionSelectionAction = useCallback((selection: FileSelection, quote: string, range: Range) => {
     const preview = previewRef.current;
     if (!preview) return;
@@ -2183,10 +2193,9 @@ function WorkspaceTextPreview({ path, content, highlight, highlightLine, onAnnot
   // users can still load the next page or download the complete file.
   if (lightweight) return <pre className="agent-file-large-text-preview">{content}</pre>;
   if (markdownPreview) {
-    return <div ref={previewRef} className="agent-file-preview-selection" onMouseUp={captureSelection}>{pinnedHighlight}{action}<article ref={previewContentRef} className="agent-file-markdown-preview"><ReactMarkdown remarkPlugins={[remarkGfm]} components={{ pre: WorkspaceMarkdownPre, code: WorkspaceMarkdownCode, a: props => <WorkspaceMarkdownLink {...props} onOpenWorkspaceFile={onOpenWorkspaceFile}/> }}>{content}</ReactMarkdown></article></div>;
+    return <div ref={previewRef} className="agent-file-preview-selection" onMouseUp={captureSelection}>{pinnedHighlight}{action}{markdownContent}</div>;
   }
-  const language = filePreviewLanguage(path);
-  return <div ref={previewRef} className="agent-file-preview-selection" onMouseUp={captureSelection}>{pinnedHighlight}{action}<div className={`agent-file-code-preview${language ? ' highlighted' : ''}`}><ol className="agent-file-line-numbers" aria-hidden="true">{codeLines.map((_, index) => <li key={index}>{index + 1}</li>)}</ol>{lineHighlight && <i className="agent-file-line-highlight" style={{ '--source-line': lineHighlight } as CSSProperties}/>}<code ref={previewContentRef} dangerouslySetInnerHTML={{ __html: highlightedCode(content, language) }}/></div></div>;
+  return <div ref={previewRef} className="agent-file-preview-selection" onMouseUp={captureSelection}>{pinnedHighlight}{action}<div className={`agent-file-code-preview${language ? ' highlighted' : ''}`}>{sourcePreview}{lineHighlight && <i className="agent-file-line-highlight" style={{ '--source-line': lineHighlight } as CSSProperties}/>}</div></div>;
 }
 
 function sourceLineForDiffLine(lines: WorkspaceFileChange['lines'], selectedIndex: number): number {

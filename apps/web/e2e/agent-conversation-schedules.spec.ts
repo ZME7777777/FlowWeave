@@ -1277,6 +1277,73 @@ test('workspace file tree collapses smoothly and ignores a short drag while coll
 });
 
 
+test('fullscreen file tabs reuse highlighted source and preserve scroll while resizing', async ({ page, context }) => {
+  await openWorkspace(page);
+  const root = '/runtime/workspace/project';
+  const content = Array.from({ length: 900 }, (_, index) => `  public String quote${index}() { return "行情 ${index}"; }`).join('\n');
+  const updatedContent = 'public class Updated { public int price = 42; }';
+  await page.route('**/workspace/directory**', route => json(route, {
+    parent_path: root, entries: [
+      { path: `${root}/Quotes.java`, kind: 'file', size: content.length },
+      { path: `${root}/Updated.java`, kind: 'file', size: updatedContent.length },
+    ], next_cursor: null,
+  }));
+  await page.route('**/workspace/file?**', route => {
+    const body = new URL(route.request().url()).searchParams.get('path')?.endsWith('/Updated.java') ? updatedContent : content;
+    return route.fulfill({ contentType: 'text/plain', headers: { 'X-Preview-Total-Bytes': String(body.length) }, body });
+  });
+  await page.goto('/agent/conversations/scheduled-conversation');
+  await page.getByRole('button', { name: '新建工作区页签', exact: true }).first().click();
+  await page.locator('.agent-workspace-tab-launcher.active').getByRole('button', { name: '文件', exact: true }).click();
+  await page.getByRole('button', { name: 'Quotes.java', exact: true }).click();
+  const code = page.locator('.agent-file-code-preview code');
+  await expect(code).toHaveText(content);
+  await page.getByRole('button', { name: '全屏查看工作区工具', exact: true }).click();
+  await settleWorkspaceLayout(page);
+  const preview = page.locator('.agent-file-preview-selection');
+  await preview.evaluate(element => { element.scrollTop = 1800; });
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Profiler.enable');
+  await cdp.send('Profiler.startPreciseCoverage', { callCount: true, detailed: false });
+  await cdp.send('Performance.enable');
+  const before = await cdp.send('Performance.getMetrics');
+  const tabs = page.getByRole('navigation', { name: '工作区页签' });
+  for (let index = 0; index < 3; index += 1) {
+    await tabs.getByRole('button', { name: '日报会话', exact: true }).click();
+    await expect(page.getByRole('textbox', { name: '发送 Agent 消息', exact: true })).toBeVisible();
+    await tabs.getByRole('button', { name: '文件', exact: true }).click();
+    await expect(code).toBeVisible();
+  }
+  expect(await preview.evaluate(element => element.scrollTop)).toBe(1800);
+  const handle = page.getByRole('separator', { name: '调整文件目录宽度', exact: true });
+  const box = await handle.boundingBox();
+  if (!box) throw new Error('Expected file tree resize handle');
+  const startX = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(startX, y);
+  await page.mouse.down();
+  await page.mouse.move(startX + 100, y, { steps: 30 });
+  await expect.poll(async () => (await handle.boundingBox())!.x - box.x).toBeCloseTo(100, 0);
+  await page.mouse.up();
+  await settleWorkspaceLayout(page);
+  expect(await preview.evaluate(element => element.scrollTop)).toBe(1800);
+  const coverage = await cdp.send('Profiler.takePreciseCoverage');
+  const highlights = coverage.result.flatMap(script => script.functions)
+    .filter(fn => fn.functionName === 'highlightedCode').reduce((count, fn) => count + fn.ranges[0].count, 0);
+  const after = await cdp.send('Performance.getMetrics');
+  const durations = Object.fromEntries(['ScriptDuration', 'LayoutDuration', 'RecalcStyleDuration'].map(name => [
+    name, (after.metrics.find(metric => metric.name === name)?.value ?? 0) - (before.metrics.find(metric => metric.name === name)?.value ?? 0),
+  ]));
+  console.log('Workspace source interaction', { highlights, ...durations });
+  await cdp.send('Profiler.stopPreciseCoverage');
+  await cdp.detach();
+  expect(highlights).toBe(0);
+  await page.screenshot({ path: test.info().outputPath('fullscreen-source.png') });
+  await page.getByRole('button', { name: 'Updated.java', exact: true }).click();
+  await expect(code).toHaveText(updatedContent);
+  await expect(code.locator('.hljs-number')).toHaveText('42');
+});
+
 test('workspace file tree copies selected names and relative paths with shortcuts', async ({ page, context }) => {
   await openWorkspace(page);
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
