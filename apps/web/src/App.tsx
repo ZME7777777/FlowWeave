@@ -2,7 +2,7 @@ import type { NodeDraftState } from './components/NodeEditor';
 import { TopbarTabs, type TemporaryTab } from './components/TopbarTabs';
 import { RetainedPages } from './components/RetainedPages';
 import { ViewportPopover } from './components/ViewportPopover';
-import { AudioLines, Box, BrainCircuit, CalendarClock, ChevronDown, Component, Eye, GitFork, Hexagon, KeyRound, Library, LogOut, MessagesSquare, PlayCircle, Settings, TerminalSquare, UsersRound } from 'lucide-react';
+import { AudioLines, Box, BrainCircuit, CalendarClock, ChevronDown, Component, GitFork, Hexagon, KeyRound, Library, LogOut, MessagesSquare, PlayCircle, Settings, SlidersHorizontal, TerminalSquare, UsersRound } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useWorkbenchStore } from './store/workbench';
@@ -54,7 +54,7 @@ const settingsNav = [
 ];
 
 const superAdminSettingsNav = [
-  { view: 'model-capabilities' as const, label: '模型能力', description: '按模型名称管理全局视觉能力', icon: Eye },
+  { view: 'model-capabilities' as const, label: '模型能力', description: '按模型名称管理全局视觉能力', icon: SlidersHorizontal },
   { view: 'ldap-users' as const, label: '用户管理', description: '管理 LDAP 授权和平台账户资料', icon: UsersRound },
 ];
 
