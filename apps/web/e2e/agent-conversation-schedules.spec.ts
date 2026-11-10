@@ -4720,6 +4720,39 @@ test('conversation search scrolls to each occurrence within a long reply', async
 });
 
 
+test('long quoted comments keep the user bubble inside the conversation column', async ({ page }) => {
+  const annotations = Array.from({ length: 4 }, (_, index) => ({
+    id: `quoted-comment-${index}`,
+    anchor_kind: 'CONVERSATION_TEXT',
+    anchor: { conversation_title: '会话引用', quote: '原消息片段' },
+    comment: '请检查这些引用里的项目状态并补充需要跟进的事项。'.repeat(7 + index),
+  }));
+  await openWorkspace(page, [
+    { id: 'quoted-user', event_type: 'MESSAGE', payload: { source: 'user', parent_id: '__root__', content: '请根据引用再次调整。', timestamp: now, collaboration_annotations: annotations } },
+  ]);
+  await page.goto('/agent/conversations/scheduled-conversation');
+  const bubble = page.locator('[data-user-event-id="quoted-user"]');
+  const chips = bubble.getByRole('button', { name: /会话引用/ });
+  await expect(chips).toHaveCount(4);
+  await expect(page.locator('.agent-workspace-summary')).toBeVisible();
+
+  for (const width of [1920, 1024]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await settleWorkspaceLayout(page);
+    const overflow = await bubble.evaluate(element => {
+      const bounds = element.getBoundingClientRect();
+      const column = element.closest('.conversation-surface-content')!.getBoundingClientRect();
+      const surface = element.closest('.conversation-surface')!;
+      return {
+        bubble: Math.max(column.left - bounds.left, bounds.right - column.right),
+        surface: surface.scrollWidth - surface.clientWidth,
+      };
+    });
+    expect(overflow.bubble).toBeLessThanOrEqual(1);
+    expect(overflow.surface).toBeLessThanOrEqual(1);
+  }
+});
+
 test('conversation search shares the floating card visibility width and separate surface', async ({ page }) => {
   await openWorkspace(page, [
     { id: 'floating-search-user', event_type: 'MESSAGE', payload: { source: 'user', parent_id: '__root__', content: '搜索布局检查', timestamp: now } },
