@@ -107,7 +107,26 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 隔离数据库验证 0205 升级、回退和重升，以及启用 RLS 时普通数据库角色下的管理权限
 和供应商隔离。Web typecheck、受影响代码 lint 与 diff 检查通过；Pyright 相对基线无新增
 诊断。两项日志断言与数据库测试同进程运行时在基线同样失败，独立运行通过。
-Alembic 唯一 head 为 `0205_model_capabilities`。本切片完成本地验证，未发布。
+Alembic 唯一 head 为 `0205_model_capabilities`。
+
+#### MODEL-VISION-CATALOG 发布验收
+
+2026-11-10。按用户授权发布 `b59c40153af21f5454f4f9b8989e42ac8749ecde`。
+Platform／Web 两个 commit 绑定最小上下文的源码 SHA-256 分别为
+`71beef150bf4b492ce0baa9f8571af2c45343d9118d553f1b9eab9652a3738e4`、
+`0e91c5bc2407b17049b0aa4e46002a566d59fc68591c1dfd4960a13159e55218`；
+实际运行 linux/amd64 镜像 ID 分别为
+`sha256:b60fa2532d373363db825e677b6aa3e94367e60a67498df772f6726144bdcd73`、
+`sha256:52fae397ffeffb3c6333c4854408b0f1963c4909e3395b0a545ba2000b5b63be`。
+
+迁移退出码为 0，数据库 revision 与模型能力表核验通过；API、stream-api、Worker 和 Web
+均运行发布提交。API 与流式 API health／readiness、128 个线上资源哈希、四个 FlowWeave
+登录入口与深层路由、根登录页和新 API 未认证 401 通过。全新 Chromium 核对四项请求均使用
+部署前缀且无页面错误；已发布的模型能力页使用隔离 API 夹具验证，未修改生产模型配置。
+
+两项正式 release-finish 完成，回收两个过期受管上下文及三个历史 tag，保留上一版回滚镜像。
+收尾后复核运行版本、迁移、健康、37 个未更新容器与服务器配置指纹均通过；Runtime Provider
+及会话运行容器保持原镜像和启动时间。
 
 ### FIX-WORKSPACE-INTERACTION 工作区标签切换与文件分栏性能 — DONE
 
