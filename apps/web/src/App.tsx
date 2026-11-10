@@ -2,7 +2,7 @@ import type { NodeDraftState } from './components/NodeEditor';
 import { TopbarTabs, type TemporaryTab } from './components/TopbarTabs';
 import { RetainedPages } from './components/RetainedPages';
 import { ViewportPopover } from './components/ViewportPopover';
-import { AudioLines, Box, BrainCircuit, CalendarClock, ChevronDown, Component, GitFork, Hexagon, KeyRound, Library, LogOut, MessagesSquare, PlayCircle, Settings, TerminalSquare, UsersRound } from 'lucide-react';
+import { AudioLines, Box, BrainCircuit, CalendarClock, ChevronDown, Component, Eye, GitFork, Hexagon, KeyRound, Library, LogOut, MessagesSquare, PlayCircle, Settings, TerminalSquare, UsersRound } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useWorkbenchStore } from './store/workbench';
@@ -19,6 +19,7 @@ import { clearAgentSessionCacheStorage, setAgentSessionCacheIdentity } from './c
 const FlowsPage = lazy(() => import('./pages/FlowsPage').then(module => ({ default: module.FlowsPage })));
 const NodesPage = lazy(() => import('./pages/NodesPage').then(module => ({ default: module.NodesPage })));
 const ModelsPage = lazy(() => import('./pages/ModelsPage').then(module => ({ default: module.ModelsPage })));
+const ModelCapabilitiesPage = lazy(() => import('./pages/ModelCapabilitiesPage').then(module => ({ default: module.ModelCapabilitiesPage })));
 const RunsPage = lazy(() => import('./pages/RunsPage').then(module => ({ default: module.RunsPage })));
 const CasesPage = lazy(() => import('./pages/CasesPage').then(module => ({ default: module.CasesPage })));
 const SchedulesPage = lazy(() => import('./pages/SchedulesPage').then(module => ({ default: module.SchedulesPage })));
@@ -53,6 +54,7 @@ const settingsNav = [
 ];
 
 const superAdminSettingsNav = [
+  { view: 'model-capabilities' as const, label: '模型能力', description: '按模型名称管理全局视觉能力', icon: Eye },
   { view: 'ldap-users' as const, label: '用户管理', description: '管理 LDAP 授权和平台账户资料', icon: UsersRound },
 ];
 
@@ -381,7 +383,7 @@ export function App() {
     const availableSettings = user.is_super_admin
       ? [...settingsNav, ...superAdminSettingsNav]
       : settingsNav;
-    if (view === 'ldap-users' && !user.is_super_admin) {
+    if (!user.is_super_admin && superAdminSettingsNav.some(item => item.view === view)) {
       setView('nodes');
       return;
     }
@@ -396,7 +398,7 @@ export function App() {
   // came from, whether that was a fixed page, another temporary tab or an Agent route.
   const activationKey = activeFlowRunTabId ? `flow-run:${activeFlowRunTabId}`
     : isAgentRoute ? 'view:agent-workbench'
-      : (['environments', 'credentials', 'models', 'ldap-users'] as string[]).includes(view) ? `settings:${view}`
+      : [...settingsNav, ...superAdminSettingsNav].some(item => item.view === view) ? `settings:${view}`
         : `view:${view === 'agent-workbench' ? 'nodes' : view}`;
   const activationHistory = useRef<string[]>([]);
   useEffect(() => {
@@ -426,7 +428,9 @@ export function App() {
     return true;
   };
   const selectSettingsView = async (next: SettingsView) => {
+    if (!user?.is_super_admin && superAdminSettingsNav.some(item => item.view === next)) return;
     if (!await selectView(next)) return;
+    if (next === 'model-capabilities') void queryClient.invalidateQueries({ queryKey: ['model-capabilities'] });
     setOpenSettingsViews(current => current.includes(next) ? current : [...current, next]);
     setOpenContextTabs(tabs => tabs.some(tab => tab.kind === 'settings' && tab.view === next)
       ? tabs
@@ -504,6 +508,6 @@ export function App() {
     : renderedView === 'workbench' ? `workbench:${activeFlowRunTabId ?? selectedRunId}` : renderedView;
   const retainedGroups = [...visibleNav.map(item => item.view), ...openSettingsViews, ...openFlowRunTabs.map(tab => `run:${tab.id}`)];
   return <div className={`app-shell${isAgentRoute ? ' agent-workbench-shell' : ''}`}><header className="topbar" onDoubleClick={toggleFullscreenFromTopbar}><button type="button" className="brand" aria-label="重新加载当前页面数据" title="重新加载当前页面数据（保持全屏）" onClick={() => void reloadCurrentContent()}><span className="brand-mark"><Hexagon size={22} fill="currentColor"/></span><span>FlowWeave</span></button><TopbarTabs key={user.id} userId={user.id} fixedTabs={visibleNav.map(item => ({ id: item.view, label: item.label, icon: item.icon, active: !activeFlowRunTabId && (isAgentRoute ? item.view === 'agent-workbench' : renderedView === item.view), onSelect: () => { void selectView(item.view); } }))} temporaryTabs={temporaryTabs} onPromote={promoteContextTab}/><div className="topbar-actions"><div className="account-menu" ref={settingsMenu}><button type="button" className={`account-trigger${settingsActive ? ' active' : ''}`} aria-label="账户与设置" aria-haspopup="menu" aria-expanded={settingsOpen} onClick={() => setSettingsOpen(open => !open)}><span className="account-avatar" aria-hidden="true">{user.username.slice(0, 1).toUpperCase()}</span><span className="account-identity"><b>{user.username}</b><small>{user.is_super_admin ? '超级管理员' : '普通用户'}</small></span><ChevronDown size={13} className={settingsOpen ? 'rotated' : ''}/></button>{settingsOpen && <ViewportPopover ref={settingsPopover} anchor={() => settingsMenu.current?.querySelector('.account-trigger')} align="end" gap={0} matchAnchorWidth className="settings-popover account-popover" role="menu" aria-label="账户与设置"><div className="account-popover-heading"><Settings size={14}/><b>平台设置</b></div>{accountSettingsNav.map(item => <button type="button" role="menuitem" title={item.description} key={item.view} className={renderedView === item.view && !isAgentRoute && !flowRunRouteId ? 'active' : ''} onClick={() => selectSettingsView(item.view)}><span className="settings-item-icon"><item.icon size={15}/></span><b>{item.label}</b></button>)}<button type="button" role="menuitem" title="结束当前平台会话" className="account-logout" onClick={() => void logout()}><span className="settings-item-icon"><LogOut size={15}/></span><b>退出登录</b></button></ViewportPopover>}</div></div></header>
-    <RetainedPages key={`${user.id}:${contentReloadVersion}`} activeKey={pageKey} group={pageGroup} retainedGroups={retainedGroups} fallback={<PageLoading/>}>{isAgentRoute ? nodeSessionRoute ? <FlowNodeSessionPage flowRunId={decodeURIComponent(nodeSessionRoute[1])} nodeRunId={decodeURIComponent(nodeSessionRoute[2])} attemptId={decodeURIComponent(nodeSessionRoute[3])} onNavigate={navigate}/> : <AgentWorkbenchPage onNavigate={navigate}/> : <>{renderedView === 'nodes' && <NodesPage onRegisterLeaveGuard={registerNodeLeaveGuard} onDraftStateChange={onNodeDraftStateChange}/>}{renderedView === 'capabilities' && <CapabilitiesPage/>}{renderedView === 'environments' && <TerminalEnvironmentsPage/>}{renderedView === 'credentials' && <CredentialsPage/>}{renderedView === 'ldap-users' && user.is_super_admin && <LdapUsersPage/>}{renderedView === 'flows' && <FlowsPage/>}{renderedView === 'runs' && <RunsPage/>}{renderedView === 'cases' && <CasesPage onNavigate={navigate} sessionRoute={caseSessionRoute ? { caseId: decodeURIComponent(caseSessionRoute[1]), bindingId: decodeURIComponent(caseSessionRoute[2]) } : undefined}/>}{renderedView === 'schedules' && <SchedulesPage/>}{renderedView === 'models' && <ModelsPage/>}{renderedView === 'workbench' && <WorkbenchPage key={activeFlowRunTabId ?? selectedRunId} location={activeFlowRunLocation}/>}</>}</RetainedPages>
+    <RetainedPages key={`${user.id}:${contentReloadVersion}`} activeKey={pageKey} group={pageGroup} retainedGroups={retainedGroups} fallback={<PageLoading/>}>{isAgentRoute ? nodeSessionRoute ? <FlowNodeSessionPage flowRunId={decodeURIComponent(nodeSessionRoute[1])} nodeRunId={decodeURIComponent(nodeSessionRoute[2])} attemptId={decodeURIComponent(nodeSessionRoute[3])} onNavigate={navigate}/> : <AgentWorkbenchPage onNavigate={navigate}/> : <>{renderedView === 'nodes' && <NodesPage onRegisterLeaveGuard={registerNodeLeaveGuard} onDraftStateChange={onNodeDraftStateChange}/>}{renderedView === 'capabilities' && <CapabilitiesPage/>}{renderedView === 'environments' && <TerminalEnvironmentsPage/>}{renderedView === 'credentials' && <CredentialsPage/>}{renderedView === 'ldap-users' && user.is_super_admin && <LdapUsersPage/>}{renderedView === 'flows' && <FlowsPage/>}{renderedView === 'runs' && <RunsPage/>}{renderedView === 'cases' && <CasesPage onNavigate={navigate} sessionRoute={caseSessionRoute ? { caseId: decodeURIComponent(caseSessionRoute[1]), bindingId: decodeURIComponent(caseSessionRoute[2]) } : undefined}/>}{renderedView === 'schedules' && <SchedulesPage/>}{renderedView === 'models' && <ModelsPage/>}{renderedView === 'model-capabilities' && user.is_super_admin && <ModelCapabilitiesPage/>}{renderedView === 'workbench' && <WorkbenchPage key={activeFlowRunTabId ?? selectedRunId} location={activeFlowRunLocation}/>}</>}</RetainedPages>
   </div>;
 }

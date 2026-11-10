@@ -1397,8 +1397,9 @@ def test_openhands_serializes_one_frozen_timeout_policy_for_primary_fallback_and
     assert handle.llm_timeout_policy == timeout_policy
 
 
+@pytest.mark.parametrize("supports_vision", [True, False])
 def test_openhands_initial_user_message_carries_file_and_image_inputs(
-    openhands_settings, monkeypatch
+    openhands_settings, monkeypatch, supports_vision
 ):
     runtime = OpenHandsRuntime(openhands_settings)
     captured: dict[str, object] = {}
@@ -1408,8 +1409,14 @@ def test_openhands_initial_user_message_carries_file_and_image_inputs(
         return {"id": "10000000-0000-4000-8000-000000000002", "leaf_event_id": "event-1"}
 
     monkeypatch.setattr(runtime, "_request", fake_request)
+    base = _request()
+    assert base.agent_spec.provider is not None
     request = replace(
-        _request(),
+        base,
+        agent_spec=replace(
+            base.agent_spec,
+            provider=replace(base.agent_spec.provider, supports_vision=supports_vision),
+        ),
         bindings=[
             {
                 "field_key": "reference",
@@ -1440,8 +1447,14 @@ def test_openhands_initial_user_message_carries_file_and_image_inputs(
     content = payload["initial_message"]["content"]
     system_context = payload["agent"]["agent_context"]["system_message_suffix"]
     assert "已附加文件：reference.png" in content[0]["text"]
-    assert "/runtime/workspace/project/uploads/input-image" not in content[0]["text"]
-    assert content[1] == {"type": "image", "image_urls": ["data:image/png;base64,UE5H"]}
+    assert payload["agent"]["llm"]["capability_overrides"]["supports_vision"] is supports_vision
+    path = "/runtime/workspace/project/uploads/input-image"
+    if supports_vision:
+        assert path not in content[0]["text"]
+        assert content[1] == {"type": "image", "image_urls": ["data:image/png;base64,UE5H"]}
+    else:
+        assert path in content[0]["text"]
+        assert len(content) == 1
     assert [tool["name"] for tool in payload["agent"]["tools"]] == [
         "terminal",
         "file_editor",
@@ -2349,6 +2362,7 @@ def test_openhands_configures_codex_oauth_for_responses(openhands_settings, monk
     assert llm["capability_overrides"] == {
         "supports_responses_api": True,
         "supports_sampling_params": False,
+        "supports_vision": True,
     }
     assert llm["num_retries"] == 3
     assert llm["retry_multiplier"] == 2.0
@@ -3974,6 +3988,48 @@ def test_openhands_send_message_advances_cursor_to_user_event(
     assert "cursor_source=id text_chars=6 image_count=0" in diagnostic
     assert "user-event-2" not in diagnostic
     assert "读取当前输入" not in diagnostic
+
+
+@pytest.mark.parametrize("supports_vision", [True, False, None])
+@pytest.mark.parametrize("child", [False, True])
+def test_openhands_image_message_follows_active_model(
+    openhands_settings, monkeypatch, formal_user_event_windows, supports_vision, child
+):
+    from uuid import uuid4
+
+    from flowweave.modules.agent_sessions.application.conversations import _message_payload
+
+    runtime = OpenHandsRuntime(openhands_settings)
+    handle = _handle(protocol_profile="OH_FW_V5")
+    path = f"/runtime/workspace/project/.uploads/{handle.conversation_id}-{uuid4().hex}--chart.png"
+    data_url = "data:image/png;base64,UE5H"
+    prompt, images = _message_payload(
+        "看一下图表", ({"filename": "chart.png", "path": path, "image_data_url": data_url},)
+    )
+    requests = []
+
+    def fake_request(method, path, **kwargs):
+        requests.append((method, path, kwargs.get("json")))
+        if method == "GET":
+            overrides = {} if supports_vision is None else {"supports_vision": supports_vision}
+            return _state(agent={"llm": {"capability_overrides": overrides}})
+        return {"id": "user-event-2", "event_id": "user-event-2"}
+
+    monkeypatch.setattr(runtime, "_request", fake_request)
+    if child:
+        assert runtime.send_child_message(handle, uuid4(), prompt, images) == (
+            "user-event-2"
+        )
+    else:
+        assert runtime.send_message(handle, prompt, images).cursor == "user-event-2"
+
+    assert [method for method, _, _ in requests] == ["GET", "POST"]
+    parts = requests[-1][2]["content"]
+    assert parts[0] == {"type": "text", "text": prompt}
+    assert path in parts[0]["text"]
+    assert parts[1:] == (
+        [] if supports_vision is False else [{"type": "image", "image_urls": [data_url]}]
+    )
 
 
 @pytest.mark.parametrize("stale_anchor", [None, "previous-user", "previous-assistant-event"])

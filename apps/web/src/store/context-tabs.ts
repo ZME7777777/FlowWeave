@@ -1,7 +1,7 @@
 import type { AuthUser } from '../types';
 import { flowRunLocationFromState, flowRunPath, flowRunTabId, flowRunTabLabel, parseFlowRunPath } from '../flowRunNavigation';
 
-export type SettingsView = 'environments' | 'credentials' | 'models' | 'ldap-users';
+export type SettingsView = 'environments' | 'credentials' | 'models' | 'model-capabilities' | 'ldap-users';
 export type FlowRunTab = { id: string; label: string; path: string; state: unknown };
 export type ContextTab = { kind: 'settings'; view: SettingsView } | { kind: 'flow-run'; id: string };
 export const contextTabKey = (tab: ContextTab) => tab.kind === 'settings' ? `settings:${tab.view}` : `flow-run:${tab.id}`;
@@ -40,7 +40,8 @@ export function readContextTabs(user: AuthUser): ContextTabsSnapshot {
       const tab = record(value);
       if (tab.kind === 'settings') {
         const view = tab.view;
-        if (view !== 'environments' && view !== 'credentials' && view !== 'models' && !(view === 'ldap-users' && user.is_super_admin)) continue;
+        if (view !== 'environments' && view !== 'credentials' && view !== 'models'
+          && !((view === 'ldap-users' || view === 'model-capabilities') && user.is_super_admin)) continue;
         if (seen.has(`settings:${view}`)) continue;
         seen.add(`settings:${view}`);
         snapshot.settings.push(view);

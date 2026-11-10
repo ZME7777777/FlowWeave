@@ -180,6 +180,9 @@ class RuntimeProvider:
     api_protocol: Literal["CHAT_COMPLETIONS", "RESPONSES", "ANTHROPIC"] = "CHAT_COMPLETIONS"
     extra_headers: dict[str, str] = field(default_factory=_empty_headers)
     reasoning_effort: str | None = None
+    # Global per-model-name capability (see model_capabilities); False sends
+    # attachments as paths only, because OpenHands refuses image input otherwise.
+    supports_vision: bool = True
     # Resolved only from an immutable session policy; never ambient provider state.
     fallback_providers: tuple[RuntimeProvider, ...] = ()
 

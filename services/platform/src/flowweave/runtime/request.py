@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from flowweave.modules.catalog.application import mcp_authentication
 from flowweave.modules.credentials.application.service import credentials_for_agent
+from flowweave.modules.model_providers.application.capabilities import supports_vision
 from flowweave.modules.model_providers.application.service import (
     codex_runtime_credentials,
     get_provider,
@@ -220,6 +221,7 @@ def runtime_provider(
             api_protocol="RESPONSES",
             extra_headers=headers,
             reasoning_effort=selected_effort,
+            supports_vision=supports_vision(db, selected_model),
         )
     # One API-key provider multiplexes protocols: the selected model decides the
     # wire protocol, the endpoint shape and (inside OpenHands/LiteLLM) the
@@ -239,6 +241,7 @@ def runtime_provider(
         api_key=api_key,
         api_protocol=protocol,
         reasoning_effort=selected_effort,
+        supports_vision=supports_vision(db, selected_model),
     )
 
 

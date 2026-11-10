@@ -1,4 +1,4 @@
-export type ViewName = 'nodes' | 'capabilities' | 'environments' | 'credentials' | 'models' | 'ldap-users' | 'conversation-management' | 'flows' | 'runs' | 'cases' | 'schedules' | 'workbench' | 'agent-workbench';
+export type ViewName = 'nodes' | 'capabilities' | 'environments' | 'credentials' | 'models' | 'model-capabilities' | 'ldap-users' | 'conversation-management' | 'flows' | 'runs' | 'cases' | 'schedules' | 'workbench' | 'agent-workbench';
 
 export interface NodeDirectory {
   id: string; parent_id?: string | null; name: string; position: number; row_version: number;
@@ -223,6 +223,13 @@ export interface ProviderModel {
 export interface ProviderUsageQuery {
   url: string; method: 'GET' | 'POST'; expression: string; headers: Record<string, string>;
 }
+export interface ModelCapability {
+  model_name: string;
+  supports_vision: boolean;
+  default_supports_vision: boolean;
+  customized: boolean;
+}
+
 export interface ModelProvider {
   id: string; name: string; base_url: string; auth_type: 'API_KEY' | 'CODEX_OAUTH';
   protocols: ModelProtocol[];

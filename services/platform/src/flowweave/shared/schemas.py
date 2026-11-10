@@ -395,6 +395,18 @@ class ModelProviderUsagePreviewWrite(ModelProviderDiscoveryWrite):
     usage_query: ProviderUsageQuery | None = None
 
 
+class ModelVisionWrite(ApiModel):
+    model_name: str = Field(min_length=1, max_length=240)
+    supports_vision: bool | None = Field(strict=True)
+
+
+class ModelCapabilityRead(ApiModel):
+    model_name: str
+    supports_vision: bool
+    default_supports_vision: bool
+    customized: bool
+
+
 class ModelProviderWrite(ApiModel):
     name: str = Field(min_length=1, max_length=200)
     # ``ANTHROPIC_API_KEY`` is a deprecated alias of ``API_KEY`` whose models

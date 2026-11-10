@@ -1570,6 +1570,10 @@ class OpenHandsRuntime:
             # leave a prior Responses binding to SDK inference when switching
             # this Conversation back to Chat Completions.
             llm["api_mode"] = "chat"
+        # Vision is a global per-model-name FlowWeave fact. Proxy aliases often
+        # hide the model from LiteLLM's catalog, so never leave it to inference.
+        overrides = cast(dict[str, Any], llm.setdefault("capability_overrides", {}))
+        overrides["supports_vision"] = provider.supports_vision
         if fallback_profile_names:
             # OpenHands owns execution of this formal fallback strategy. The
             # profile names identify Runtime-local, encrypted-at-rest records
@@ -1885,14 +1889,22 @@ class OpenHandsRuntime:
         task = startup or f"执行节点：{asset.get('name') or request.node.get('instance_key')}"
         if not request.bindings:
             return task
+        provider = request.agent_spec.provider
         lines = [task, "", "本次节点输入："]
         for binding in request.bindings:
             item = self._artifact_input(binding)
-            # FILE values are supplied as formal message attachments.  Do not
-            # duplicate their private runtime workspace path in the prompt.
             if item.get("artifact_type") == "FILE":
                 filename = item.get("filename") or item.get("field_key")
                 value = f"已附加文件：{filename}"
+                # A text-only model receives the uploaded image's workspace
+                # path in place of the inline image part.
+                if (
+                    provider is not None
+                    and not provider.supports_vision
+                    and str(item.get("mime_type") or "").startswith("image/")
+                    and item.get("runtime_path")
+                ):
+                    value += f"（工作区路径：{item['runtime_path']}）"
             else:
                 value = item.get("uri") or item.get("inline_content")
             lines.append(
@@ -1909,9 +1921,41 @@ class OpenHandsRuntime:
             if str(item.get("mime_type") or "").startswith("image/")
             and str(item.get("image_data_url") or "").startswith("data:image/")
         ]
-        if image_urls:
+        provider = request.agent_spec.provider
+        if image_urls and (provider is None or provider.supports_vision):
             parts.append({"type": "image", "image_urls": image_urls})
         return parts
+
+    def _vision_image_urls(
+        self, handle: RuntimeHandle, image_urls: tuple[str, ...]
+    ) -> tuple[str, ...]:
+        """Drop inline images when the Conversation's native LLM is text-only.
+
+        OpenHands ends a turn with "model does not support image" when image
+        content reaches a non-vision LLM. Keep the existing attachment paths
+        in the text so workspace tools can still access the files.
+        """
+
+        if not image_urls:
+            return image_urls
+        agent = self._conversation_state(handle, timeout=_INTERACTIVE_READ_TIMEOUT_SECONDS).get(
+            "agent"
+        )
+        llm = cast(dict[str, Any], agent).get("llm") if isinstance(agent, dict) else None
+        overrides = (
+            cast(dict[str, Any], llm).get("capability_overrides") if isinstance(llm, dict) else None
+        )
+        if (
+            isinstance(overrides, dict)
+            and cast(dict[str, Any], overrides).get("supports_vision") is False
+        ):
+            logger.info(
+                "native_user_images_downgraded_to_paths conversation=%s image_count=%s",
+                self._diagnostic_fingerprint(handle.conversation_id),
+                len(image_urls),
+            )
+            return ()
+        return image_urls
 
     def _context_text(self, request: StartAttemptRequest) -> str:
         asset = cast(dict[str, Any], request.node.get("asset") or {})
@@ -2596,6 +2640,7 @@ class OpenHandsRuntime:
     ) -> str:
         self._require_child_governance(handle)
         parts: list[dict[str, Any]] = [{"type": "text", "text": content}]
+        image_urls = self._vision_image_urls(handle, image_urls)
         if image_urls:
             parts.append({"type": "image", "image_urls": list(image_urls)})
         result = self._child_request(
@@ -5850,12 +5895,8 @@ class OpenHandsRuntime:
     def _submit_user_message(
         self, handle: RuntimeHandle, content: str, image_urls: tuple[str, ...], *, run: bool
     ) -> RuntimeResult:
-        parts: list[dict[str, Any]] = []
-        if content:
-            parts.append({"type": "text", "text": content})
-        if image_urls:
-            parts.append({"type": "image", "image_urls": list(image_urls)})
         try:
+            image_urls = self._vision_image_urls(handle, image_urls)
             before = self._message_user_event_ids(handle)
         except DomainError as exc:
             if run:
@@ -5866,6 +5907,11 @@ class OpenHandsRuntime:
                 503,
                 {"native_append_started": False},
             ) from exc
+        parts: list[dict[str, Any]] = []
+        if content:
+            parts.append({"type": "text", "text": content})
+        if image_urls:
+            parts.append({"type": "image", "image_urls": list(image_urls)})
         try:
             created = self._request(
                 "POST",

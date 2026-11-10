@@ -3,7 +3,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Response
 
 from flowweave.bootstrap.container import Container
-from flowweave.modules.model_providers.application import service
+from flowweave.modules.model_providers.application import capabilities, service
 from flowweave.modules.model_providers.infrastructure.client import (
     discover_provider_models,
     read_provider_budget,
@@ -17,10 +17,12 @@ from flowweave.modules.model_providers.infrastructure.codex_oauth import (
 from flowweave.shared.errors import DomainError
 from flowweave.shared.http import Db, get_container, run_sync
 from flowweave.shared.schemas import (
+    ModelCapabilityRead,
     ModelProviderBulkDeleteWrite,
     ModelProviderDiscoveryWrite,
     ModelProviderUsagePreviewWrite,
     ModelProviderWrite,
+    ModelVisionWrite,
 )
 
 router = APIRouter()
@@ -247,3 +249,18 @@ async def discover_models(provider_id: str, db: Db, container: ContainerDep) -> 
         }
     models = await _discover(provider_id, db, container)
     return {"models": models, "protocols": service.infer_protocols(models)}
+
+
+@router.get("/model-capabilities")
+async def model_capabilities(db: Db) -> list[ModelCapabilityRead]:
+    return await run_sync(db, capabilities.list_model_capabilities)
+
+
+@router.put("/model-capabilities/vision")
+async def set_model_vision(payload: ModelVisionWrite, db: Db) -> ModelCapabilityRead:
+    return await run_sync(
+        db,
+        lambda session: capabilities.set_model_vision(
+            session, payload.model_name, payload.supports_vision
+        ),
+    )

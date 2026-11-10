@@ -42,6 +42,7 @@ _SHARED_OWNER_TABLES = frozenset(
         "memory_source_version_references",
         "memory_source_versions",
         "memory_sources",
+        "model_capabilities",
         "node_assets",
         "node_context_capabilities",
         "node_directories",
