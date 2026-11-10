@@ -160,6 +160,51 @@ async function openWorkspace(page: Page, events: unknown[] = [], includeSecondCo
   return writes;
 }
 
+test('sending a restored draft reads its authorized image and sends it inline', async ({ page }) => {
+  await openWorkspace(page);
+  const pixels = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/uioAAAAASUVORK5CYII=';
+  const image = {
+    filename: '截图.png', mime_type: 'image/png', byte_size: Buffer.from(pixels, 'base64').length,
+    path: '/runtime/workspace/project/.uploads/scheduled-conversation--screenshot.png',
+  };
+  const text = { filename: '说明.txt', mime_type: 'text/plain', byte_size: 4, path: '/runtime/workspace/project/.uploads/scheduled-conversation--notes.txt' };
+  await page.evaluate(({ image, text }) => {
+    localStorage.setItem(
+      'flowweave:agent-conversation-composer-draft:v2:agent-workspace:schedule-workspace:scheduled-conversation',
+      JSON.stringify({ content: '分析截图', attachments: [image, text], references: [], annotations: [] }),
+    );
+  }, { image, text });
+  const reads: string[] = [];
+  await page.route('**/workspace/file?*', route => {
+    const request = route.request();
+    if (request.resourceType() === 'fetch') {
+      const query = new URL(request.url()).searchParams;
+      reads.push(query.get('path') ?? '');
+      expect(query.get('binding_id')).toBe('scheduled-conversation');
+      expect(query.get('include_hidden')).toBe('true');
+    }
+    return route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from(pixels, 'base64') });
+  });
+  const submissions: unknown[] = [];
+  await page.route('**/conversations/scheduled-conversation/messages', route => {
+    submissions.push(route.request().postDataJSON());
+    return json(route, { accepted: true, event_id: 'image-user-event' });
+  });
+  await page.goto('/agent/conversations/scheduled-conversation');
+  const composer = page.getByRole('textbox', { name: '发送 Agent 消息', exact: true });
+  await expect(composer).toHaveValue('分析截图');
+  await composer.press('Enter');
+  await expect.poll(() => submissions.length).toBe(1);
+  expect(submissions).toEqual([
+    expect.objectContaining({
+      content: '分析截图',
+      attachments: [{ ...image, image_data_url: `data:image/png;base64,${pixels}` }, text],
+    }),
+  ]);
+  expect(reads.length).toBeGreaterThan(0);
+  expect(reads.every(path => path === image.path)).toBe(true);
+});
+
 for (const running of [false, true]) {
   test(`unconfirmed ${running ? 'running guidance' : 'idle message'} restores after refresh and reuses its submission identity`, async ({ page }) => {
     await openWorkspace(page);
