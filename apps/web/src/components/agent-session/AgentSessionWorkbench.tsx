@@ -5021,8 +5021,6 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     const recovery = initialBootstrapRecovery.current;
     return recovery ? { draft: recovery.draft, message: recovery.message } : undefined;
   });
-  const [hiddenEventIds, setHiddenEventIds] = useState<Set<string>>(() => new Set());
-  const [deferredRewriteUserEventIds, setDeferredRewriteUserEventIds] = useState<Set<string>>(() => new Set());
   const [escPauseConfirmation, setEscPauseConfirmation] = useState(false);
   const escPauseConfirmationTimer = useRef<number | undefined>(undefined);
   const confirmPauseOnEscapeRef = useRef<((event: KeyboardEvent) => void) | undefined>(undefined);
@@ -6557,6 +6555,15 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   );
   const canBootstrap = Boolean(canOpenConversation && conversationDraft && (!features.modelSelection || (newConversationProviderId && newConversationModelName)));
   const eventQueryKey = sessionQueryKey(host, 'conversation-events', workspace?.id, selected?.id);
+  // Event reads merge bounded windows into the cached transcript, so late reads
+  // can still carry the old branch after navigating away from this binding.
+  const { data: hiddenEventIds } = useQuery<Set<string>>({
+    queryKey: sessionQueryKey(host, 'rewritten-event-ids', projectionIdentity, workspace?.id, selected?.id),
+    enabled: false,
+    initialData: () => new Set(),
+    staleTime: Infinity,
+    gcTime: TERMINAL_CONVERSATION_CACHE_TTL_MS,
+  });
   const inputReadinessQueryKey = sessionQueryKey(host, 'conversation-input-readiness', workspace?.id, selected?.id);
   const contextQueryKey = sessionQueryKey(host, 'conversation-context', workspace?.id, selected?.id);
   const [hydrationPhase, setHydrationPhase] = useState<{
@@ -7396,7 +7403,6 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       !belongsToHiddenBranch(event)
       && !recoverableGatewayErrorIds.has(event.id)
       && !suppressedRecoveryErrorIds.has(event.id)
-      && !deferredRewriteUserEventIds.has(event.id)
     ));
     // Rewrite only the events that actually hang off a hidden error, so every
     // other event keeps its object identity.
@@ -7408,7 +7414,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
         return { ...event, payload: { ...event.payload, parent_id: resolveVisibleParent(parentId) ?? undefined } };
       });
     return projectLocalMessages(visibleFormalEvents, activeLocalMessageProjections);
-  }, [activeLocalMessageProjections, currentFormalEvents, deferredRewriteUserEventIds, hiddenEventIds, recoverableGatewayErrorIds, suppressedRecoveryErrorIds]);
+  }, [activeLocalMessageProjections, currentFormalEvents, hiddenEventIds, recoverableGatewayErrorIds, suppressedRecoveryErrorIds]);
   const latestGoalEvent = useMemo(() => {
     for (const event of [...currentFormalEvents].reverse()) {
       if (event.payload.goal_status) return event;
@@ -8543,7 +8549,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       bootstrapTransitionScope.current = undefined;
       return;
     }
-    setEditing(false); setQueuedMessageMenuId(undefined); pendingLiveEvents.current = []; if (liveEventsFrame.current !== undefined) window.cancelAnimationFrame(liveEventsFrame.current); liveEventsFrame.current = undefined; setScopedLiveEvents(current => current.filter(item => item.scope === composerScope)); setLocalMessageProjectionRevision(current => current + 1); setHiddenEventIds(new Set()); setSuppressedRecoveryErrorIds(new Set()); setExhaustedRecoveryErrorIds(new Set()); setFlowWeaveReconnect(undefined); setDeferredRewriteUserEventIds(new Set()); setActiveTurnEventId(undefined); setForegroundTurn(undefined); setExpiredTerminalSyncTurnKey(undefined); setRequestStartedAt(undefined); setConfirmationReason(''); setTurnState('idle'); queuedMessagesRef.current = []; setQueuedMessages([]); setPendingRewrite(undefined);
+    setEditing(false); setQueuedMessageMenuId(undefined); pendingLiveEvents.current = []; if (liveEventsFrame.current !== undefined) window.cancelAnimationFrame(liveEventsFrame.current); liveEventsFrame.current = undefined; setScopedLiveEvents(current => current.filter(item => item.scope === composerScope)); setLocalMessageProjectionRevision(current => current + 1); setSuppressedRecoveryErrorIds(new Set()); setExhaustedRecoveryErrorIds(new Set()); setFlowWeaveReconnect(undefined); setActiveTurnEventId(undefined); setForegroundTurn(undefined); setExpiredTerminalSyncTurnKey(undefined); setRequestStartedAt(undefined); setConfirmationReason(''); setTurnState('idle'); queuedMessagesRef.current = []; setQueuedMessages([]); setPendingRewrite(undefined);
     if (recoveredComposer && composerScope) {
       composerDraftsByScope.current.set(composerScope, recoveredComposer);
       replaceComposerDraft(recoveredComposer.content, composerScope);
@@ -9994,6 +10000,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     ),
     onMutate: request => {
       const scope = request.bindingId;
+      const hiddenEventsKey = sessionQueryKey(host, 'rewritten-event-ids', projectionIdentity, workspace?.id, scope);
       const optimisticEventId = `pending-rewrite:${randomId()}`;
       const branch = eventBranchIds(displayedEvents, request.eventId);
       const branchSubmissionIds = new Set(displayedEvents.flatMap(event => {
@@ -10031,11 +10038,11 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
           formalEventIdsAtSubmission: snapshotFormalEventIds(scope),
         });
       });
-      setHiddenEventIds(current => new Set([...current, ...branch]));
+      queryClient.setQueryData<Set<string>>(hiddenEventsKey, current => new Set([...(current ?? []), ...branch]));
       setActiveTurnEventId(undefined);
       setRequestStartedAt(Date.now());
       setTurnState('running');
-      return { scope, optimisticEventId, branch, replacementParentId, removedProjections };
+      return { scope, optimisticEventId, branch, hiddenEventsKey, removedProjections };
     },
     onSuccess: (value, request, context) => {
       const eventId = value.event_id ?? undefined;
@@ -10046,7 +10053,6 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
           if (!projection) return;
           current.set(context.optimisticEventId, { ...projection, canonicalEventId: eventId, state: 'accepted', confirmationExpiresAt: Date.now() + SUBMISSION_EVENT_CONFIRMATION_TIMEOUT_MS });
         });
-        setDeferredRewriteUserEventIds(current => new Set([...current, eventId]));
         releaseDeferredFormalUserEvents(context.scope);
       }
       refresh(context?.scope);
@@ -10057,14 +10063,14 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
           current.delete(context.optimisticEventId);
           for (const projection of context.removedProjections) current.set(projection.submissionId, projection);
         });
+        if (getAgentSessionCacheIdentity() === projectionIdentity) {
+          queryClient.setQueryData<Set<string>>(context.hiddenEventsKey, current => (
+            current && new Set([...current].filter(eventId => !context.branch.has(eventId)))
+          ));
+        }
         releaseDeferredFormalUserEvents(context.scope, true);
       }
       if (context && activeComposerScope.current === context.scope) {
-        setHiddenEventIds(current => {
-          const next = new Set(current);
-          for (const eventId of context.branch) next.delete(eventId);
-          return next;
-        });
         setRequestStartedAt(undefined);
         setTurnState('paused');
       }
@@ -10205,7 +10211,6 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     setScopedLiveEvents([]);
     updateLocalMessageProjections(current => { current.clear(); });
     deferredFormalUserEvents.current.clear();
-    setHiddenEventIds(new Set());
     setTurnState('idle');
     const path = draftRoute(recovery?.draft.workDirectoryId ?? next.workDirectoryId);
     if (pageActiveRef.current) {
