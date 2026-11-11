@@ -80,13 +80,18 @@ def _sync_rows(db: Session, binding_id: str) -> dict[str, AgentConversationCrede
     }
 
 
-def list_credential_sync_state(db: Session, binding: AgentConversationBinding) -> dict[str, Any]:
-    """Return safe credential metadata and the only trustworthy sync status."""
+def list_credential_sync_state(
+    db: Session,
+    binding: AgentConversationBinding,
+    *,
+    native_names: frozenset[str] = frozenset(),
+) -> dict[str, Any]:
+    """Keep native registration separate from the audited sync version."""
 
     credentials = list_credentials(db)
     synced = _sync_rows(db, binding.id)
     initialized = binding.credential_sync_initialized_at is not None
-    return {
+    state = {
         "initialized_at": (
             binding.credential_sync_initialized_at.isoformat()
             if binding.credential_sync_initialized_at
@@ -112,6 +117,11 @@ def list_credential_sync_state(db: Session, binding: AgentConversationBinding) -
             for credential in credentials
         ],
     }
+    for entry in state["credentials"]:
+        names = set(entry["environment_names"].values())
+        if entry["sync_state"] in {"UNRECORDED", "NEW"} and names and names <= native_names:
+            entry["registered_in_runtime"] = True
+    return state
 
 
 def _record_versions(

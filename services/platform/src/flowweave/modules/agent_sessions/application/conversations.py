@@ -2264,10 +2264,47 @@ def add_conversation_capability(
     )["conversation"]
 
 
-def conversation_credential_sync_state(
+def prepare_conversation_credential_sync_state(
     db: Session, workspace_id: str, binding_id: str
-) -> dict[str, Any]:
+) -> PreparedConversationHydration | None:
     ensure_credential_sync_schema(db)
+    workspace = _workspace(db, workspace_id)
+    binding = _binding(db, workspace.id, binding_id)
+    if binding.lifecycle != "ACTIVE":
+        return None
+    state = list_credential_sync_state(db, binding)
+    if not any(entry["sync_state"] in {"UNRECORDED", "NEW"} for entry in state["credentials"]):
+        return None
+    try:
+        return prepare_conversation_hydration(db, workspace_id, binding_id)
+    except DomainError as exc:
+        if exc.code not in {"AGENT_RUNTIME_DEGRADED", "AGENT_RUNTIME_RECOVERING"}:
+            raise
+        return None
+
+
+def read_conversation_credential_names(
+    prepared: PreparedConversationHydration | None,
+) -> frozenset[str]:
+    if prepared is None:
+        return frozenset()
+    try:
+        return get_runtime().conversation_secret_names(prepared.handle)
+    except DomainError:
+        # A failed probe provides no evidence; the platform ledger is still readable.
+        return frozenset()
+
+
+def project_conversation_credential_sync_state(
+    db: Session,
+    workspace_id: str,
+    binding_id: str,
+    prepared: PreparedConversationHydration | None,
+    native_names: frozenset[str],
+) -> dict[str, Any]:
+    if prepared is not None and native_names:
+        _, binding = _assert_prepared_conversation_hydration_current(db, prepared)
+        return list_credential_sync_state(db, binding, native_names=native_names)
     workspace = _workspace(db, workspace_id)
     return list_credential_sync_state(db, _binding(db, workspace.id, binding_id))
 

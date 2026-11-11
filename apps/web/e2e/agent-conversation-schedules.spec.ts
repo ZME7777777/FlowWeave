@@ -2467,12 +2467,12 @@ for (const mode of ['create', 'edit'] as const) {
 
 test('credential select all excludes synced credentials and disables itself when nothing remains', async ({ page }) => {
   await openWorkspace(page);
-  let entries = ['CURRENT', 'NEW', 'MODIFIED', 'UNRECORDED'].map((state, index) => ({ id: `credential-${index}`, name: `同步认证${index}`, target_host: 'example.test', target_path: '/', auth_type: 'TOKEN', sync_state: state }));
+  let entries = ['CURRENT', 'NEW', 'MODIFIED', 'UNRECORDED', 'UNRECORDED'].map((state, index) => ({ id: `credential-${index}`, name: `同步认证${index}`, target_host: 'example.test', target_path: '/', auth_type: 'TOKEN', sync_state: state, registered_in_runtime: index === 3 }));
   const syncWrites: unknown[] = [];
   await page.route('**/credential-sync', route => {
     if (route.request().method() === 'POST') {
       syncWrites.push(route.request().postDataJSON());
-      entries = entries.map(item => ({ ...item, sync_state: 'CURRENT' }));
+      entries = entries.map(item => ({ ...item, sync_state: 'CURRENT', registered_in_runtime: false }));
     }
     return json(route, { initialized_at: now, credentials: entries });
   });
@@ -2481,15 +2481,18 @@ test('credential select all excludes synced credentials and disables itself when
   const dialog = page.getByRole('dialog', { name: '会话配置' });
   await dialog.getByRole('tab', { name: '认证', exact: true }).click();
   await expect(dialog.getByRole('button', { name: '同步认证0（已同步）', exact: true })).toBeDisabled();
-  await expect(dialog.locator('.agent-capability-list > button.selected:not(.locked)')).toHaveCount(2);
-  await dialog.getByRole('button', { name: '全选认证', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: /同步认证3/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog.getByRole('button', { name: /同步认证3/ })).toContainText('已注册 · 版本未确认');
+  await expect(dialog.getByRole('button', { name: /同步认证4/ })).toHaveAttribute('aria-pressed', 'false');
   await expect(dialog.locator('.agent-capability-list > button.selected:not(.locked)')).toHaveCount(3);
+  await dialog.getByRole('button', { name: '全选认证', exact: true }).click();
+  await expect(dialog.locator('.agent-capability-list > button.selected:not(.locked)')).toHaveCount(4);
   await dialog.getByRole('button', { name: '取消全选认证', exact: true }).click();
   await expect(dialog.locator('.agent-capability-list > button.selected:not(.locked)')).toHaveCount(0);
   await dialog.getByRole('button', { name: '全选认证', exact: true }).click();
   await dialog.getByRole('button', { name: '同步认证', exact: true }).click();
   await expect(dialog.getByRole('button', { name: '全选认证', exact: true })).toBeDisabled();
-  expect(syncWrites).toEqual([{ credential_ids: ['credential-1', 'credential-2', 'credential-3'] }]);
+  expect(syncWrites).toEqual([{ credential_ids: ['credential-1', 'credential-2', 'credential-3', 'credential-4'] }]);
 });
 
 test('capability filtering keeps dialog and footer geometry stable', async ({ page }) => {

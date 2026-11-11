@@ -240,6 +240,9 @@ class MockRuntime:
         )
         return handle
 
+    def conversation_secret_names(self, handle: RuntimeHandle) -> frozenset[str]:
+        return frozenset(self._conversation_secrets.get(handle.job_id, {}))
+
     def update_conversation_secrets(
         self,
         handle: RuntimeHandle,

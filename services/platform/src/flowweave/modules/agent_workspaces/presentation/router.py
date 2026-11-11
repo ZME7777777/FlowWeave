@@ -1636,13 +1636,18 @@ async def register_agent_conversation_capabilities(
 
 @router.get("/agent-workspaces/{workspace_id}/conversations/{binding_id}/credential-sync")
 async def get_agent_conversation_credential_sync(
-    workspace_id: str, binding_id: str, db: Db
+    workspace_id: str, binding_id: str, container: ContainerDep
 ) -> dict[str, Any]:
-    return await run_sync(
-        db,
-        lambda session: conversations.conversation_credential_sync_state(
+    return await run_formal_events(
+        container,
+        lambda session: conversations.prepare_conversation_credential_sync_state(
             session, workspace_id, binding_id
         ),
+        conversations.read_conversation_credential_names,
+        lambda session, prepared, names: conversations.project_conversation_credential_sync_state(
+            session, workspace_id, binding_id, prepared, names
+        ),
+        history=False,
     )
 
 

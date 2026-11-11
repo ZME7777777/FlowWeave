@@ -2739,6 +2739,13 @@ class OpenHandsRuntime:
             raise child_contract_error()
         return configuration
 
+    def conversation_secret_names(self, handle: RuntimeHandle) -> frozenset[str]:
+        """Read names only from the identity-checked native Conversation state."""
+
+        registry = self._conversation_state(handle, timeout=3.0).get("secret_registry")
+        sources = registry.get("secret_sources") if isinstance(registry, dict) else None
+        return frozenset(sources) if isinstance(sources, dict) else frozenset()
+
     def update_conversation_secrets(
         self,
         handle: RuntimeHandle,

@@ -799,6 +799,8 @@ class RuntimeConversationRuntime:
 
 
 class RuntimePort(Protocol):
+    def conversation_secret_names(self, handle: RuntimeHandle) -> frozenset[str]: ...
+
     def parent_conversation_configuration(
         self, handle: RuntimeHandle
     ) -> NativeParentConfiguration: ...

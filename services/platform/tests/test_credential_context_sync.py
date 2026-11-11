@@ -90,3 +90,33 @@ def test_old_value_only_sync_remains_selectable_for_metadata_repair(monkeypatch)
     binding.credential_sync_initialized_at = datetime.now(UTC)
     state = credential_sync.list_credential_sync_state(SimpleNamespace(), binding)
     assert state["credentials"][0]["sync_state"] == "MODIFIED"
+
+
+@pytest.mark.parametrize("initialized", [False, True])
+def test_native_registration_requires_every_variable_without_claiming_a_version(
+    monkeypatch, initialized
+):
+    complete = summary()
+    partial = {
+        **complete,
+        "id": "partial",
+        "environment_names": {"username": "PARTIAL_USERNAME", "password": "PARTIAL_PASSWORD"},
+    }
+    monkeypatch.setattr(credential_sync, "list_credentials", lambda db: [complete, partial])
+    monkeypatch.setattr(credential_sync, "_sync_rows", lambda db, binding: {})
+    binding = SimpleNamespace(
+        id="binding", credential_sync_initialized_at=datetime.now(UTC) if initialized else None
+    )
+    state = credential_sync.list_credential_sync_state(
+        SimpleNamespace(),
+        binding,
+        native_names=frozenset({"CONTROLLED_USERNAME", "CONTROLLED_PASSWORD", "PARTIAL_USERNAME"}),
+    )
+    registered, missing = state["credentials"]
+    assert (
+        registered["sync_state"]
+        == missing["sync_state"]
+        == ("NEW" if initialized else "UNRECORDED")
+    )
+    assert registered["registered_in_runtime"] is True
+    assert "registered_in_runtime" not in missing
