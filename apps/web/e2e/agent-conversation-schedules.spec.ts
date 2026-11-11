@@ -1322,6 +1322,66 @@ test('workspace file tree collapses smoothly and ignores a short drag while coll
 });
 
 
+test('workspace Markdown selection keeps native highlighting when offering a conversation reference', async ({ page }) => {
+  await openWorkspace(page);
+  const root = '/runtime/workspace/project';
+  const content = '| 字段 | 说明 |\n| --- | --- |\n| 请求字段 | 请求参数的类型和范围 |\n| 响应字段 | 响应参数的类型和范围 |';
+  await page.route('**/workspace/directory**', route => json(route, {
+    parent_path: root, entries: [{ path: `${root}/api.md`, kind: 'file', size: content.length }], next_cursor: null,
+  }));
+  await page.route('**/workspace/file?**', route => route.fulfill({ contentType: 'text/markdown', body: content }));
+  await page.goto('/agent/conversations/scheduled-conversation');
+  await page.getByRole('button', { name: '新建工作区页签', exact: true }).first().click();
+  await page.locator('.agent-workspace-tab-launcher.active').getByRole('button', { name: '文件', exact: true }).click();
+  await page.getByRole('button', { name: 'api.md', exact: true }).click();
+  const preview = page.locator('.agent-file-markdown-preview');
+  const first = preview.getByRole('cell', { name: '请求字段', exact: true });
+  const last = preview.getByRole('cell', { name: '响应参数的类型和范围', exact: true });
+  await expect(last).toBeVisible();
+  await settleWorkspaceLayout(page);
+  const textBounds = (cell: HTMLElement) => {
+    const range = document.createRange();
+    range.selectNodeContents(cell);
+    const { left, right, top, height } = range.getBoundingClientRect();
+    return { left, right, y: top + height / 2 };
+  };
+  const start = await first.evaluate(textBounds);
+  const end = await last.evaluate(textBounds);
+  const selectRows = async () => {
+    await page.mouse.move(start.left - 1, start.y);
+    await page.mouse.down();
+    await page.mouse.move(end.right + 1, end.y, { steps: 10 });
+    const quote = await page.evaluate(() => {
+      const selection = window.getSelection();
+      return selection?.rangeCount ? selection.getRangeAt(0).toString() : '';
+    });
+    await page.mouse.up();
+    return quote;
+  };
+  const action = page.getByRole('button', { name: '添加到会话', exact: true });
+  const quote = await selectRows();
+  expect(quote).toContain('请求字段');
+  expect(quote).toContain('响应字段');
+  await expect(action).toBeVisible();
+  await expect(page.locator('.agent-file-selection-highlights')).toHaveCount(0);
+  expect(await page.evaluate(() => window.getSelection()?.getRangeAt(0).toString())).toBe(quote);
+
+  await page.keyboard.press('Escape');
+  await expect(action).toHaveCount(0);
+  const tableHeader = preview.getByRole('columnheader', { name: '字段', exact: true });
+  await tableHeader.click();
+  await selectRows();
+  await expect(action).toBeVisible();
+  await tableHeader.click();
+  await expect(action).toHaveCount(0);
+  await selectRows();
+  await expect(action).toBeVisible();
+  await action.click();
+  await expect(action).toHaveCount(0);
+  const reference = page.getByRole('dialog', { name: 'api.md 详情', exact: true });
+  await expect(reference.locator('blockquote')).toHaveText(quote);
+});
+
 test('fullscreen file tabs reuse highlighted source and preserve scroll while resizing', async ({ page, context }) => {
   await openWorkspace(page);
   const root = '/runtime/workspace/project';

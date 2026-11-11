@@ -2098,7 +2098,8 @@ function previewSelectionRects(range: Range, preview: HTMLElement): WorkspaceSel
 function WorkspaceTextPreview({ path, content, highlight, highlightLine, onAnnotate, onOpenWorkspaceFile, lightweight = false }: { path: string; content: string; highlight?: FileSelection; highlightLine?: number; onAnnotate?: (selection: FileSelection, quote: string) => void; onOpenWorkspaceFile?: (href: string) => boolean; lightweight?: boolean }) {
   const previewRef = useRef<HTMLDivElement>(null);
   const previewContentRef = useRef<HTMLElement>(null);
-  const [selectionAction, setSelectionAction] = useState<{ selection: FileSelection; quote: string; left: number; top: number; highlights: WorkspaceSelectionRect[] }>();
+  const selectionActionRef = useRef<HTMLDivElement>(null);
+  const [selectionAction, setSelectionAction] = useState<{ selection: FileSelection; quote: string; range: Range }>();
   const [pinnedSelectionHighlights, setPinnedSelectionHighlights] = useState<WorkspaceSelectionRect[]>();
   const [lineHighlight, setLineHighlight] = useState<number>();
   const markdownPreview = !lightweight && /\.(?:md|mdx|markdown)$/i.test(path);
@@ -2113,31 +2114,25 @@ function WorkspaceTextPreview({ path, content, highlight, highlightLine, onAnnot
   const markdownContent = useMemo(() => markdownPreview
     ? <article ref={previewContentRef} className="agent-file-markdown-preview"><ReactMarkdown remarkPlugins={[remarkGfm]} components={{ pre: WorkspaceMarkdownPre, code: WorkspaceMarkdownCode, a: props => <WorkspaceMarkdownLink {...props} onOpenWorkspaceFile={onOpenWorkspaceFile}/> }}>{content}</ReactMarkdown></article>
     : null, [content, markdownPreview, onOpenWorkspaceFile]);
-  const positionSelectionAction = useCallback((selection: FileSelection, quote: string, range: Range) => {
-    const preview = previewRef.current;
-    if (!preview) return;
-    // A multi-line range's bounding box starts at the first selected line.
-    // The last client rect keeps the action attached to the line where the
-    // selection ends, which is where users expect a contextual action.
-    const rects = Array.from(range.getClientRects()).filter(rect => rect.width > 0 && rect.height > 0);
-    const anchor = rects.at(-1) ?? range.getBoundingClientRect();
-    const previewRect = preview.getBoundingClientRect();
-    const actionWidth = 136;
-    const left = Math.min(
-      Math.max(8, anchor.right - previewRect.left + preview.scrollLeft - actionWidth),
-      Math.max(8, preview.scrollWidth - actionWidth - 8),
-    );
-    const top = anchor.top - previewRect.top + preview.scrollTop >= 36
-      ? anchor.top - previewRect.top + preview.scrollTop - 36
-      : anchor.bottom - previewRect.top + preview.scrollTop + 8;
-    setSelectionAction({
-      selection, quote, left, top,
-      // Native selection paint can disappear when the action is rendered.
-      // Keep an independent visual layer inside this scrolling preview so the
-      // selected file content remains unambiguously visible.
-      highlights: previewSelectionRects(range, preview),
-    });
-  }, []);
+  useEscapeClose(() => setSelectionAction(undefined), Boolean(selectionAction));
+  useEffect(() => {
+    if (!selectionAction) return;
+    const dismissOnOutsidePointer = (event: PointerEvent) => {
+      if (event.target instanceof Node && !selectionActionRef.current?.contains(event.target)) setSelectionAction(undefined);
+    };
+    const dismissOnSelectionChange = () => {
+      const selection = window.getSelection();
+      if (!selection?.rangeCount || selection.isCollapsed || selection.getRangeAt(0) !== selectionAction.range) {
+        setSelectionAction(undefined);
+      }
+    };
+    document.addEventListener('pointerdown', dismissOnOutsidePointer, true);
+    document.addEventListener('selectionchange', dismissOnSelectionChange);
+    return () => {
+      document.removeEventListener('pointerdown', dismissOnOutsidePointer, true);
+      document.removeEventListener('selectionchange', dismissOnSelectionChange);
+    };
+  }, [selectionAction]);
   const highlightRange = useCallback((range: Range) => {
     const preview = previewRef.current;
     if (!preview) return;
@@ -2156,16 +2151,18 @@ function WorkspaceTextPreview({ path, content, highlight, highlightLine, onAnnot
     if (!selection || !preview || !source) return;
     setSelectionAction(undefined);
     setPinnedSelectionHighlights(undefined);
+    let navigationRange: Range | undefined;
     if (highlight || markdownPreview) {
-      const range = selectPreviewText(source, preview, content, selection);
-      if (!range) return;
-      if (highlight) highlightRange(range);
+      navigationRange = selectPreviewText(source, preview, content, selection);
+      if (!navigationRange) return;
+      if (highlight) highlightRange(navigationRange);
     } else {
       revealPreviewText(source, preview, content, selection);
       setLineHighlight(line);
     }
     const timer = window.setTimeout(() => {
-      window.getSelection()?.removeAllRanges();
+      const browserSelection = window.getSelection();
+      if (browserSelection?.rangeCount && browserSelection.getRangeAt(0) === navigationRange) browserSelection.removeAllRanges();
       preview.classList.remove('workspace-selection-flash');
       setLineHighlight(current => current === line ? undefined : current);
       setPinnedSelectionHighlights(undefined);
@@ -2174,28 +2171,37 @@ function WorkspaceTextPreview({ path, content, highlight, highlightLine, onAnnot
     return () => window.clearTimeout(timer);
   }, [content, highlight, highlightLine, highlightRange, markdownPreview]);
   const captureSelection = () => {
-    const preview = previewRef.current;
     const source = previewContentRef.current;
-    if (!preview || !source) return;
+    if (!source) return;
     setPinnedSelectionHighlights(undefined);
+    previewRef.current?.classList.remove('workspace-selection-flash');
+    if (!onAnnotate) return;
     const selection = selectionFromPreview(source, content);
-    const range = window.getSelection()?.rangeCount ? window.getSelection()?.getRangeAt(0) : undefined;
-    if (!selection || !range) {
+    const browserSelection = window.getSelection();
+    if (!selection || !browserSelection?.rangeCount) {
       setSelectionAction(undefined);
       return;
     }
-    if (onAnnotate) positionSelectionAction(selection, range.toString(), range);
+    const range = browserSelection.getRangeAt(0);
+    setSelectionAction({ selection, quote: range.toString(), range });
   };
-  const action = selectionAction && <><div className="agent-file-selection-highlights" aria-hidden="true">{selectionAction.highlights.map((rect, index) => <i key={`${rect.left}:${rect.top}:${index}`} style={rect}/>)}</div><span className="agent-file-selection-action" style={{ left: selectionAction.left, top: selectionAction.top }}><button type="button" onMouseDown={event => event.preventDefault()} onMouseUp={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); onAnnotate?.(selectionAction.selection, selectionAction.quote); setSelectionAction(undefined); window.getSelection()?.removeAllRanges(); }}><Quote size={13}/>添加到会话</button></span></>;
-  const pinnedHighlight = pinnedSelectionHighlights?.length ? <div className="agent-file-selection-highlights pinned" aria-hidden="true">{pinnedSelectionHighlights.map((rect, index) => <i key={`${rect.left}:${rect.top}:${index}`} style={rect}/>)}</div> : undefined;
+  const action = selectionAction && <ViewportPopover ref={selectionActionRef} className="conversation-add-reference" anchor={() => selectionAction.range.getBoundingClientRect()} gap={8}>
+    <button type="button" onPointerDown={event => event.preventDefault()} onMouseUp={event => event.stopPropagation()} onClick={event => {
+      event.stopPropagation();
+      onAnnotate?.(selectionAction.selection, selectionAction.quote);
+      setSelectionAction(undefined);
+      window.getSelection()?.removeAllRanges();
+    }}><Quote size={14}/>添加到会话</button>
+  </ViewportPopover>;
+  const pinnedHighlight = pinnedSelectionHighlights?.length ? <div className="agent-file-selection-highlights" aria-hidden="true">{pinnedSelectionHighlights.map((rect, index) => <i key={`${rect.left}:${rect.top}:${index}`} style={rect}/>)}</div> : undefined;
   // A large Markdown table can produce tens of thousands of table-cell DOM
   // nodes. Keep the first paged window responsive by showing it as raw text;
   // users can still load the next page or download the complete file.
   if (lightweight) return <pre className="agent-file-large-text-preview">{content}</pre>;
-  if (markdownPreview) {
-    return <div ref={previewRef} className="agent-file-preview-selection" onMouseUp={captureSelection}>{pinnedHighlight}{action}{markdownContent}</div>;
-  }
-  return <div ref={previewRef} className="agent-file-preview-selection" onMouseUp={captureSelection}>{pinnedHighlight}{action}<div className={`agent-file-code-preview${language ? ' highlighted' : ''}`}>{sourcePreview}{lineHighlight && <i className="agent-file-line-highlight" style={{ '--source-line': lineHighlight } as CSSProperties}/>}</div></div>;
+  return <div ref={previewRef} className="agent-file-preview-selection" onMouseUp={captureSelection} onScroll={() => setSelectionAction(undefined)}>
+    {pinnedHighlight}{action}
+    {markdownPreview ? markdownContent : <div className={`agent-file-code-preview${language ? ' highlighted' : ''}`}>{sourcePreview}{lineHighlight && <i className="agent-file-line-highlight" style={{ '--source-line': lineHighlight } as CSSProperties}/>}</div>}
+  </div>;
 }
 
 function sourceLineForDiffLine(lines: WorkspaceFileChange['lines'], selectedIndex: number): number {
