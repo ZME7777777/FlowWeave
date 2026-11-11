@@ -1325,7 +1325,11 @@ test('workspace file tree collapses smoothly and ignores a short drag while coll
 test('workspace Markdown selection keeps native highlighting when offering a conversation reference', async ({ page }) => {
   await openWorkspace(page);
   const root = '/runtime/workspace/project';
-  const content = '| 字段 | 说明 |\n| --- | --- |\n| 请求字段 | 请求参数的类型和范围 |\n| 响应字段 | 响应参数的类型和范围 |';
+  const content = [
+    '接口说明',
+    '| 字段 | 说明 |\n| --- | --- |\n| 请求字段 | 请求参数的类型和范围 |\n| 响应字段 | 响应参数的类型和范围 |',
+    ...Array.from({ length: 80 }, (_, index) => `接口说明 ${index + 1}`),
+  ].join('\n\n');
   await page.route('**/workspace/directory**', route => json(route, {
     parent_path: root, entries: [{ path: `${root}/api.md`, kind: 'file', size: content.length }], next_cursor: null,
   }));
@@ -1365,6 +1369,15 @@ test('workspace Markdown selection keeps native highlighting when offering a con
   await expect(action).toBeVisible();
   await expect(page.locator('.agent-file-selection-highlights')).toHaveCount(0);
   expect(await page.evaluate(() => window.getSelection()?.getRangeAt(0).toString())).toBe(quote);
+
+  const originalPosition = (await action.boundingBox())!.y;
+  await preview.evaluate(element => { element.scrollTop = 20; });
+  await expect.poll(async () => (await action.boundingBox())?.y).toBeCloseTo(originalPosition - 20, 0);
+  await preview.evaluate(element => { element.scrollTop = 400; });
+  await expect(action).toBeHidden();
+  expect(await page.evaluate(() => window.getSelection()?.getRangeAt(0).toString())).toBe(quote);
+  await preview.evaluate(element => { element.scrollTop = 0; });
+  await expect(action).toBeVisible();
 
   await page.keyboard.press('Escape');
   await expect(action).toHaveCount(0);

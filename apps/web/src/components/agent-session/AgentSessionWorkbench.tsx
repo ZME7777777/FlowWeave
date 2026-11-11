@@ -2185,7 +2185,7 @@ function WorkspaceTextPreview({ path, content, highlight, highlightLine, onAnnot
     const range = browserSelection.getRangeAt(0);
     setSelectionAction({ selection, quote: range.toString(), range });
   };
-  const action = selectionAction && <ViewportPopover ref={selectionActionRef} className="conversation-add-reference" anchor={() => selectionAction.range.getBoundingClientRect()} gap={8}>
+  const action = selectionAction && <ViewportPopover ref={selectionActionRef} className="conversation-add-reference" anchor={() => selectionAction.range.getBoundingClientRect()} boundary={() => previewRef.current} gap={8}>
     <button type="button" onPointerDown={event => event.preventDefault()} onMouseUp={event => event.stopPropagation()} onClick={event => {
       event.stopPropagation();
       onAnnotate?.(selectionAction.selection, selectionAction.quote);
@@ -2198,7 +2198,7 @@ function WorkspaceTextPreview({ path, content, highlight, highlightLine, onAnnot
   // nodes. Keep the first paged window responsive by showing it as raw text;
   // users can still load the next page or download the complete file.
   if (lightweight) return <pre className="agent-file-large-text-preview">{content}</pre>;
-  return <div ref={previewRef} className="agent-file-preview-selection" onMouseUp={captureSelection} onScroll={() => setSelectionAction(undefined)}>
+  return <div ref={previewRef} className="agent-file-preview-selection" onMouseUp={captureSelection}>
     {pinnedHighlight}{action}
     {markdownPreview ? markdownContent : <div className={`agent-file-code-preview${language ? ' highlighted' : ''}`}>{sourcePreview}{lineHighlight && <i className="agent-file-line-highlight" style={{ '--source-line': lineHighlight } as CSSProperties}/>}</div>}
   </div>;
