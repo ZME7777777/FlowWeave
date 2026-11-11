@@ -152,6 +152,7 @@ export interface AgentSessionApi {
   readonly archiveConversation?: (hostId: AgentSessionHostId, bindingId: AgentSessionBindingId) => Promise<AgentConversation>;
   readonly deleteConversation: (hostId: AgentSessionHostId, bindingId: AgentSessionBindingId) => Promise<import('../types').AgentConversationDeleteResult>;
   readonly conversationEvents: (hostId: AgentSessionHostId, bindingId: AgentSessionBindingId, cursor?: string, historyCursor?: string, diagnosticTrigger?: string, signal?: AbortSignal) => Promise<OpenHandsConversationEventBatch>;
+  readonly conversationMessageIndex: (hostId: AgentSessionHostId, bindingId: AgentSessionBindingId, historyCursor: string, signal?: AbortSignal) => Promise<import('../types').AgentConversationMessageIndex>;
   readonly conversationHydration: (hostId: AgentSessionHostId, bindingId: AgentSessionBindingId, signal?: AbortSignal, cursor?: string) => Promise<AgentConversationHydration>;
   /** Bounded native HEAD check before reusing an in-memory complete branch. */
   readonly conversationHead: (hostId: AgentSessionHostId, bindingId: AgentSessionBindingId) => Promise<AgentConversationHead>;
@@ -259,6 +260,7 @@ export const agentWorkspaceSessionGateway: AgentSessionGateway = {
     deleteConversation: api.deleteAgentConversation,
     conversationEvents: (workspaceId, bindingId, cursor, historyCursor, diagnosticTrigger, signal) =>
       api.agentConversationEvents(workspaceId, bindingId, cursor, historyCursor, diagnosticTrigger, signal),
+    conversationMessageIndex: api.agentConversationMessageIndex,
     conversationHydration: api.agentConversationHydration,
     conversationHead: api.agentConversationHead,
     inputReadiness: api.agentConversationInputReadiness,
@@ -399,6 +401,8 @@ export function flowNodeSessionGateway(
       deleteConversation: (_hostId, bindingId) => nodeSessionApi.remove(flowRunId, attemptId, bindingId),
       conversationEvents: (_hostId, bindingId, cursor, historyCursor, diagnosticTrigger, signal) =>
         nodeSessionApi.events(flowRunId, attemptId, bindingId, cursor, historyCursor, diagnosticTrigger, signal),
+      conversationMessageIndex: (_hostId, bindingId, historyCursor, signal) =>
+        nodeSessionApi.messageIndex(flowRunId, attemptId, bindingId, historyCursor, signal),
       conversationHydration: (_hostId, bindingId, signal, cursor) =>
         nodeSessionApi.hydration(flowRunId, attemptId, bindingId, signal, cursor),
       conversationHead: (_hostId, bindingId) =>

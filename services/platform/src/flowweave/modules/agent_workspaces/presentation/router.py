@@ -1825,6 +1825,30 @@ async def agent_conversation_history(
     )
 
 
+@router.get("/agent-workspaces/{workspace_id}/conversations/{binding_id}/message-index")
+async def agent_conversation_message_index(
+    workspace_id: str,
+    binding_id: str,
+    container: ContainerDep,
+    history_cursor: Annotated[str, Query(min_length=1, max_length=200)],
+) -> dict[str, Any]:
+    def project(session: Any, prepared: Any, index: dict[str, Any]) -> dict[str, Any]:
+        conversations.assert_prepared_conversation_events_current(session, prepared)
+        return index
+
+    return await run_formal_events(
+        container,
+        lambda session: conversations.prepare_conversation_events(
+            session, workspace_id, binding_id, None
+        ),
+        lambda prepared: conversation_history.user_message_index(
+            prepared.locator.handle, history_cursor, reload=True
+        ),
+        project,
+        history=True,
+    )
+
+
 @router.get("/agent-workspaces/{workspace_id}/conversations/{binding_id}/events")
 async def agent_events(
     workspace_id: str,

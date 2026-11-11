@@ -5858,6 +5858,7 @@ history_capability_marketplace_paths = _capability_marketplace_paths
 initial_user_event_id = _initial_user_event_id
 message_payload = _message_payload
 project_conversation_references = _project_conversation_references
+project_legacy_message_attachments = _legacy_message_attachments
 resolve_conversation_references = _resolve_conversation_references
 record_message_attachments = _record_message_attachments
 validate_attachment_owners = _validate_attachment_owners

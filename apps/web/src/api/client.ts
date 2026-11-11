@@ -662,6 +662,8 @@ export const api = {
     if (diagnosticTrigger) query.set('diagnostic_trigger', diagnosticTrigger);
     return request<OpenHandsConversationEventBatch>(`/agent-workspaces/${encodeURIComponent(workspaceId)}/conversations/${encodeURIComponent(bindingId)}/events${query.size ? `?${query}` : ''}`, { signal, timeoutMs: INTERACTIVE_REQUEST_TIMEOUT_MS });
   },
+  agentConversationMessageIndex: (workspaceId: string, bindingId: string, historyCursor: string, signal?: AbortSignal) =>
+    request<import('../types').AgentConversationMessageIndex>(`/agent-workspaces/${encodeURIComponent(workspaceId)}/conversations/${encodeURIComponent(bindingId)}/message-index?history_cursor=${encodeURIComponent(historyCursor)}`, { signal, timeoutMs: INTERACTIVE_REQUEST_TIMEOUT_MS }),
   agentConversationHydration: (workspaceId: string, bindingId: string, signal?: AbortSignal, cursor?: string) =>
     request<import('../types').AgentConversationHydration>(`/agent-workspaces/${encodeURIComponent(workspaceId)}/conversations/${encodeURIComponent(bindingId)}/hydration${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`, { signal, timeoutMs: INTERACTIVE_REQUEST_TIMEOUT_MS }),
   agentConversationHead: (workspaceId: string, bindingId: string) =>
@@ -1358,6 +1360,8 @@ export const nodeSessionApi = {
     if (diagnosticTrigger) query.set('diagnostic_trigger', diagnosticTrigger);
     return request<import('../types').OpenHandsConversationEventBatch>(`${nodeSessionBase(flowRunId, attemptId)}/${encodeURIComponent(bindingId)}/events${query.size ? `?${query}` : ''}`, { signal, timeoutMs: INTERACTIVE_REQUEST_TIMEOUT_MS });
   },
+  messageIndex: (flowRunId: string, attemptId: string, bindingId: string, historyCursor: string, signal?: AbortSignal) =>
+    request<import('../types').AgentConversationMessageIndex>(`${nodeSessionBase(flowRunId, attemptId)}/${encodeURIComponent(bindingId)}/message-index?history_cursor=${encodeURIComponent(historyCursor)}`, { signal, timeoutMs: INTERACTIVE_REQUEST_TIMEOUT_MS }),
   hydration: (flowRunId: string, attemptId: string, bindingId: string, signal?: AbortSignal, cursor?: string) =>
     request<import('../types').AgentConversationHydration>(`${nodeSessionBase(flowRunId, attemptId)}/${encodeURIComponent(bindingId)}/hydration${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`, { signal, timeoutMs: INTERACTIVE_REQUEST_TIMEOUT_MS }),
   head: (flowRunId: string, attemptId: string, bindingId: string) =>

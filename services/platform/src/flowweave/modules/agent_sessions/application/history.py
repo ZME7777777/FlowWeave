@@ -1,10 +1,110 @@
-"""Bounded, read-only message pages for authenticated history consumers."""
+"""Read-only message projections for authenticated history consumers."""
 
+import json
+import re
+from dataclasses import replace
 from typing import Any
 
 from flowweave.modules.agent_sessions.application import conversations
-from flowweave.runtime.base import RuntimeEvent, RuntimeEventBatch
+from flowweave.runtime.base import RuntimeEvent, RuntimeEventBatch, RuntimeHandle
+from flowweave.runtime.dependencies import get_runtime
+from flowweave.runtime.read_budget import hydration_time_left
 from flowweave.shared.errors import DomainError
+
+_INDEX_PREVIEW_CHARS = 512
+_INTERNAL_MESSAGE = re.compile(r"^\[FLOWWEAVE_[A-Z0-9_]+\](?:\r?\n|$)")
+_APPENDED_PROTOCOL = re.compile(r"\n\s*\[FLOWWEAVE_[A-Z0-9_]+\](?:\r?\n|$)")
+_MESSAGE_CONTEXT = re.compile(r"(?:^|\n)---FLOWWEAVE_MESSAGE_CONTEXT_V([2-6])---\n")
+_LEGACY_CASE_PROMPT = re.compile(
+    r"^你是场景“(.+?)”的协调 Agent。本协调轮次：([^。\s]+)。\n"
+    r"以下是本轮启动时冻结的[^\n]*\n.+?\n工作目录：[^\n]+?。\n",
+    re.DOTALL,
+)
+
+
+def _index_preview(event: RuntimeEvent) -> str | None:
+    payload = event.payload
+    if (
+        event.event_type != "MESSAGE"
+        or str(payload.get("source") or "").lower() not in {"user", "human"}
+        or payload.get("goal_followup")
+    ):
+        return None
+    raw = payload.get("content")
+    raw = raw if isinstance(raw, str) else ""
+    if _INTERNAL_MESSAGE.match(raw.lstrip()):
+        return None
+    display = payload.get("display_content")
+    marker = _MESSAGE_CONTEXT.search(raw)
+    if marker and (not isinstance(display, str) or _MESSAGE_CONTEXT.search(display)):
+        try:
+            context = json.loads(raw[marker.end() :])
+        except ValueError:
+            context = None
+        version = marker[1]
+        request = (
+            context.get("current_user_request" if version in {"4", "5", "6"} else "current_message")
+            if isinstance(context, dict)
+            else None
+        )
+        display = request.get("content") if isinstance(request, dict) else None
+        if not isinstance(display, str) and version == "3" and isinstance(context, dict):
+            facts = context.get("facts")
+            if isinstance(facts, list):
+                nodes = dict.fromkeys(
+                    fact["node_key"]
+                    for fact in facts
+                    if isinstance(fact, dict) and isinstance(fact.get("node_key"), str)
+                )
+                node_summary = f"节点 {'、'.join(nodes)} " if nodes else ""
+                display = f"【平台事件】{node_summary}{len(facts)} 条"
+        # Never return a raw transport envelope as a preview.
+        display = display if isinstance(display, str) else ""
+    if not isinstance(display, str):
+        display = conversations.project_conversation_references(raw)[0]
+        display = conversations.project_legacy_message_attachments(display)[0]
+        if match := _LEGACY_CASE_PROMPT.match(display):
+            display = f"你是场景“{match[1]}”的协调 Agent，本协调轮次：{match[2]}。"
+        if protocol := _APPENDED_PROTOCOL.search(display):
+            display = display[: protocol.start()]
+        if display.startswith("FlowWeave message context (JSON):"):
+            display = ""
+    display = display.strip()
+    return display if len(display) <= _INDEX_PREVIEW_CHARS else display[:_INDEX_PREVIEW_CHARS] + "…"
+
+
+def user_message_index(
+    handle: RuntimeHandle, anchor: str, *, reload: bool = False
+) -> dict[str, Any]:
+    """Index the immutable ancestry of the latest window's formal history cursor.
+
+    Keep only previews between Runtime reads. The caller uses the history lane
+    and authorizes the same binding both before and after Runtime I/O.
+    """
+    runtime = get_runtime()
+    if reload:
+        runtime.reload_conversation(handle)
+    pages: list[list[dict[str, str]]] = []
+    seen_cursors: set[str] = set()
+    cursor: str | None = anchor
+    while cursor:
+        hydration_time_left()
+        if cursor in seen_cursors:
+            raise DomainError("RUNTIME_EVENT_IDENTITY_INVALID", "会话历史分页游标没有推进", 502)
+        seen_cursors.add(cursor)
+        batch = runtime.read_active_events(
+            replace(handle, cursor=None, history_cursor=cursor, active_branch_leaf_event_id=anchor)
+        )
+        pages.append(
+            [
+                {"id": event.cursor, "content": preview}
+                for event in batch.events
+                if (preview := _index_preview(event)) is not None
+            ]
+        )
+        cursor = batch.history_cursor
+    messages = {message["id"]: message for page in reversed(pages) for message in page}
+    return {"history_cursor": anchor, "messages": list(messages.values())}
 
 
 def visible_message(event: RuntimeEvent) -> tuple[str, str] | None:

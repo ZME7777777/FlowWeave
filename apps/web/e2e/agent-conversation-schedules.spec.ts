@@ -3774,8 +3774,8 @@ test('held tool drags follow the pointer and keep iframe capture across both bou
   await expect(drawer).not.toHaveClass(/fullscreen/);
 });
 
-for (const interaction of ['pointer', 'keyboard'] as const) {
-  test(`message scale previews cached history before rendering and locates it by formal identity (${interaction})`, async ({ page }) => {
+for (const interaction of ['pointer', 'keyboard', 'index'] as const) {
+  test(`message scale previews history before rendering and locates it by formal identity (${interaction})`, async ({ page }) => {
     await page.setViewportSize({ width: 1920, height: 1080 });
     const latest = [
       { id: 'scale-latest-user', event_type: 'MESSAGE', payload: { source: 'user', parent_id: '__root__', content: '当前提问', timestamp: now } },
@@ -3791,7 +3791,26 @@ for (const interaction of ['pointer', 'keyboard'] as const) {
     const other = [message('scale-other-user', '另一个会话的提问')];
     let historyReads = 0;
     let latestReads = 0;
+    let indexReads = 0;
+    let releaseHistory!: () => void;
+    const historyGate = new Promise<void>(resolve => { releaseHistory = resolve; });
     await openWorkspace(page, latest, true);
+    if (interaction === 'index') {
+      await page.route('**/conversations/scheduled-conversation/message-index?*', route => {
+        const historyCursor = new URL(route.request().url()).searchParams.get('history_cursor');
+        expect(historyCursor).toBe('scale-page-1');
+        indexReads += 1;
+        return json(route, {
+          history_cursor: historyCursor,
+          messages: [
+            { id: oldest.id, content: oldest.payload.content },
+            { id: contextMessage.id, content: '带引用的真实历史提问' },
+            { id: emptyMessage.id, content: '' },
+            { id: displayMessage.id, content: '历史展示正文' },
+          ],
+        });
+      });
+    }
     await page.route('**/api/v1/agent-workspaces/schedule-workspace/conversations/*/hydration', route => {
       const isOther = new URL(route.request().url()).pathname.includes('/scheduled-conversation-2/');
       return json(route, {
@@ -3799,14 +3818,17 @@ for (const interaction of ['pointer', 'keyboard'] as const) {
         readiness: { ready: true, execution_status: 'idle' }, context: {},
       });
     });
-    await page.route('**/api/v1/agent-workspaces/schedule-workspace/conversations/*/events*', route => {
+    await page.route('**/api/v1/agent-workspaces/schedule-workspace/conversations/*/events*', async route => {
       const url = new URL(route.request().url());
       if (url.pathname.includes('/scheduled-conversation-2/')) return json(route, { events: other, history_cursor: null, next_cursor: null });
       const cursor = url.searchParams.get('history_cursor');
       if (cursor === 'scale-bridge') return json(route, { events: [], history_cursor: 'scale-page-1', next_cursor: null });
       if (cursor) historyReads += 1;
       else latestReads += 1;
-      if (cursor === 'scale-page-1') return json(route, { events: [displayMessage, ...latest], history_cursor: 'scale-page-2', next_cursor: null });
+      if (cursor === 'scale-page-1') {
+        if (interaction === 'index') await historyGate;
+        return json(route, { events: [displayMessage, ...latest], history_cursor: 'scale-page-2', next_cursor: null });
+      }
       if (cursor === 'scale-page-2') return json(route, {
         events: [oldest, contextMessage, emptyMessage, message('scale-protocol', '[FLOWWEAVE_INTERNAL]\n内部协议'), displayMessage],
         history_cursor: null, next_cursor: null,
@@ -3817,9 +3839,9 @@ for (const interaction of ['pointer', 'keyboard'] as const) {
     const surface = page.locator('.conversation-surface');
     const scale = page.getByRole('navigation', { name: '用户消息导航' });
     const tooltip = page.getByRole('tooltip');
-    await expect.poll(() => historyReads).toBe(2);
-    // Older cached messages are still absent from the transcript DOM, but
-    // must already have distinct, accurate navigation previews.
+    if (interaction !== 'index') await expect.poll(() => historyReads).toBe(2);
+    // Older messages are still absent from the transcript DOM, but must
+    // already have distinct, accurate navigation previews.
     await expect(surface.locator('[data-user-event-id="scale-history-oldest"]')).toHaveCount(0);
     await expect(scale.getByRole('button')).toHaveCount(5);
     expect(await scale.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label')))).toEqual([
@@ -3829,6 +3851,10 @@ for (const interaction of ['pointer', 'keyboard'] as const) {
       '定位到用户消息：历史展示正文',
       '定位到用户消息：当前提问',
     ]);
+    if (interaction === 'index') {
+      expect(indexReads).toBe(1);
+      await expect(surface.locator('[data-user-event-id="scale-history-display"]')).toHaveCount(0);
+    }
     const requestsBeforePreview = { historyReads, latestReads };
     const scrollBeforePreview = await surface.evaluate(element => element.scrollTop);
     for (const [label, content] of [
@@ -3838,25 +3864,29 @@ for (const interaction of ['pointer', 'keyboard'] as const) {
       ['历史展示正文', '历史展示正文'],
     ]) {
       const tick = scale.getByRole('button', { name: `定位到用户消息：${label}`, exact: true });
-      if (interaction === 'pointer') await tick.hover();
+      if (interaction !== 'keyboard') await tick.hover();
       else await tick.focus();
       await expect(tooltip).toHaveText(content);
       await expect(surface.locator('[data-user-event-id="scale-history-oldest"]')).toHaveCount(0);
     }
-    expect({ historyReads, latestReads }).toEqual(requestsBeforePreview);
+    if (interaction !== 'index') expect({ historyReads, latestReads }).toEqual(requestsBeforePreview);
     expect(await surface.evaluate(element => element.scrollTop)).toBe(scrollBeforePreview);
     if (interaction === 'pointer') await page.screenshot({ path: '../../.tmp/fr639-cached-message-preview.png' });
     const target = scale.getByRole('button', { name: '定位到用户消息：最早的真实提问 保留第二行内容', exact: true });
-    if (interaction === 'pointer') await target.click();
+    if (interaction !== 'keyboard') await target.click();
     else { await target.focus(); await target.press('Enter'); }
+    releaseHistory();
     const revealed = surface.locator('[data-user-event-id="scale-history-oldest"]');
     await expect(revealed).toBeInViewport();
     await expect(scale.getByRole('button')).toHaveCount(5);
     await expect(surface.locator('[data-user-event-id="scale-history-display"]')).toHaveCount(1);
-    if (interaction === 'pointer') await target.hover();
+    if (interaction !== 'keyboard') await target.hover();
     else await target.focus();
     await expect(tooltip).toHaveText(oldest.payload.content);
-    expect({ historyReads, latestReads }).toEqual(requestsBeforePreview);
+    if (interaction === 'index') {
+      expect(indexReads).toBe(1);
+      expect(historyReads).toBe(2);
+    } else expect({ historyReads, latestReads }).toEqual(requestsBeforePreview);
     await page.getByRole('button', { name: '周报会话', exact: true }).click();
     await expect(scale.getByRole('button')).toHaveCount(1);
     await expect(scale.getByRole('button')).toHaveAccessibleName('定位到用户消息：另一个会话的提问');
@@ -5835,8 +5865,15 @@ test('long conversation windows every revealed history page and restores search 
   });
   await page.goto('/agent/conversations/scheduled-conversation');
   const surface = page.locator('.agent-workbench-main .conversation-surface');
+  const ticks = page.locator('.conversation-message-index-list > button');
+  const expectedTickLabels = turns.map((_, index) => `定位到用户消息：历史问题 ${index}`);
+  const expectCompleteScale = () => expect.poll(() => ticks.evaluateAll(buttons => (
+    buttons.map(button => button.getAttribute('aria-label'))
+  ))).toEqual(expectedTickLabels);
   await expect(surface.locator('[data-conversation-event-id="window-reply-179"]')).toBeVisible();
   await expect.poll(() => historyReads.length, { timeout: 30000 }).toBe(11);
+  await expect(surface.locator('[data-conversation-turn="window-user-0"]')).toHaveCount(0);
+  await expectCompleteScale();
   await surface.hover();
   await page.mouse.wheel(0, -300);
   for (let pageNumber = 0; pageNumber < 11; pageNumber += 1) {
@@ -5844,6 +5881,7 @@ test('long conversation windows every revealed history page and restores search 
     if (before === 180) break;
     await surface.evaluate(element => { element.scrollTop = 0; element.dispatchEvent(new Event('scroll')); });
     await expect.poll(() => surface.locator('[data-conversation-turn]').count()).toBeGreaterThan(before);
+    await expectCompleteScale();
   }
   await expect(surface.locator('[data-conversation-turn]')).toHaveCount(180);
   await expect.poll(() => surface.locator('[data-virtualized="true"]').count()).toBeGreaterThan(160);

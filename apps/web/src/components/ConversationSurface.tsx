@@ -2413,7 +2413,7 @@ export const ConversationSurface = memo(function ConversationSurface({ events, i
   cachedHistoryUserMessages?: Array<{ id: string; content: string }>;
   hasCachedOlderHistory?: boolean;
   onRequestOlderHistory?: () => void | Promise<void>;
-  /** Reveals cached pages until the requested formal user event is rendered. */
+  /** Reveals history through the requested formal user event. */
   onRevealHistoryThrough?: (eventId: string) => Promise<boolean>;
   /** Binding identity that owns this transcript viewport. */
   conversationScope?: string;
@@ -2696,7 +2696,10 @@ export const ConversationSurface = memo(function ConversationSurface({ events, i
           : undefined;
       if (!request) return Promise.resolve(false);
       return Promise.resolve(request).then(revealed => {
-        if (targetEventId && revealed !== false) locateUserMessage(targetEventId, 'auto');
+        if (targetEventId && revealed && !queuedHistoryTargetEventId.current) {
+          // Pin the target with the newly revealed turns, which may still be virtualized.
+          setUserNavigationTarget({ eventId: targetEventId, behavior: 'auto' });
+        }
         return revealed;
       });
     };
@@ -2705,7 +2708,7 @@ export const ConversationSurface = memo(function ConversationSurface({ events, i
       historyRequestPending.current = false;
       if (queuedHistoryTargetEventId.current) requestOlderHistory();
     });
-  }, [hasCachedOlderHistory, locateUserMessage, onRequestOlderHistory, onRevealHistoryThrough]);
+  }, [hasCachedOlderHistory, onRequestOlderHistory, onRevealHistoryThrough]);
   const updateScrollPosition = useCallback(() => {
     const element = surface.current;
     if (!element?.clientHeight) return;

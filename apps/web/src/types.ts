@@ -825,6 +825,11 @@ export interface OpenHandsConversationEventBatch {
   task_control?: RuntimeTaskControlSnapshot[];
   monitoring?: AgentActivitySummary;
 }
+export interface AgentConversationMessageIndex {
+  history_cursor: string;
+  messages: Array<{ id: string; content: string }>;
+}
+
 export interface AgentConversationHydration {
   /** Native ancestry-validated continuation; omitted on a full recovery. */
   incremental_from?: string;

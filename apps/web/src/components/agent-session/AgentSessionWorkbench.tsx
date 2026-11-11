@@ -5164,6 +5164,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   const historyAbortControllers = useRef(new Map<string, AbortController>());
   const historyFailedCursors = useRef(new Map<string, { rootCursor: string; attempts: number; retryAt: number }>());
   const historyCacheByScope = useRef(new Map<string, { rootCursor: string; expiresAt: number; pages: OpenHandsConversationEventBatch[]; complete: boolean }>());
+  const pendingHistoryIndexJump = useRef<{ scope: string; rootCursor: string; eventId: string; resolve: (found: boolean) => void } | undefined>(undefined);
   const conversationScrollSnapshots = useRef(new Map<string, ConversationScrollSnapshot>());
   const updateConversationScrollSnapshot = useCallback((scope: string, snapshot: ConversationScrollSnapshot) => {
     conversationScrollSnapshots.current.set(scope, snapshot);
@@ -7135,6 +7136,19 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   // Older native pages are loaded once into volatile browser memory. They do
   // not enter the rendered event projection until the reader reaches the top.
   const historyPrefetchDelayMs = HISTORY_PREFETCH_DELAY_MS;
+  const historyRootCursor = eventsQuery.data?.history_cursor ?? undefined;
+  const activeHistoryRoot = useRef(historyRootCursor);
+  activeHistoryRoot.current = historyRootCursor;
+  const messageIndexQuery = useQuery({
+    queryKey: sessionQueryKey(host, 'conversation-message-index', workspace?.id, selected?.id, historyRootCursor),
+    queryFn: ({ signal }) => api.conversationMessageIndex(workspace!.id, selected!.id, historyRootCursor!, signal),
+    enabled: Boolean(pageVisible && hydrationFallbackAllowed && workspace && selected && historyRootCursor),
+    // This key names immutable ancestry, not the live tail of the conversation.
+    staleTime: Infinity,
+    retry: false,
+  });
+  const indexedHistory = messageIndexQuery.data?.history_cursor === historyRootCursor
+    && Array.isArray(messageIndexQuery.data?.messages) ? messageIndexQuery.data.messages : undefined;
   const loadAllHistory = useCallback(async () => {
     if (!workspace || !selected || !pageVisible || !eventsQuery.data?.history_cursor) return;
     const scope = selected.id;
@@ -7154,7 +7168,17 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       setHistoryCacheRevision(current => current + 1);
     }
     if (cache.complete || historyLoadingScopes.current.has(scope)) return;
-    const scopeIsActive = () => activeHistoryScope.current === scope;
+    const scopeIsActive = () => activeHistoryScope.current === scope && activeHistoryRoot.current === historyRootCursor;
+    const indexJump = () => {
+      const pending = pendingHistoryIndexJump.current;
+      return pending?.scope === scope && pending.rootCursor === historyRootCursor ? pending : undefined;
+    };
+    const settleIndexJump = (found: boolean) => {
+      const pending = indexJump();
+      if (!pending) return;
+      pendingHistoryIndexJump.current = undefined;
+      pending.resolve(found);
+    };
     historyLoadingScopes.current.add(scope);
     const controller = new AbortController();
     historyAbortControllers.current.set(scope, controller);
@@ -7163,8 +7187,8 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     const seenHistoryCursors = new Set<string>();
     let historyCursorLoop = false;
     try {
-      // Fetch serially and yield between pages. This keeps the selected
-      // transcript responsive while retaining the complete history in RAM.
+      // Keep one page request in flight. A click on an indexed message may
+      // skip the background delay until its page is cached.
       while (historyCursor && Date.now() < cache.expiresAt) {
         if (!scopeIsActive() || controller.signal.aborted || document.visibilityState !== 'visible') return;
         // A low-priority page must wait for foreground event recovery; do not
@@ -7186,7 +7210,9 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
         historyCursor = older.history_cursor;
         historyFailedCursors.current.delete(scope);
         setHistoryCacheRevision(current => current + 1);
-        if (historyCursor) await new Promise<void>(resolve => window.setTimeout(resolve, historyPrefetchDelayMs));
+        const target = indexJump();
+        if (target && older.events.some(event => event.id === target.eventId)) settleIndexJump(true);
+        if (historyCursor && !indexJump()) await new Promise<void>(resolve => window.setTimeout(resolve, historyPrefetchDelayMs));
       }
       if (!historyCursor) {
         cache.complete = true;
@@ -7207,6 +7233,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       }
       reportOperationError(scope, error instanceof Error ? error : new Error('读取更早会话记录失败'));
     } finally {
+      settleIndexJump(false);
       historyLoadingScopes.current.delete(scope);
       historyAbortControllers.current.delete(scope);
       setHistoryLoadingBindingId(current => current === scope ? undefined : current);
@@ -7232,7 +7259,11 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       historyPrependWaiters.current.set(transaction.id, { scope, capture: resolve });
     });
     setHistoryPrepend(transaction);
-    if (!await captured || activeHistoryScope.current !== scope) return undefined;
+    if (!await captured || activeHistoryScope.current !== scope || activeHistoryRoot.current !== cache.rootCursor) {
+      historyPrependWaiters.current.delete(transaction.id);
+      setHistoryPrepend(current => current?.id === transaction.id ? undefined : current);
+      return undefined;
+    }
     queryClient.setQueryData<OpenHandsConversationEventBatch>(eventQueryKey, current => current
       ? { ...current, events: mergeConversationEvents(older.events, current.events) }
       : older,
@@ -7260,17 +7291,34 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     if (targetPage < 0) return false;
     while ((revealedHistoryPageCounts.current.get(scope) ?? 0) <= targetPage) {
       const revealed = await revealNextHistoryPage();
-      if (!revealed || activeHistoryScope.current !== scope) return false;
+      if (!revealed || activeHistoryScope.current !== scope || activeHistoryRoot.current !== cache.rootCursor) return false;
     }
     return true;
   }, [eventQueryKey, eventsQuery.data?.history_cursor, queryClient, revealNextHistoryPage, selected, workspace]);
+  const revealIndexedHistoryThrough = useCallback(async (eventId: string): Promise<boolean> => {
+    const scope = selected?.id;
+    if (!scope || !historyRootCursor || !pageVisible || activeHistoryScope.current !== scope
+      || activeHistoryRoot.current !== historyRootCursor) return false;
+    const cache = historyCacheByScope.current.get(scope);
+    const matchingCache = cache?.rootCursor === historyRootCursor ? cache : undefined;
+    if (!matchingCache?.complete && !matchingCache?.pages.some(page => page.events.some(event => event.id === eventId))
+      && indexedHistory?.some(message => message.id === eventId)) {
+      const found = new Promise<boolean>(resolve => {
+        pendingHistoryIndexJump.current?.resolve(false);
+        pendingHistoryIndexJump.current = { scope, rootCursor: historyRootCursor, eventId, resolve };
+      });
+      void loadAllHistory();
+      if (!await found || activeHistoryScope.current !== scope || activeHistoryRoot.current !== historyRootCursor) return false;
+    }
+    return revealHistoryThrough(eventId);
+  }, [historyRootCursor, indexedHistory, loadAllHistory, pageVisible, revealHistoryThrough, selected?.id]);
   const requestNextHistoryPage = useCallback(async (): Promise<void> => {
     await revealNextHistoryPage();
   }, [revealNextHistoryPage]);
   useEffect(() => {
     const activeBindingId = selected?.id;
     for (const [bindingId, controller] of historyAbortControllers.current) {
-      if (bindingId !== activeBindingId || !pageVisible) controller.abort();
+      if (bindingId !== activeBindingId || !pageVisible || historyCacheByScope.current.get(bindingId)?.rootCursor !== historyRootCursor) controller.abort();
     }
     for (const [key, timer] of contextRefreshTimers.current) {
       if (!activeBindingId || !key.endsWith(`:${activeBindingId}`)) {
@@ -7278,7 +7326,13 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
         contextRefreshTimers.current.delete(key);
       }
     }
-  }, [pageVisible, selected?.id]);
+  }, [historyRootCursor, pageVisible, selected?.id]);
+  useEffect(() => () => {
+    const pending = pendingHistoryIndexJump.current;
+    if (pending?.scope !== selected?.id || pending?.rootCursor !== historyRootCursor) return;
+    pendingHistoryIndexJump.current = undefined;
+    pending?.resolve(false);
+  }, [historyRootCursor, pageVisible, selected?.id]);
   useEffect(() => {
     const bindingId = selected?.id;
     const historyCursor = eventsQuery.data?.history_cursor;
@@ -7448,22 +7502,24 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   ));
   const cachedHistoryUserMessages = useMemo(() => {
     void historyCacheRevision;
-    if (!selected || !eventsQuery.data?.history_cursor) return [];
-    const cache = historyCacheByScope.current.get(selected.id);
-    if (!cache || cache.rootCursor !== eventsQuery.data.history_cursor || (!cache.complete && cache.expiresAt <= Date.now())) return [];
-    const revealed = revealedHistoryPageCounts.current.get(selected.id) ?? 0;
-
-    // Directly extract id and content, avoid nested flatMap and full event objects
-    const messages: Array<{ id: string; content: string }> = [];
-    for (let i = revealed; i < cache.pages.length; i++) {
-      const page = cache.pages[cache.pages.length - 1 - i]; // reverse order
-      for (const event of page.events) {
-        const content = userMessagePreviewContent(event);
-        if (content !== undefined) messages.push({ id: event.id, content });
+    if (indexedHistory) {
+      const loadedIds = new Set(currentFormalEvents.map(event => event.id));
+      return indexedHistory.filter(message => !loadedIds.has(message.id));
+    }
+    const messages = new Map<string, { id: string; content: string }>();
+    const cache = selected ? historyCacheByScope.current.get(selected.id) : undefined;
+    if (selected && cache && cache.rootCursor === historyRootCursor && (cache.complete || cache.expiresAt > Date.now())) {
+      const revealed = revealedHistoryPageCounts.current.get(selected.id) ?? 0;
+      // Pages are fetched newest first, and the revealed pages are the prefix.
+      for (let i = cache.pages.length - 1; i >= revealed; i--) {
+        for (const event of cache.pages[i].events) {
+          const content = userMessagePreviewContent(event);
+          if (content !== undefined) messages.set(event.id, { id: event.id, content });
+        }
       }
     }
-    return messages;
-  }, [eventsQuery.data?.history_cursor, historyCacheRevision, selected]);
+    return [...messages.values()];
+  }, [currentFormalEvents, historyCacheRevision, historyRootCursor, indexedHistory, selected]);
   const cachedHistoryMarkerCount = cachedHistoryUserMessages.length;
   const inConversationSearchEvents = useMemo(() => {
     void historyCacheRevision;
@@ -8073,6 +8129,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     historyLoadingScopes.current.delete(bindingId);
     historyFailedCursors.current.delete(bindingId);
     historyCacheByScope.current.delete(bindingId);
+    queryClient.removeQueries({ queryKey: sessionQueryKey(host, 'conversation-message-index', workspace.id, bindingId) });
     conversationScrollSnapshots.current.delete(bindingId);
     revealedHistoryPageCounts.current.delete(bindingId);
     trustedHydrations.current.delete(bindingId);
@@ -11311,7 +11368,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
         cachedHistoryUserMessages={cachedHistoryUserMessages}
         hasCachedOlderHistory={hasCachedOlderHistory}
         onRequestOlderHistory={requestNextHistoryPage}
-        onRevealHistoryThrough={revealHistoryThrough}
+        onRevealHistoryThrough={revealIndexedHistoryThrough}
         conversationScope={selected?.id ?? conversationDraft?.id}
         referenceLocation={conversationReferenceTarget?.source_binding_id === selected?.id ? conversationReferenceTarget : undefined}
         searchLocation={inConversationSearchLocation?.bindingId === selected?.id ? inConversationSearchLocation : undefined}

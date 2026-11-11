@@ -28,6 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from flowweave.bootstrap.container import Container
 from flowweave.modules.agent_sessions import public as agent_sessions
+from flowweave.modules.agent_sessions.application import history as conversation_history
 from flowweave.modules.agent_sessions.application import message_submissions
 from flowweave.modules.agent_sessions.application.runtime_config import resolve_session_config
 from flowweave.modules.agent_workspaces import public as agent_workspace_host
@@ -1057,6 +1058,31 @@ async def delete_node_session(
         ),
     )
     return JSONResponse(deletion, status_code=202) if deletion else Response(status_code=204)
+
+
+@router.get(f"{_BASE}/{{binding_id}}/message-index")
+async def node_session_message_index(
+    flow_run_id: str,
+    attempt_id: str,
+    binding_id: str,
+    container: ContainerDep,
+    history_cursor: Annotated[str, Query(min_length=1, max_length=200)],
+) -> dict[str, Any]:
+    node_conversations = agent_sessions.flow_node_conversations
+
+    def project(session: Any, prepared: Any, index: dict[str, Any]) -> dict[str, Any]:
+        node_conversations.assert_prepared_flow_run_conversation_events_current(session, prepared)
+        return index
+
+    return await run_formal_events(
+        container,
+        lambda session: node_conversations.prepare_flow_run_conversation_events(
+            session, flow_run_id=flow_run_id, attempt_id=attempt_id, binding_id=binding_id
+        ),
+        lambda prepared: conversation_history.user_message_index(prepared.handle, history_cursor),
+        project,
+        history=True,
+    )
 
 
 @router.get(f"{_BASE}/{{binding_id}}/events")

@@ -2673,6 +2673,13 @@ def read_prepared_flow_run_conversation_events(
 def project_prepared_flow_run_conversation_events(
     db: Session, prepared: PreparedFlowRunConversationEvents, batch: RuntimeEventBatch
 ) -> dict[str, Any]:
+    binding = assert_prepared_flow_run_conversation_events_current(db, prepared)
+    return _event_batch_dict(db, binding, batch)
+
+
+def assert_prepared_flow_run_conversation_events_current(
+    db: Session, prepared: PreparedFlowRunConversationEvents
+) -> AgentConversationBinding:
     # Repeat the exact route authorization after I/O, before any attachments,
     # task controls or other product-owned projections are exposed.
     binding = (
@@ -2700,7 +2707,7 @@ def project_prepared_flow_run_conversation_events(
             "Agent Runtime generation 已变化，请重新读取会话",
             409,
         )
-    return _event_batch_dict(db, binding, batch)
+    return binding
 
 
 @dataclass(frozen=True, slots=True)
