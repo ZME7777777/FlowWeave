@@ -980,8 +980,20 @@ def git_working_changes(
     staged = _git_changed_files(repository, staged=True)
     unstaged = _git_changed_files(repository, staged=False)
     untracked = _git_run(repository, "ls-files", "--others", "--exclude-standard", "-z") or b""
-    staged = [item for item in staged if not _is_private_upload_path(item["path"])]
-    unstaged = [item for item in unstaged if not _is_private_upload_path(item["path"])]
+    # Git can report an unmerged path as both U and M in the working diff,
+    # and as U in the index diff. It belongs only to the unresolved worktree.
+    unmerged = {item["path"] for item in staged + unstaged if item["status"] == "U"}
+    staged = [
+        item for item in staged
+        if item["path"] not in unmerged and not _is_private_upload_path(item["path"])
+    ]
+    unstaged = [
+        item for item in unstaged
+        if item["path"] not in unmerged and not _is_private_upload_path(item["path"])
+    ]
+    unstaged.extend(
+        {"path": path, "status": "U"} for path in unmerged if not _is_private_upload_path(path)
+    )
     unstaged.extend(
         {"path": path, "status": "?"}
         for path in untracked.decode("utf-8", errors="replace").split("\0")
@@ -1053,6 +1065,10 @@ def git_working_file_diff(
         )
     elif selected["status"] == "?":
         output = _git_untracked_diff(repository, selected_path)
+    elif selected["status"] == "U":
+        # Compare the worktree with index stage 2 (ours). The default combined
+        # patch has two parents and cannot be shown as an ordinary two-pane diff.
+        output = _git_run(repository, "diff", "--ours", "--no-ext-diff", "--", selected_path)
     else:
         output = _git_run(repository, "diff", "--no-ext-diff", "--", selected_path)
     value = output or b""
@@ -1060,6 +1076,7 @@ def git_working_file_diff(
         "path": selected_path,
         "diff": value[:_GIT_DIFF_LIMIT].decode("utf-8", errors="replace"),
         "truncated": len(value) > _GIT_DIFF_LIMIT,
+        "conflicted": selected["status"] == "U",
     }
 
 

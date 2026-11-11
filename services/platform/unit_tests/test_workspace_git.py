@@ -67,6 +67,26 @@ def operation(repository, action="switch", **values):
     return json.loads(result.stdout)
 
 
+def test_unmerged_path_has_one_working_entry_and_a_two_way_diff(repository):
+    path = repository / "file.txt"
+    path.write_text("ours\n")
+    git(repository, "commit", "-am", "ours")
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        git(repository, "-c", "merge.conflictStyle=merge", "merge", "feature/中文")
+    assert error.value.returncode == 1
+
+    runtime = "/runtime/workspace/project"
+    scope = (repository, runtime, (runtime,), runtime)
+    changes = workspace.git_working_changes(*scope)
+    assert changes["staged"] == []
+    assert changes["unstaged"] == [{"path": path.name, "status": "U"}]
+
+    diff = workspace.git_working_file_diff(*scope, "UNSTAGED", path.name)
+    assert diff["conflicted"] is True
+    assert "@@ -1 +1,5 @@" in diff["diff"]
+    assert "+<<<<<<< HEAD\n ours\n+=======\n+feature\n+>>>>>>> " in diff["diff"]
+
+
 def test_switch_local_branch_preserves_unrelated_edits_and_disables_hooks(repository):
     (repository / "notes.txt").write_text("keep\n")
     hooks = repository / ".git/hooks/post-checkout"

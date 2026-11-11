@@ -74,6 +74,32 @@ export function splitDiffRows<T extends { kind: 'context' | 'addition' | 'deleti
 
 export type DiffTextRange = { start: number; end: number };
 
+export type SplitDiffMark = { start: number; end: number; kind: 'addition' | 'deletion' | 'modification' | 'conflict' };
+
+/** Mark visible split rows, including the aligned gap on the other side. */
+export function splitDiffMarks<T extends { kind: 'context' | 'addition' | 'deletion'; text: string }>(
+  rows: SplitDiffRow<T>[],
+  conflicted = false,
+): SplitDiffMark[] {
+  const marks: SplitDiffMark[] = [];
+  let conflictWidth = 0;
+  rows.forEach(({ before, after }, index) => {
+    const text = after?.line.text ?? '';
+    const opening = conflicted ? /^(<{7,})(?:[ \t]|$)/.exec(text) : null;
+    if (opening && !conflictWidth) conflictWidth = opening[1].length;
+    const closing = conflictWidth ? /^(>{7,})(?:[ \t]|$)/.exec(text) : null;
+    const added = after?.line.kind === 'addition';
+    const removed = before?.line.kind === 'deletion';
+    const kind = conflictWidth ? 'conflict' : added && removed ? 'modification' : added ? 'addition' : removed ? 'deletion' : null;
+    if (closing?.[1].length === conflictWidth) conflictWidth = 0;
+    if (!kind) return;
+    const previous = marks.at(-1);
+    if (previous?.kind === kind && previous.end === index - 1) previous.end = index;
+    else marks.push({ kind, start: index, end: index });
+  });
+  return marks;
+}
+
 /** Character edits use Unicode code points; offsets address the rendered UTF-16 text. */
 export function intralineDiff(before: string, after: string): { before: DiffTextRange[]; after: DiffTextRange[] } {
   const left = Array.from(before);

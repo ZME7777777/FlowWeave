@@ -3508,22 +3508,59 @@ test('launcher opens Git history without closing the workspace tools', async ({ 
     repository, commit: { id: 'abcdef123456', short_id: 'abcdef', author: 'FlowWeave', date: now, subject: 'Initial commit' }, files: [{ path: 'scripts/run.py', status: 'M' }],
   }));
   await page.route('**/api/v1/agent-workspaces/schedule-workspace/workspace/git/diff?**', route => json(route, {
-    path: 'scripts/run.py', diff: "@@ -1 +1 @@\n-print('old')\n+print('new')\n", truncated: false,
+    path: 'scripts/run.py',
+    diff: "@@ -1,81 +1,81 @@\n-print('old')\n+print('new')\n" + ' context\n'.repeat(80)
+      + '@@ -100 +100,2 @@\n tail\n+added tail\n@@ -120,2 +121 @@\n-removed tail\n last\n',
+    truncated: false,
   }));
   await page.locator('.agent-git-log button').filter({ hasText: 'Initial commit' }).click();
   await page.getByRole('tree', { name: '提交文件树' }).getByRole('button', { name: 'run.py M' }).click();
   const diff = page.locator('.agent-git-file-diff-review');
-  await expect(diff.locator('.agent-diff-split .addition')).toContainText("print('new')");
-  await expect(diff.locator('.agent-diff-split .deletion')).toContainText("print('old')");
+  await expect(diff.locator('.agent-diff-split .addition').filter({ hasText: "print('new')" })).toBeVisible();
+  await expect(diff.locator('.agent-diff-split .deletion').filter({ hasText: "print('old')" })).toBeVisible();
   await expect(diff.locator('.addition .hljs-string .agent-diff-inline-change')).toHaveText('new');
   await expect(diff.locator('.deletion .hljs-string .agent-diff-inline-change')).toHaveText('old');
   await expect(diff.locator('.agent-diff-split-viewport>.agent-diff-scroll-end-spacer')).toHaveCount(1);
+  const leftRail = diff.getByRole('scrollbar', { name: '修改前垂直滚动' });
+  const rightRail = diff.getByRole('scrollbar', { name: '修改后垂直滚动' });
+  for (const label of ['定位修改', '定位新增', '定位删除']) {
+    await expect(diff.getByRole('button', { name: label, exact: true })).toHaveCount(2);
+  }
+  await expect(diff.getByRole('button', { name: '定位冲突', exact: true })).toHaveCount(0);
+  await expect(leftRail).toHaveAttribute('aria-valuenow', '0');
+  const thumb = await leftRail.boundingBox();
+  if (!thumb) throw new Error('Expected the left Diff scrollbar thumb');
+  await page.mouse.move(thumb.x + thumb.width / 2, thumb.y + thumb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(thumb.x + thumb.width / 2, thumb.y + thumb.height / 2 + 90, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => Number(await rightRail.getAttribute('aria-valuenow'))).toBeGreaterThan(0);
+  await expect.poll(async () => rightRail.getAttribute('aria-valuenow')).toBe(await leftRail.getAttribute('aria-valuenow'));
+  await rightRail.press('Home');
+  await expect(leftRail).toHaveAttribute('aria-valuenow', '0');
+  await diff.locator('.agent-diff-scroll-rail.after').getByRole('button', { name: '定位新增' }).click();
+  await expect(diff.locator('.agent-diff-split .addition').filter({ hasText: 'added tail' })).toBeInViewport();
   await diff.getByRole('button', { name: '统一', exact: true }).click();
-  await expect(diff.locator('.agent-diff-unified .addition')).toContainText("print('new')");
+  await expect(diff.locator('.agent-diff-unified .addition').filter({ hasText: "print('new')" })).toBeVisible();
   await expect(diff.locator('.agent-diff-unified .addition .agent-diff-inline-change')).toHaveText('new');
   await expect(diff.locator('.agent-diff-unified .deletion .agent-diff-inline-change')).toHaveText('old');
   await expect(diff.locator('.agent-diff-unified>.agent-diff-scroll-end-spacer')).toHaveCount(1);
   await diff.getByRole('button', { name: '下一处改动' }).click();
+
+  await page.route('**/api/v1/agent-workspaces/schedule-workspace/workspace/git/changes?**', route => json(route, {
+    repository, staged: [], unstaged: [{ path: 'conflict.txt', status: 'U' }],
+  }));
+  await page.route('**/api/v1/agent-workspaces/schedule-workspace/workspace/git/working-diff?**', route => json(route, {
+    path: 'conflict.txt', diff: '@@ -1 +1,5 @@\n+<<<<<<< HEAD\n ours\n+=======\n+theirs\n+>>>>>>> other\n',
+    truncated: false, conflicted: true,
+  }));
+  await page.getByRole('navigation', { name: '工作区页签' }).getByRole('button', { name: '文件', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Git 视图' }).getByRole('button', { name: '本地改动', exact: true }).press('Enter');
+  await page.getByRole('navigation', { name: '未暂存' }).getByText('conflict.txt', { exact: true }).click();
+  const conflictDiff = page.locator('.agent-git-working-review .agent-git-file-diff-review');
+  await expect(conflictDiff.getByText('合并冲突 · 当前分支与工作区')).toBeVisible();
+  await expect(conflictDiff.getByRole('button', { name: '定位冲突', exact: true })).toHaveCount(2);
+  await expect(conflictDiff.getByRole('button', { name: '定位新增', exact: true })).toHaveCount(0);
 });
 
 test('terminal tabs use the terminal icon', async ({ page }) => {

@@ -1321,7 +1321,7 @@ export interface WorkspaceGitCommitDetails { repository: WorkspaceGitRepository;
 export type WorkspaceGitChangeKind = 'STAGED' | 'UNSTAGED';
 export interface WorkspaceGitChangedFile { path: string; status: string }
 export interface WorkspaceGitChanges { repository: WorkspaceGitRepository; staged: WorkspaceGitChangedFile[]; unstaged: WorkspaceGitChangedFile[] }
-export interface WorkspaceGitFileDiff { path: string; diff: string; truncated: boolean }
+export interface WorkspaceGitFileDiff { path: string; diff: string; truncated: boolean; conflicted?: boolean }
 export type AgentWorkspaceDetails = AgentSessionWorkspaceDetails;
 export interface FlowRunRuntimeGeneration {
   generation: number;
