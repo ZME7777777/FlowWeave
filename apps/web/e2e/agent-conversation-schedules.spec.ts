@@ -5564,6 +5564,40 @@ test('flow action popover escapes a clipped list and keeps selection and actions
   await expect(menu).toHaveCount(0);
 });
 
+test('queued message previews distinguish references from attachments', async ({ page }) => {
+  await openWorkspace(page);
+  await page.evaluate(() => {
+    const queueScope = 'schedule-workspace:scheduled-conversation';
+    const emptyMessage = { scope: 'scheduled-conversation', content: '', items: [], references: [], annotations: [], deliveryState: 'queued' };
+    localStorage.setItem(`flowweave.agent.queue-mode.v1:${queueScope}`, 'disabled');
+    localStorage.setItem(`flowweave.agent.message-queue.v1:${queueScope}`, JSON.stringify([
+      {
+        ...emptyMessage, id: 'conversation-selection',
+        annotations: [{ id: 'quote', anchor_kind: 'CONVERSATION_TEXT', anchor: { event_id: 'quoted-event', quote: '选中的会话文本' }, comment: '' }],
+      },
+      {
+        ...emptyMessage, id: 'file-selection',
+        annotations: [{ id: 'range', anchor_kind: 'WORKSPACE_FILE_RANGE', anchor: { path: 'notes.md', selection: { start_line: 1, start_column: 1, end_line: 2, end_column: 1 } }, comment: '' }],
+      },
+      {
+        ...emptyMessage, id: 'file-attachment',
+        items: [{ filename: 'notes.md', mime_type: 'text/markdown', byte_size: 16, path: 'uploads/notes.md' }],
+      },
+      {
+        ...emptyMessage, id: 'mixed-content', content: '请对照这些资料',
+        references: [{ sourceBindingId: 'previous-conversation', eventId: 'conversation', content: '上一段会话' }],
+        workspaceReferences: [{ path: 'notes.md', kind: 'file', display_name: 'notes.md' }],
+        items: [{ filename: 'diagram.png', mime_type: 'image/png', byte_size: 16, path: 'uploads/diagram.png' }],
+      },
+    ]));
+  });
+  await page.goto('/agent/conversations/scheduled-conversation');
+  const queue = page.getByRole('region', { name: '消息投递队列' });
+  for (const preview of ['会话引用 1 条', '文件片段引用 1 条', '文件附件 1 个', '请对照这些资料 · 会话引用 1 条 · 工作区引用 1 条 · 图片附件 1 个']) {
+    await expect(queue.getByText(preview, { exact: true })).toBeVisible();
+  }
+});
+
 test('queued message action popover preserves upward placement outside dismissal and editing', async ({ page }) => {
   await openWorkspace(page);
   await page.evaluate(() => {

@@ -173,6 +173,23 @@ interface QueuedMessage {
   requiresRetry?: boolean;
   createdAt?: number;
 }
+
+function queuedMessageContextSummary(message: QueuedMessage): string {
+  const conversationAnnotations = message.annotations.filter(annotation => annotation.anchor_kind === 'CONVERSATION_TEXT').length;
+  const conversationReferences = message.references.length + conversationAnnotations;
+  const workspaceReferences = message.workspaceReferences?.length ?? 0;
+  const fileAnnotations = message.annotations.length - conversationAnnotations;
+  const images = message.items.filter(item => item.mime_type.startsWith('image/')).length;
+  const files = message.items.length - images;
+  return [
+    conversationReferences ? `会话引用 ${conversationReferences} 条` : '',
+    workspaceReferences ? `工作区引用 ${workspaceReferences} 条` : '',
+    fileAnnotations ? `文件片段引用 ${fileAnnotations} 条` : '',
+    images ? `图片附件 ${images} 个` : '',
+    files ? `文件附件 ${files} 个` : '',
+  ].filter(Boolean).join(' · ');
+}
+
 type FileSelection = NonNullable<AgentWorkspaceReference['selection']>;
 
 function annotationFileSelection(annotation: AgentConversationAnnotation): { path: string; selection: FileSelection } | undefined {
@@ -11433,6 +11450,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
           {visibleQueuedMessages.map((message, index) => {
             const editable = true;
             const removable = true;
+            const contextSummary = queuedMessageContextSummary(message);
             return <article
               key={message.id}
               draggable={editable && queueModeEnabled}
@@ -11459,8 +11477,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
             >
               <button type="button" className="queue-drag-handle" aria-label={`拖动排队消息 ${index + 1} 以调整顺序`} title="拖动调整顺序" disabled={!editable || !queueModeEnabled} tabIndex={-1}><GripVertical size={14}/></button>
               <small>{index + 1}</small>
-              <p>{message.content || (message.references.length ? `会话引用 ${message.references.length} 条` : message.workspaceReferences?.length ? `工作区引用 ${message.workspaceReferences.length} 条` : '图片附件')}</p>
-              <span>{['等待发送', message.items.length ? `${message.items.length} 个附件` : '', message.references.length ? `${message.references.length} 条会话引用` : '', message.workspaceReferences?.length ? `${message.workspaceReferences.length} 条工作区引用` : ''].filter(Boolean).join(' · ')}</span>
+              <p title={contextSummary || undefined}>{[message.content, contextSummary].filter(Boolean).join(' · ') || '排队消息'}</p>
               <div ref={queuedMessageMenuId === message.id ? queuedMessageMenuRef : undefined}>
                 {editable && <button type="button" aria-label={`调整方向排队消息 ${index + 1}`} title={queueModeEnabled ? '立即发送，调整当前回复方向' : '队列模式已关闭'} disabled={selectedCondensing || !queueModeEnabled || !canWrite || effectiveTurnState !== 'running' || !selected?.streaming_callback_ready || message.scope !== selected.id} onClick={() => sendQueuedMessageImmediately(message)}><CornerDownRight size={12}/>调整方向</button>}
                 <button type="button" className="queue-remove" aria-label={`移除排队消息 ${index + 1}`} disabled={!removable} onClick={() => { commitQueuedMessages(items => items.filter(item => item.id !== message.id)); removeLocalMessageProjection(message.id, message.scope); setQueuedMessageMenuId(current => current === message.id ? undefined : current); }}><Trash2 size={13}/></button>
