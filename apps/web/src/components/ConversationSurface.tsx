@@ -1,5 +1,5 @@
 import { ViewportPopover } from './ViewportPopover';
-import { BookOpen, Box, Check, CircleCheck, Circle, MessageCirclePlus, MessageCircleQuestion, ChevronDown, ChevronRight, CircleAlert, ClipboardList, Copy, ExternalLink, Eye, FileCode2, FileCog, FileJson, FilePenLine, FilePlus2, FileText, FileType2, GitFork, Link, LoaderCircle, PanelRightOpen, PanelTop, Pencil, PlugZap, Quote, Search, ShieldCheck, Sparkles, SquareTerminal, Target, Workflow, Wrench } from 'lucide-react';
+import { BookOpen, Box, Check, CircleCheck, Circle, MessageCirclePlus, MessageCircleQuestion, ChevronDown, ChevronRight, CircleAlert, ClipboardList, Copy, ExternalLink, Eye, FileCode2, FileCog, FileImage, FileJson, FilePenLine, FilePlus2, FileText, FileType2, GitFork, Link, LoaderCircle, PanelRightOpen, PanelTop, Pencil, PlugZap, Quote, Search, ShieldCheck, Sparkles, SquareTerminal, Target, Workflow, Wrench } from 'lucide-react';
 import { createContext, Fragment, useState, lazy, useContext, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { AgentActivitySummary, AgentAttachment, AgentConversationAnnotation, AgentConversationReference, AgentWorkspaceReference, OpenHandsConversationEvent, RuntimeTaskControlSnapshot, GateEvaluation } from '../types';
@@ -1219,7 +1219,7 @@ interface ActivityPresentation {
 
 type ToolVisualKind = 'terminal' | 'file' | 'task-tracker' | 'skill' | 'browser' | 'mcp' | 'subagent' | 'workflow' | 'generic';
 type FileOperationKind = 'read' | 'create' | 'edit' | 'undo' | 'generic';
-type FileKind = 'code' | 'config' | 'data' | 'markdown' | 'text' | 'generic';
+type FileKind = 'code' | 'config' | 'data' | 'image' | 'markdown' | 'text' | 'generic';
 
 function fileOperationKind(command: string): FileOperationKind {
   if (command === 'view') return 'read';
@@ -1234,6 +1234,7 @@ function fileKindForPath(path?: string): FileKind {
   if (/^(\.env|\.gitignore|\.dockerignore|\.npmrc|\.editorconfig)(\..*)?$/.test(fileName)
     || /\.(properties|ini|toml|conf|cfg)$/.test(fileName)) return 'config';
   if (/\.(json|jsonc|yaml|yml|xml|csv)$/.test(fileName)) return 'data';
+  if (/\.(avif|bmp|gif|ico|jpe?g|png|svg|tiff?|webp)$/.test(fileName)) return 'image';
   if (/\.(md|mdx|rst)$/.test(fileName)) return 'markdown';
   if (/\.(txt|log)$/.test(fileName)) return 'text';
   if (/\.(c|cc|cpp|cxx|cs|go|h|java|js|jsx|kt|php|py|rb|rs|sh|sql|swift|ts|tsx|vue|svelte|bash|zsh)$/.test(fileName)) return 'code';
@@ -1247,6 +1248,7 @@ function fileToolIcon(presentation: ActivityPresentation) {
   if (presentation.fileKind === 'config') return FileCog;
   if (presentation.fileKind === 'data') return FileJson;
   if (presentation.fileKind === 'markdown') return FileType2;
+  if (presentation.fileOperation === 'read' && presentation.fileKind === 'image') return FileImage;
   if (presentation.fileOperation === 'read') return Search;
   return FileText;
 }
