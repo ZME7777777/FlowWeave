@@ -34,6 +34,16 @@ from flowweave.shared.infrastructure.docker_controller import (
     controller_is_remote,
 )
 
+_NPM_CACHE_MOUNT = "/tmp/flowweave-package-cache"
+_NPM_CACHE_ENV = f"NPM_CONFIG_CACHE={_NPM_CACHE_MOUNT}/npm"
+
+
+def _npm_cache_tmpfs(uid: int) -> str:
+    # npx runs package binaries directly from the cache. Keep exec scoped to
+    # this disposable mount and leave the rest of /tmp non-executable.
+    return f"{_NPM_CACHE_MOUNT}:rw,nosuid,nodev,exec,size=1g,uid={uid},gid={uid},mode=0700"
+
+
 _RUNTIME_SPEC_FIELDS = frozenset(
     {
         "workspace_relative",
@@ -1393,7 +1403,9 @@ chmod 0700 "$target"
                     "--interactive",
                     "--tty",
                     "--tmpfs",
-                    "/tmp:rw,nosuid,nodev,size=1g,mode=1777",
+                    "/tmp:rw,nosuid,nodev,size=1g,mode=1777,noexec",
+                    "--tmpfs",
+                    _npm_cache_tmpfs(0),
                     "--network",
                     self._runtime_network_name(self._network_resource_id(resource)),
                     "--cap-add",
@@ -1418,7 +1430,7 @@ chmod 0700 "$target"
                     "-e",
                     "PIP_NO_CACHE_DIR=1",
                     "-e",
-                    "NPM_CONFIG_CACHE=/tmp/flowweave-package-cache/npm",
+                    _NPM_CACHE_ENV,
                     "-e",
                     self._maven_args_environment(),
                     verified_image_reference,
@@ -1442,7 +1454,9 @@ chmod 0700 "$target"
         }
         runtime_tmpfs = [
             "--tmpfs",
-            "/tmp:rw,nosuid,nodev,size=1g,uid=10001,gid=10001,mode=1777",
+            "/tmp:rw,nosuid,nodev,size=1g,uid=10001,gid=10001,mode=1777,noexec",
+            "--tmpfs",
+            _npm_cache_tmpfs(10001),
             # OpenHands 1.47 resolves all user state through the explicit
             # OH_PERSISTENCE_DIR below. Older credential volumes can contain a
             # legacy ~/.openhands tree; hide it without deleting operator data
@@ -1535,7 +1549,7 @@ chmod 0700 "$target"
                 "-e",
                 "PIP_NO_CACHE_DIR=1",
                 "-e",
-                "NPM_CONFIG_CACHE=/tmp/flowweave-package-cache/npm",
+                _NPM_CACHE_ENV,
                 "-e",
                 self._maven_args_environment(),
                 "-e",

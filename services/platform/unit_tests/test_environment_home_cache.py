@@ -110,4 +110,13 @@ def test_setup_and_agent_downloads_do_not_use_persistent_home(kind, monkeypatch)
     assert "UV_NO_CACHE=1" in command
     assert "PIP_NO_CACHE_DIR=1" in command
     assert "NPM_CONFIG_CACHE=/tmp/flowweave-package-cache/npm" in command
-    assert any(p.startswith("/tmp:rw,nosuid,nodev,size=1g") for p in command)
+    tmpfs = {
+        value.split(":", 1)[0]: value.split(":", 1)[1].split(",")
+        for flag, value in zip(command, command[1:], strict=False)
+        if flag == "--tmpfs"
+    }
+    assert {"noexec", "size=1g"} <= set(tmpfs["/tmp"])
+    uid = 0 if kind == "ENVIRONMENT_SETUP" else 10001
+    assert {"exec", "nosuid", "nodev", "size=1g", "mode=0700", f"uid={uid}", f"gid={uid}"} <= set(
+        tmpfs["/tmp/flowweave-package-cache"]
+    )

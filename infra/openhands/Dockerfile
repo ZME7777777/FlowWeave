@@ -73,7 +73,7 @@ ENV CHROME_BIN=/usr/bin/chromium \
 COPY --from=pip-revendored /dist/ /runtime/pip-dist/
 RUN /usr/local/bin/python3.13 -m pip install --no-deps --no-index --force-reinstall \
       --disable-pip-version-check --root-user-action=ignore /runtime/pip-dist/pip-*.whl \
- && npm install --global npm@11.21.0 @larksuite/cli@1.0.84 \
+ && npm install --global npm@11.21.0 @larksuite/cli@1.0.84 @lark-project/meegle@1.0.28 \
  && npm cache clean --force \
  && ln -sf /usr/local/bin/python3.13 /usr/local/bin/python \
  && ln -sf /usr/local/bin/python3.13 /usr/local/bin/python3 \
@@ -114,6 +114,10 @@ RUN set -eux; \
     else \
       echo "INSTALL_ACP_PROVIDERS is empty; no ACP providers will be installed"; \
     fi
+# Keep the existing install policy for bundled tools. npm 12 blocks
+# dependency lifecycle scripts by default for subsequent user installs.
+RUN npm install --global npm@12.2.2 \
+ && npm cache clean --force
 RUN /runtime/.venv/bin/python -c \
       "from importlib.metadata import version; expected='1.58.2'; packages=('openhands-agent-server','openhands-sdk','openhands-tools','openhands-workspace'); actual={name: version(name) for name in packages}; assert all(value == expected for value in actual.values()), actual"
 COPY infra/openhands/contract_check.py /runtime/contract_check.py
@@ -130,14 +134,16 @@ RUN uv pip install --python /runtime/.venv/bin/python --no-deps /runtime/pip-dis
 RUN set -eu; \
     for command in bash node npm npx python python3 pip pip3 uv java javac mvn mysql \
       git ssh curl wget jq zip unzip tar gzip make gcc g++ sed awk grep find xargs ps top \
-      ip ping nslookup nc tmux vim chromium agent-server; do \
+      ip ping nslookup nc tmux vim chromium meegle agent-server; do \
       command -v "$command" >/dev/null; \
     done
 RUN apt-get purge -y python3-pip
 COPY infra/openhands/image_security_check.py /runtime/image_security_check.py
 RUN /runtime/.venv/bin/python /runtime/image_security_check.py \
  && test "$(node --version)" = "v24.22.1" \
- && test "$(npm --version)" = "11.21.0"
+ && test "$(npm --version)" = "12.2.2" \
+ && test "$(npx --version)" = "12.2.2" \
+ && test "$(MEEGLE_NO_UPDATE_CHECK=1 MEEGLE_TELEMETRY=disabled meegle --version)" = "1.0.28"
 RUN /runtime/.venv/bin/python -c \
     "from openhands.tools.browser_use import BrowserToolSet; from openhands.tools.browser_use.impl import BrowserToolExecutor; assert BrowserToolSet.name == 'browser_tool_set'; assert BrowserToolExecutor.check_chromium_available() == '/usr/bin/chromium'"
 EXPOSE 8000

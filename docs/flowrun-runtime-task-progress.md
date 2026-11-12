@@ -93,6 +93,19 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 
 ## 6. 任务清单
 
+### FIX-RUNTIME-NPM-MEEGLE 默认配置终端 npm 与 Meegle CLI — DONE
+
+2026-11-12。默认 Runtime 种子在 Node 24.22.1 上固定 npm／npx 12.2.2，预装 Meegle CLI
+1.0.28。保留镜像内原有工具的安装策略；不在构建时运行 Meegle 安装向导或发起 OAuth。
+Setup 和 Agent Runtime 为 npm 分配独立、限额且可执行的临时缓存，普通 `/tmp` 仍为 `noexec`。
+旧环境的已冻结镜像不变；目标终端的设备码登录流程见部署文档。
+
+验收：完整 Linux arm64 Runtime 镜像构建通过，包含 OpenHands 契约、镜像安全和 Chromium 探针。
+Docker 复现旧挂载下的 `npx` 权限错误；新镜像以 root 和 UID 10001 分别验证 npm／npx 12.2.2、
+离线 `npx` 执行、Meegle 1.0.28 和设备码参数。镜像无 Meegle 登录配置，离线认证状态为未登录。
+HOME 缓存定向测试 3 passed，Dockerfile 静态检查、Ruff lint、Alembic head 与
+`git diff --check` 通过。未执行远程发布。
+
 ### FIX-RESTORED-IMAGE-SEND 恢复草稿后随消息发送图片 — DONE
 
 2026-11-10。浏览器草稿和待发送消息只保存附件引用；发送前按宿主授权恢复图片内容，

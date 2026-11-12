@@ -282,8 +282,9 @@ scripts/maintain-remote-docker-retention.sh --config .local/remote-deploy.env
 
 ### 环境 HOME 缓存边界
 
-固定 Runtime 镜像构建及新建 Runtime／环境配置终端默认关闭 uv、pip 的持久下载缓存，npm 下载缓存
-写入有 1 GiB 上限的 `/tmp` tmpfs。HOME 初始化只排除已知的 uv／pip／pnpm／node 下载缓存和
+固定 Runtime 镜像构建及新建 Runtime／环境配置终端默认关闭 uv、pip 的持久下载缓存。npm 缓存
+使用有 1 GiB 上限的独立 tmpfs `/tmp/flowweave-package-cache`，允许 `npx` 执行其中的包入口；
+其余 `/tmp` 仍禁止直接执行。HOME 初始化只排除已知的 uv／pip／pnpm／node 下载缓存和
 `.npm`，仍保留认证、配置、已安装工具以及 `.cache/ms-playwright` 中的浏览器。已有 HOME 不因初始化
 被清空；现有会话不为启用该默认值强制 replacement。用户仍可显式启用下载缓存；此时缓存生命周期
 由其环境用途决定，不能与会话、附件、工作区或已安装依赖混为一类。
@@ -291,6 +292,26 @@ scripts/maintain-remote-docker-retention.sh --config .local/remote-deploy.env
 已有 uv 缓存维护前须确认没有包安装进程、没有安装目录以 symlink 依赖缓存；用原生 `uv cache clean`
 回收下载缓存并检查实际可用空间。容器维护助手应挂载缓存的父目录，避免直接挂载 cache root 导致
 删除挂载点时返回 EBUSY。JetBrains 缓存只在相关进程和文件引用均不存在时处理，配置与项目保留。
+
+### 环境配置终端中的 npm 和 Meegle CLI
+
+默认种子镜像提供 Node.js 24.22.1、npm／npx 12.2.2 和 Meegle CLI 1.0.28。发布新种子后，
+新建环境会锁定新镜像；已有环境及已发布版本继续使用各自冻结的镜像。关闭终端视图不会更换镜像。
+
+镜像构建只全局安装 [Meegle npm 包](https://github.com/larksuite/meegle-cli/tree/v1.0.28)，不运行
+会安装 Agent Skill、配置站点并发起登录的向导。需要在 FlowWeave Agent 中使用官方 Skill 时，
+可另行导入对应版本的 [meegle Skill](https://github.com/larksuite/meegle-cli/tree/v1.0.28/skills/meegle)
+并按会话选择。预装后，在实际使用 CLI 的终端内执行：
+
+```bash
+meegle auth login --host project.feishu.cn --device-code
+meegle auth status
+```
+
+国际版用 `meegle.com`，私有租户用其实际域名。保持登录命令运行，并在浏览器打开终端显示的
+授权链接。无系统钥匙串时，CLI 使用 HOME 下的加密凭据文件；该凭据与容器 hostname 和
+`USER` 相关，切换容器后如状态未通过，请在目标终端重新登录。无人值守使用时，从受保护的
+运行时凭据注入 `MEEGLE_HOST` 与 `MEEGLE_USER_ACCESS_TOKEN`，不要将 token 写入镜像或命令历史。
 
 
 GatePolicy 专项：`uv run python scripts/migration_gate_policy_check.py`（在 services/platform 执行）；追加 `--probe-head` 运行真实全链并传播后续错误。九项专项及六十二项回归通过，验证正数 timeout 行为与配置保持；专项原样执行该表 0095 _add_owner，不记录／stamp 0095。完整链尚未通过。
