@@ -14,6 +14,9 @@ from sqlalchemy.orm import Session
 
 from flowweave.modules.agent_sessions.application.child_creation import POLICY_VERSION
 from flowweave.modules.agent_sessions.application.child_parent import read_parent_capability
+from flowweave.modules.agent_sessions.application.child_recovery import (
+    workspace_recovered_on_new_image,
+)
 from flowweave.modules.agent_sessions.application.child_relations import (
     require_direct_child,
     require_ordinary_binding,
@@ -170,14 +173,23 @@ def _route(db: Session, parent: AgentConversationBinding) -> DeleteRoute:
     frozen = read_parent_capability(parent)
     if frozen.profile not in {"OH_FW_V4", "OH_FW_V5"}:
         raise _conflict()
+    recovered_image = False
     if parent.host_kind == "AGENT_WORKSPACE":
         from flowweave.modules.agent_sessions.application import conversations
 
         handle = conversations.deletion_runtime_handle(db, parent)
         resource = db.get(ManagedSandbox, handle.runtime_resource_id, populate_existing=True)
         session = db.get(AgentWorkspaceRuntime, parent.runtime_session_id, populate_existing=True)
-        if resource is None or resource.image_reference != frozen.runtime_image_digest:
+        if (
+            resource is None
+            or session is None
+            or resource.image_reference != session.runtime_image_digest
+        ):
             raise _conflict()
+        if resource.image_reference != frozen.runtime_image_digest:
+            recovered_image = workspace_recovered_on_new_image(
+                db, session, resource.id, frozen.policy.generation
+            )
     else:
         connection = sandboxes.active_node_runtime_connection(
             db, flow_run_id=parent.host_id, node_attempt_id=parent.conversation_scope_id
@@ -202,7 +214,7 @@ def _route(db: Session, parent: AgentConversationBinding) -> DeleteRoute:
         session is None
         or session.status != "ACTIVE"
         or session.active_generation is None
-        or session.runtime_image_digest != frozen.runtime_image_digest
+        or (session.runtime_image_digest != frozen.runtime_image_digest and not recovered_image)
     ):
         raise _conflict()
     return DeleteRoute(handle, session.active_generation)

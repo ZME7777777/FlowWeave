@@ -5541,6 +5541,28 @@ def test_agent_workspace_runtime_replacement_fences_only_active_generation(
 ):
     with settings_context(settings), db_session_factory() as db, runtime_context(MockRuntime()):
         workspace = _ready_workspace_for_conversation(db)
+        runtime = db.scalar(
+            select(AgentWorkspaceRuntime).where(AgentWorkspaceRuntime.workspace_id == workspace.id)
+        )
+        source = db.scalar(
+            select(ManagedSandbox).where(
+                ManagedSandbox.owner_type == "AGENT_WORKSPACE",
+                ManagedSandbox.owner_id == workspace.id,
+                ManagedSandbox.generation == 1,
+            )
+        )
+        assert runtime is not None and source is not None
+        db.add(
+            AgentWorkspaceRuntimeGeneration(
+                runtime_session_id=runtime.id,
+                generation=1,
+                managed_runtime_id=source.id,
+                runtime_image_digest=runtime.runtime_image_digest,
+                state="READY",
+                fence_token=str(uuid4()),
+            )
+        )
+        db.flush()
 
         result = conversations.request_runtime_replacement(db, workspace.id)
 
@@ -5569,7 +5591,7 @@ def test_agent_workspace_runtime_replacement_fences_only_active_generation(
         assert runtime is not None
         assert runtime.status == "RECONNECTING"
         assert runtime.failure_code == "USER_REQUESTED_RUNTIME_REPLACEMENT"
-        assert sandbox.desired_state == "DELETED"
+        assert sandbox.desired_state == "STOPPED"
         assert task is not None
 
 

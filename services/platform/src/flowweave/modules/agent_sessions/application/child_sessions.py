@@ -14,6 +14,9 @@ from sqlalchemy.orm import Session
 from flowweave.modules.agent_sessions.application import conversations
 from flowweave.modules.agent_sessions.application.child_creation import POLICY_VERSION
 from flowweave.modules.agent_sessions.application.child_parent import read_parent_capability
+from flowweave.modules.agent_sessions.application.child_recovery import (
+    workspace_recovered_on_new_image,
+)
 from flowweave.modules.agent_sessions.application.child_relations import (
     guard_main_route,
     require_direct_child,
@@ -104,6 +107,7 @@ def resolve(
     frozen = read_parent_capability(parent)
     if frozen.profile not in {"OH_FW_V4", "OH_FW_V5"}:
         raise unavailable()
+    recovered_image = False
     if parent.host_kind == "AGENT_WORKSPACE":
         workspace = db.get(AgentWorkspace, parent.host_id)
         if workspace is None:
@@ -112,9 +116,19 @@ def resolve(
             raise unavailable()
         handle = conversations.usage_reconciliation_handle(db, parent)
         resource = db.get(ManagedSandbox, handle.runtime_resource_id)
-        if resource is None or resource.image_reference != frozen.runtime_image_digest:
-            raise unavailable()
         session = db.get(AgentWorkspaceRuntime, parent.runtime_session_id)
+        if (
+            resource is None
+            or session is None
+            or resource.image_reference != session.runtime_image_digest
+        ):
+            raise unavailable()
+        if resource.image_reference != frozen.runtime_image_digest:
+            recovered_image = not native_parent and workspace_recovered_on_new_image(
+                db, session, resource.id, frozen.policy.generation
+            )
+            if not recovered_image:
+                raise unavailable()
     else:
         # Existing node context checks remain the host's authority. Children
         # have no Attempt ownership; all node mutation fences use the parent.
@@ -151,11 +165,11 @@ def resolve(
         or session.active_generation is None
         or session.active_generation < frozen.policy.generation
         or (native_parent and session.active_generation != frozen.policy.generation)
-        or session.runtime_image_digest != frozen.runtime_image_digest
+        or (session.runtime_image_digest != frozen.runtime_image_digest and not recovered_image)
         or handle.protocol_profile != frozen.profile
     ):
         raise unavailable()
-    if session.active_generation > frozen.policy.generation:
+    if session.active_generation > frozen.policy.generation and not recovered_image:
         generation_type = (
             AgentWorkspaceRuntimeGeneration
             if parent.host_kind == "AGENT_WORKSPACE"

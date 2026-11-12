@@ -33,6 +33,11 @@ from flowweave.shared.settings import get_settings
 _SCOPE_KEY = "platform-default"
 _ROOT = PurePosixPath(".agent-workspaces")
 _MARKER = ".flowweave-allocation"
+_REQUESTED_REPLACEMENTS = {
+    "USER_REQUESTED_RUNTIME_REPLACEMENT",
+    "ADMIN_RUNTIME_REPLACEMENT_REQUESTED",
+}
+_IMAGE_ROLLBACK = "AGENT_WORKSPACE_IMAGE_ROLLBACK"
 _BASE_DIRECTORIES = (
     PurePosixPath("workspace"),
     PurePosixPath("workspace/project"),
@@ -406,7 +411,9 @@ def resolve_agent_workspace_runtime_secret(db: Session, allocation_id: str) -> s
 
 
 def ensure_default_agent_workspace(db: Session) -> AgentWorkspace:
-    from flowweave.modules.agent_sessions.application.child_recovery import frozen_workspace_image
+    from flowweave.modules.agent_sessions.application.child_recovery import (
+        has_governed_workspace_parent,
+    )
 
     workspace = db.scalar(
         select(AgentWorkspace).where(AgentWorkspace.scope_key == _SCOPE_KEY).with_for_update()
@@ -421,9 +428,11 @@ def ensure_default_agent_workspace(db: Session) -> AgentWorkspace:
         .where(AgentWorkspaceRuntime.workspace_id == workspace.id)
         .with_for_update()
     )
-    pinned_image = frozen_workspace_image(db, runtime.id) if runtime is not None else None
-    if pinned_image is not None:
-        digest = pinned_image
+    if runtime is not None and (
+        has_governed_workspace_parent(db, runtime.id)
+        or runtime.failure_code in _REQUESTED_REPLACEMENTS | {_IMAGE_ROLLBACK}
+    ):
+        digest = runtime.runtime_image_digest
     elif get_settings().runtime_adapter == "mock":
         digest = "sha256:" + "0" * 64
     else:
@@ -509,9 +518,21 @@ def process_agent_workspace_runtime(db: Session, workspace_id: str) -> None:
         raise DomainError(
             "AGENT_WORKSPACE_RUNTIME_MISSING", "The Agent Workspace Runtime is missing", 409
         )
-    pinned_image = child_recovery.frozen_workspace_image(db, runtime.id)
-    if pinned_image is not None and runtime.runtime_image_digest != pinned_image:
-        raise child_recovery.mismatch()
+    governed = child_recovery.has_governed_workspace_parent(db, runtime.id)
+    previous_generation = (
+        db.scalar(
+            select(AgentWorkspaceRuntimeGeneration).where(
+                AgentWorkspaceRuntimeGeneration.runtime_session_id == runtime.id,
+                AgentWorkspaceRuntimeGeneration.generation == runtime.active_generation,
+            )
+        )
+        if runtime.active_generation is not None
+        else None
+    )
+    previous_image = previous_generation.runtime_image_digest if previous_generation else None
+    previous_generation_no = runtime.active_generation
+    requested_replacement = runtime.failure_code in _REQUESTED_REPLACEMENTS
+    rolling_back = runtime.failure_code == _IMAGE_ROLLBACK
     expected_children: dict[str, RuntimeConversationIdentity] = {}
     resources = list(
         db.scalars(
@@ -533,7 +554,13 @@ def process_agent_workspace_runtime(db: Session, workspace_id: str) -> None:
             409,
         )
     deleted_resource = (
-        resources[0] if resources and resources[0].desired_state == "DELETED" else None
+        resources[0]
+        if resources
+        and (
+            resources[0].desired_state == "DELETED"
+            or (requested_replacement and resources[0].desired_state == "STOPPED")
+        )
+        else None
     )
     if (
         deleted_resource is None
@@ -548,19 +575,37 @@ def process_agent_workspace_runtime(db: Session, workspace_id: str) -> None:
         deleted_resource = running[0]
         deleted_resource.desired_state = "DELETED"
         deleted_resource.next_reconcile_at = datetime.now(UTC)
+    selected_image = runtime.runtime_image_digest
+    if (
+        (not running or deleted_resource is not None)
+        and (requested_replacement or not governed)
+        and not rolling_back
+        and get_settings().runtime_adapter != "mock"
+    ):
+        _, selected_image = resolve_setup_image(get_settings().agent_workspace_runtime_image)
+        if re.fullmatch(r"sha256:[0-9a-f]{64}", selected_image) is None:
+            raise DomainError(
+                "AGENT_WORKSPACE_RUNTIME_IMAGE_INVALID",
+                "The default Agent Runtime image did not resolve to an immutable digest",
+                409,
+            )
     if deleted_resource is not None:
         families = child_recovery.collect(db, runtime.id)
         graceful = True
         if families:
             runtime.status = "RECONNECTING"
             db.commit()
-            try:
-                expected_children = child_recovery.probe(
-                    families, deleted_resource.backend_resource_name
-                )
-            except DomainError as exc:
-                if exc.status not in {503, 504}:
-                    raise
+            if not rolling_back:
+                try:
+                    expected_children = child_recovery.probe(
+                        families, deleted_resource.backend_resource_name
+                    )
+                except DomainError as exc:
+                    if selected_image != deleted_resource.image_reference or exc.status not in {
+                        503,
+                        504,
+                    }:
+                        raise
             drained = DockerSandboxProvider(get_settings()).drain(deleted_resource)
             if not drained.stopped:
                 raise DomainError(
@@ -589,26 +634,12 @@ def process_agent_workspace_runtime(db: Session, workspace_id: str) -> None:
         running = [item for item in running if item.id != deleted_resource.id]
     resource = running[0] if running else None
     if resource is None:
-        # A deployment may replace the configured local image and remove the
-        # digest pinned by the failed generation. With no provider-confirmed
-        # writable resource, freeze the current platform image for N+1. The
-        # persistent workspace, conversation state and secret remain external.
-        if pinned_image is None and get_settings().runtime_adapter != "mock":
-            _reference, current_digest = resolve_setup_image(
-                get_settings().agent_workspace_runtime_image
-            )
-            if re.fullmatch(r"sha256:[0-9a-f]{64}", current_digest) is None:
-                raise DomainError(
-                    "AGENT_WORKSPACE_RUNTIME_IMAGE_INVALID",
-                    "The default Agent Runtime image did not resolve to an immutable digest",
-                    409,
-                )
-            if runtime.runtime_image_digest != current_digest:
-                runtime.runtime_image_digest = current_digest
-                runtime.status = "STARTING"
-                runtime.failure_code = None
-                runtime.failure_summary = None
-                runtime.row_version += 1
+        if runtime.runtime_image_digest != selected_image:
+            runtime.runtime_image_digest = selected_image
+            runtime.status = "STARTING"
+            runtime.failure_code = None
+            runtime.failure_summary = None
+            runtime.row_version += 1
         floor = int(
             db.scalar(
                 select(
@@ -672,11 +703,46 @@ def process_agent_workspace_runtime(db: Session, workspace_id: str) -> None:
     # This mirrors FlowRun Runtime provisioning's independent durable ledger.
     db.commit()
     secret = resolve_agent_workspace_runtime_secret(db, allocation.id)
+
+    def roll_back_image(exc: DomainError) -> bool:
+        if (
+            previous_image is None
+            or resource.image_reference == previous_image
+            or not (400 <= exc.status < 500 and exc.status != 429)
+        ):
+            return False
+        db.refresh(runtime, with_for_update=True)
+        db.refresh(resource, with_for_update=True)
+        db.refresh(generation, with_for_update=True)
+        if (
+            runtime.active_generation != previous_generation_no
+            or runtime.status == "ACTIVE"
+            or runtime.runtime_image_digest != resource.image_reference
+            or resource.desired_state != "RUNNING"
+            or generation.managed_runtime_id != resource.id
+        ):
+            return False
+        resource.desired_state = "DELETED"
+        resource.next_reconcile_at = datetime.now(UTC)
+        generation.state = "FAILED"
+        generation.failure_code = exc.code
+        generation.failure_summary = "Candidate Runtime failed verification"
+        generation.row_version += 1
+        runtime.status = "RECONNECTING"
+        runtime.runtime_image_digest = previous_image
+        runtime.failure_code = _IMAGE_ROLLBACK
+        runtime.failure_summary = "Restoring the previous Runtime image after verification failed"
+        runtime.row_version += 1
+        db.commit()
+        return True
+
     try:
         observation = DockerSandboxProvider(get_settings()).ensure_running(
             resource, runtime_secret_key=secret
         )
     except DomainError as exc:
+        if roll_back_image(exc):
+            raise
         if exc.code == "SANDBOX_BACKEND_UNAVAILABLE":
             # A transport failure after Docker accepted create is reconciled
             # through the same deterministic resource name/generation rather
@@ -753,8 +819,6 @@ def process_agent_workspace_runtime(db: Session, workspace_id: str) -> None:
                 or generation.managed_runtime_id != resource.id
                 or workspace.desired_state != "RUNNING"
                 or child_recovery.collect(db, runtime.id) != families
-                or child_recovery.frozen_workspace_image(db, runtime.id)
-                != runtime.runtime_image_digest
             ):
                 raise DomainError(
                     "AGENT_CHILD_RECOVERY_SET_CHANGED", "恢复范围变化，数据已保留", 503
@@ -762,6 +826,8 @@ def process_agent_workspace_runtime(db: Session, workspace_id: str) -> None:
         except DomainError as exc:
             db.refresh(runtime)
             if runtime.active_generation == source_generation:
+                if roll_back_image(exc):
+                    raise
                 runtime.status = "DEGRADED"
                 runtime.failure_code = exc.code
                 runtime.failure_summary = (
@@ -899,7 +965,9 @@ def mark_agent_workspace_runtime_lost(
     runtime.row_version += 1
     resource = db.get(ManagedSandbox, sandbox_id)
     if resource is not None:
-        resource.desired_state = "DELETED"
+        # The replacement worker must read the source native identities before
+        # draining it. The generic reconciler never deletes a STOPPED intent.
+        resource.desired_state = "STOPPED" if failure_code in _REQUESTED_REPLACEMENTS else "DELETED"
         resource.next_reconcile_at = datetime.now(UTC)
     task = enqueue(
         db,

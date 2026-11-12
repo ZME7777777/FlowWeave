@@ -20,6 +20,10 @@ from flowweave.modules.agent_sessions.infrastructure.models import (
     AgentChildConversation,
     AgentConversationBinding,
 )
+from flowweave.modules.agent_workspaces.infrastructure.models import (
+    AgentWorkspaceRuntime,
+    AgentWorkspaceRuntimeGeneration,
+)
 from flowweave.modules.users.application.security import (
     tenant_bypass,
     tenant_user,
@@ -55,24 +59,47 @@ def mismatch() -> DomainError:
     )
 
 
-def frozen_workspace_image(db: Session, runtime_session_id: str) -> str | None:
-    """Infrastructure may inspect all users' frozen contracts, never their messages."""
+def has_governed_workspace_parent(db: Session, runtime_session_id: str) -> bool:
+    """Keep automatic recovery on the current image when native policy was frozen."""
     with tenant_bypass():
-        bindings = list(
-            db.scalars(
-                select(AgentConversationBinding).where(
+        return (
+            db.scalar(
+                select(AgentConversationBinding.id)
+                .where(
                     AgentConversationBinding.host_kind == "AGENT_WORKSPACE",
                     AgentConversationBinding.runtime_session_id == runtime_session_id,
                     AgentConversationBinding.child_parent_manifest_json["profile"]
                     .as_string()
                     .in_(("OH_FW_V4", "OH_FW_V5")),
                 )
+                .limit(1)
+            )
+            is not None
+        )
+
+
+def workspace_recovered_on_new_image(
+    db: Session,
+    runtime: AgentWorkspaceRuntime,
+    resource_id: str,
+    accepted_generation: int,
+) -> bool:
+    """Only a verified successor may serve an existing user-facing family."""
+    if runtime.status != "ACTIVE" or (runtime.active_generation or 0) <= accepted_generation:
+        return False
+    return (
+        db.scalar(
+            select(AgentWorkspaceRuntimeGeneration.id).where(
+                AgentWorkspaceRuntimeGeneration.runtime_session_id == runtime.id,
+                AgentWorkspaceRuntimeGeneration.generation == runtime.active_generation,
+                AgentWorkspaceRuntimeGeneration.managed_runtime_id == resource_id,
+                AgentWorkspaceRuntimeGeneration.runtime_image_digest
+                == runtime.runtime_image_digest,
+                AgentWorkspaceRuntimeGeneration.state == "READY",
             )
         )
-        images = {read_parent_capability(binding).runtime_image_digest for binding in bindings}
-    if len(images) > 1:
-        raise mismatch()
-    return next(iter(images), None)
+        is not None
+    )
 
 
 def collect(db: Session, runtime_session_id: str) -> tuple[RecoveryFamily, ...]:

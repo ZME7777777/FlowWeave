@@ -93,6 +93,16 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 
 ## 6. 任务清单
 
+### FIX-WORKSPACE-IMAGE-HANDOFF Agent 工作区手动切换镜像 — DONE
+
+显式替换选用平台配置的 Runtime 镜像，自动恢复继续使用工作区当前镜像。旧容器先停止接收新请求，
+保留至原生父子身份核验，再由 Provider 停止旧 writer。候选 generation 通过恢复核验后才激活；
+确定性错误会围栏候选容器并回退至上一版镜像。父子会话原始冻结记录与旧 generation 工具授权
+不变，已验证的新 generation 可继续承载原用户会话；FlowRun 镜像选择不变。
+
+验收：父子恢复套件和工作区定向测试覆盖跨镜像读取与续聊、旧授权拒绝、失败回退与普通自动恢复。
+实际发布须单独验证固定镜像的原生历史读取、替换前备份及空闲门禁、实际 digest 和原会话恢复。
+
 ### FIX-RUNTIME-NPM-MEEGLE 默认配置终端 npm 与 Meegle CLI — DONE
 
 2026-11-12。默认 Runtime 种子在 Node 24.22.1 上固定 npm／npx 12.2.2，预装 Meegle CLI

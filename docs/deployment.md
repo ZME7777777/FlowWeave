@@ -42,6 +42,11 @@ docker compose --env-file .env -f infra/compose.yaml \
 
 更新 `infra/openhands/**` 后，新镜像只会影响之后创建或正式 replacement 的 Runtime；已运行 Runtime 不会原地变更。发布新的 Environment Version 或通过正式 Runtime 生命周期替换 generation。
 
+显式替换 Agent Workspace 时，工作区可切到平台配置的新镜像，已有父子会话的历史授权仍冻结在
+原 generation。切换前必须核验空闲状态并备份持久会话；平台通过原生父子身份校验后才开放新
+generation。若候选镜像确定性校验失败，平台尝试恢复前一版镜像；需验收实际 digest，不能仅凭
+`ACTIVE` 状态判断已升级。
+
 ### 独立 Agent Runtime 基线同步
 
 每次推进或发布 FlowWeave 受治理的 OpenHands baseline，都必须将独立 Agent Workspace Runtime

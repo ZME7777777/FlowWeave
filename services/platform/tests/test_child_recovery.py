@@ -13,6 +13,7 @@ import test_child_sessions as child_fixtures
 from sqlalchemy import select
 
 from flowweave.modules.agent_sessions.application import (
+    child_deletion,
     child_launcher,
     child_recovery,
     child_sessions,
@@ -277,12 +278,12 @@ def test_metadata_collection_omits_explicitly_deleting_families(recovery):
     assert child_recovery.collect(a.x.g.db, a.x.g.runtime_id) == ()
 
 
-def test_workspace_image_remains_frozen_across_user_contexts(recovery):
+def test_workspace_governance_is_discovered_across_user_contexts(recovery):
     a = recovery
     if a.x.g.kind != "AGENT_WORKSPACE":
         pytest.skip("Agent Workspace image freeze")
     with tenant_user(a.x.g.other):
-        assert child_recovery.frozen_workspace_image(a.x.g.db, a.x.g.runtime_id) == a.x.g.image
+        assert child_recovery.has_governed_workspace_parent(a.x.g.db, a.x.g.runtime_id)
 
 
 @pytest.fixture
@@ -393,10 +394,11 @@ def pipeline(recovery, monkeypatch, tmp_path, request):
     db.add(gen_type(**values))
     db.commit()
     state = SimpleNamespace(ensured=[], drained=[], deleted=[], checking=True)
+    state.allowed_images = {x.g.image}
     source_name = source.backend_resource_name
 
     def ensure(_provider, resource, **_kwargs):
-        assert resource.image_reference == x.g.image
+        assert resource.image_reference in state.allowed_images
         state.ensured.append((resource.id, resource.generation, resource.image_reference))
         return DockerObservation(
             resource.id,
@@ -634,6 +636,93 @@ def test_default_workspace_recovery_keeps_frozen_image_even_when_current_platfor
     assert restored.id == workspace.id
     assert db.get(AgentWorkspaceRuntime, p.a.x.g.runtime_id).runtime_image_digest == p.a.x.g.image
     assert p.state.ensured == []
+
+
+def _request_image_upgrade(p, monkeypatch):
+    db = p.a.x.g.db
+    runtime = db.get(AgentWorkspaceRuntime, p.a.x.g.runtime_id)
+    runtime.failure_code = "USER_REQUESTED_RUNTIME_REPLACEMENT"
+    p.source.desired_state = "STOPPED"
+    image = "sha256:" + "d" * 64
+    assert image != p.a.x.g.image
+    p.state.allowed_images.add(image)
+    monkeypatch.setattr(workspace_service, "resolve_setup_image", lambda *_: ("runtime", image))
+    db.commit()
+    return image
+
+
+@pytest.mark.parametrize("parent_graph", ["AGENT_WORKSPACE"], indirect=True)
+def test_explicit_workspace_replacement_upgrades_image_without_rewriting_parent(
+    pipeline, monkeypatch
+):
+    p = pipeline
+    x = p.a.x
+    db = x.g.db
+    old_manifest = db.get(AgentConversationBinding, x.loc.parent_id).child_parent_manifest_json
+    image = _request_image_upgrade(p, monkeypatch)
+
+    p.invoke()
+
+    runtime = db.get(AgentWorkspaceRuntime, x.g.runtime_id)
+    assert (runtime.status, runtime.active_generation, runtime.runtime_image_digest) == (
+        "ACTIVE",
+        2,
+        image,
+    )
+    assert p.state.drained == p.state.deleted == [p.source_name]
+    assert p.state.ensured[-1][2] == image
+    parent = db.get(AgentConversationBinding, x.loc.parent_id)
+    assert parent.child_parent_manifest_json == old_manifest
+    target = child_sessions.resolve(db, x.loc.parent_id, x.loc.binding_id, write=True)
+    assert target.handle.conversation_id == x.loc.handle.conversation_id
+    assert child_deletion._route(db, parent).generation == 2
+    with pytest.raises(DomainError):
+        child_sessions.resolve(db, x.loc.parent_id, x.loc.binding_id, native_parent=True)
+    db.commit()
+    p.state.checking = False
+    response = x.client.get(x.root + "/hydration")
+    assert response.status_code == 200, response.text
+    assert response.json()["events"]["events"][0]["id"] == "original-child-answer"
+    sent = x.client.post(
+        x.root + "/messages", json={"submission_id": str(uuid4()), "content": "继续"}
+    )
+    assert sent.status_code == 202, sent.text
+
+
+@pytest.mark.parametrize("parent_graph", ["AGENT_WORKSPACE"], indirect=True)
+def test_failed_workspace_image_upgrade_recovers_on_previous_image(pipeline, monkeypatch):
+    p = pipeline
+    x = p.a.x
+    db = x.g.db
+    new_image = _request_image_upgrade(p, monkeypatch)
+    original = x.runtime.child_conversation_configuration
+
+    def wrong_identity(handle):
+        result = original(handle)
+        if handle.runtime_resource_name != p.source_name:
+            return result.model_copy(update={"persistence_dir": "/wrong"})
+        return result
+
+    monkeypatch.setattr(x.runtime, "child_conversation_configuration", wrong_identity)
+    with pytest.raises(DomainError, match="父子会话原生身份恢复校验失败"):
+        p.invoke()
+    db.rollback()
+    runtime = db.get(AgentWorkspaceRuntime, x.g.runtime_id)
+    assert (runtime.status, runtime.active_generation, runtime.runtime_image_digest) == (
+        "RECONNECTING",
+        1,
+        x.g.image,
+    )
+    monkeypatch.setattr(x.runtime, "child_conversation_configuration", original)
+
+    p.invoke()
+
+    assert (runtime.status, runtime.active_generation, runtime.runtime_image_digest) == (
+        "ACTIVE",
+        3,
+        x.g.image,
+    )
+    assert [entry[2] for entry in p.state.ensured] == [new_image, x.g.image]
 
 
 @pytest.mark.parametrize("parent_graph", ["FLOW_NODE"], indirect=True)
