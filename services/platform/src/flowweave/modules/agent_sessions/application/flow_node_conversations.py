@@ -3330,7 +3330,7 @@ def dispatch_running_node_message(
             compacted,
         )
     except DomainError as exc:
-        if exc.status >= 500:
+        if exc.status >= 500 and not message_submissions.failed_before_native_append(exc):
             raise DomainError(
                 "AGENT_MESSAGE_DELIVERY_AMBIGUOUS",
                 "消息发送结果不确定，请先刷新会话",

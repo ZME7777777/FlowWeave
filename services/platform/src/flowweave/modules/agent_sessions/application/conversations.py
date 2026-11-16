@@ -3693,7 +3693,7 @@ def dispatch_running_message(prepared: PreparedRunningMessage) -> RuntimeResult 
     try:
         return message_submissions.dispatch(runtime, prepared.handle, prompt, image_urls)
     except DomainError as exc:
-        if exc.status >= 500:
+        if exc.status >= 500 and not message_submissions.failed_before_native_append(exc):
             raise DomainError(
                 "AGENT_MESSAGE_DELIVERY_AMBIGUOUS", "消息发送结果不确定，请先刷新会话", 504
             ) from exc
@@ -3881,7 +3881,7 @@ def message(
             _ensure_history_references(db, workspace, binding, references)
             result = message_submissions.dispatch(runtime, handle, prompt, image_urls)
         except DomainError as exc:
-            if exc.status >= 500:
+            if exc.status >= 500 and not message_submissions.failed_before_native_append(exc):
                 raise DomainError(
                     "AGENT_MESSAGE_DELIVERY_AMBIGUOUS", "消息发送结果不确定，请先刷新会话", 504
                 ) from exc
@@ -3980,7 +3980,7 @@ def message(
         _ensure_history_references(db, workspace, binding, references)
         result = message_submissions.dispatch(runtime, handle, prompt, image_urls)
     except DomainError as exc:
-        if exc.status >= 500:
+        if exc.status >= 500 and not message_submissions.failed_before_native_append(exc):
             raise DomainError(
                 "AGENT_MESSAGE_DELIVERY_AMBIGUOUS", "消息发送结果不确定，请先刷新会话", 504
             ) from exc

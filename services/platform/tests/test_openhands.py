@@ -5380,8 +5380,10 @@ def test_openhands_user_identity_read_failure_never_replays_message(
     assert raised.value.code == (
         "AGENT_MESSAGE_DELIVERY_AMBIGUOUS"
         if fail_after_append
-        else "RUNTIME_MESSAGE_IDENTITY_UNAVAILABLE"
+        else "RUNTIME_MESSAGE_NOT_SUBMITTED"
     )
+    if not fail_after_append:
+        assert raised.value.details == {"native_append_started": False}
 
 
 @pytest.mark.parametrize(
@@ -7903,7 +7905,10 @@ def test_case_run_rejects_other_branch_without_text_or_order_matching(
     assert calls == ["GET"]
 
 
-def test_case_append_preflight_failure_is_known_not_submitted(openhands_settings, monkeypatch):
+@pytest.mark.parametrize("operation", ["append_message", "send_message"])
+def test_message_preflight_timeout_is_known_not_submitted(
+    openhands_settings, monkeypatch, operation
+):
     runtime = OpenHandsRuntime(openhands_settings)
     calls = []
 
@@ -7913,7 +7918,8 @@ def test_case_append_preflight_failure_is_known_not_submitted(openhands_settings
 
     monkeypatch.setattr(runtime, "_request", unavailable)
     with pytest.raises(DomainError) as failure:
-        runtime.append_message(_handle("unused"), "facts")
+        getattr(runtime, operation)(_handle("unused"), "facts")
+    assert failure.value.code == "RUNTIME_MESSAGE_NOT_SUBMITTED"
     assert failure.value.details == {"native_append_started": False}
     assert calls == ["GET"]
 

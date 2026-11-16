@@ -5906,11 +5906,13 @@ class OpenHandsRuntime:
             image_urls = self._vision_image_urls(handle, image_urls)
             before = self._message_user_event_ids(handle)
         except DomainError as exc:
-            if run:
+            if run and exc.status < 500:
                 raise
+            # A failed read cannot have created a user event. The caller may
+            # safely retry this submission with the original idempotency key.
             raise DomainError(
                 "RUNTIME_MESSAGE_NOT_SUBMITTED",
-                "Native message preflight unavailable",
+                "消息未发送：暂时无法读取会话，请重试",
                 503,
                 {"native_append_started": False},
             ) from exc

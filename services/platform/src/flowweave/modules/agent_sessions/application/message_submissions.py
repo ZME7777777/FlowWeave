@@ -71,7 +71,7 @@ def begin(db: Session, binding_id: str, submission_id: str) -> None:
             AgentMessageSubmission.submission_id == submission_id,
             AgentMessageSubmission.phase == "FAILED",
         )
-        .values(phase="PREPARING", event_id=None)
+        .values(phase="PREPARING", event_id=None, pause_requested=False)
         .returning(AgentMessageSubmission.id)
     ).scalar_one_or_none()
     if retried:
@@ -173,6 +173,13 @@ def fenced(fence: DispatchFence | None) -> Iterator[None]:
         _fence.reset(token)
 
 
+def failed_before_native_append(error: DomainError) -> bool:
+    return (
+        error.code == "RUNTIME_MESSAGE_NOT_SUBMITTED"
+        and error.details.get("native_append_started") is False
+    )
+
+
 def _failure_phase(error: BaseException) -> tuple[str, str | None]:
     if not isinstance(error, DomainError):
         return "AMBIGUOUS", None
@@ -180,7 +187,9 @@ def _failure_phase(error: BaseException) -> tuple[str, str | None]:
     cursor = details.get("cursor")
     if details.get("event_persisted") is True and isinstance(cursor, str) and cursor:
         return "DELIVERED", cursor
-    if error.status < 500 and details.get("outcome_unknown") is not True:
+    if failed_before_native_append(error) or (
+        error.status < 500 and details.get("outcome_unknown") is not True
+    ):
         return "FAILED", None
     return "AMBIGUOUS", None
 

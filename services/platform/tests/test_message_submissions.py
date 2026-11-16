@@ -18,6 +18,7 @@ from flowweave.modules.users.application.security import (
     bind_principal,
     reset_principal,
 )
+from flowweave.runtime.base import RuntimeHandle
 from flowweave.shared.errors import DomainError
 
 
@@ -347,20 +348,46 @@ def test_in_flight_submission_reports_dispatching_to_a_reloaded_browser(submissi
     assert raised.value.details["event_id"] is None
 
 
-def test_definite_rejection_releases_identity_but_ambiguous_failure_does_not(submission_scope):
+@pytest.mark.parametrize(
+    "rejection",
+    [
+        DomainError("AGENT_CONVERSATION_BUSY", "busy", 409),
+        DomainError(
+            "RUNTIME_MESSAGE_NOT_SUBMITTED",
+            "read timed out",
+            503,
+            {"native_append_started": False},
+        ),
+    ],
+    ids=["conversation-busy", "pre-append-read-timeout"],
+)
+def test_definite_rejection_releases_identity_but_ambiguous_failure_does_not(
+    submission_scope, rejection
+):
     binding, sessions = submission_scope
 
     def reject(*_):
-        raise DomainError("AGENT_CONVERSATION_BUSY", "busy", 409)
+        raise rejection
 
     fence = _dispatching(sessions, binding, "rejected")
     with submissions.fenced(fence), pytest.raises(DomainError):
         submissions.dispatch(SimpleNamespace(send_message=reject), object(), "message")
     assert _status(sessions, binding, "rejected")["phase"] == "FAILED"
     with sessions() as db:
+        # A pause request on the failed dispatch must not interrupt the retry.
+        assert submissions.cancel(db, binding, "rejected") == {"cancelled": False}
+        db.commit()
+    with sessions() as db:
         submissions.begin(db, binding, "rejected")
         db.commit()
     assert _status(sessions, binding, "rejected")["phase"] == "PREPARING"
+    with submissions.fenced(fence):
+        submissions.dispatch(
+            SimpleNamespace(send_message=lambda *_: SimpleNamespace(cursor="retried-event")),
+            object(),
+            "message",
+        )
+    assert _status(sessions, binding, "rejected")["event_id"] == "retried-event"
 
     def lost(*_):
         raise DomainError("EXECUTOR_UNAVAILABLE", "timeout", 503, {"outcome_unknown": True})
@@ -390,6 +417,80 @@ def test_persisted_event_without_run_capacity_is_delivered(submission_scope):
         submissions.dispatch(SimpleNamespace(send_message=saved_without_run), object(), "m")
     assert _status(sessions, binding, "saved")["event_id"] == "saved-event"
     assert _status(sessions, binding, "saved")["phase"] == "DELIVERED"
+
+
+def test_message_preflight_failure_allows_http_retry_with_same_key(
+    client, settings, submission_scope, monkeypatch
+):
+    from flowweave.modules.agent_sessions.application import conversations
+    from flowweave.modules.agent_workspaces.application.service import (
+        ensure_default_agent_workspace,
+    )
+    from flowweave.shared.settings import settings_context
+
+    binding, sessions = submission_scope
+    with settings_context(settings), sessions() as db:
+        workspace_id = ensure_default_agent_workspace(db).id
+        item = db.get(AgentConversationBinding, binding)
+        item.workspace_id = workspace_id
+        item.host_id = workspace_id
+        db.commit()
+
+    prepared = conversations.PreparedRunningMessage(
+        workspace_id=workspace_id,
+        binding_id=binding,
+        openhands_conversation_id="native",
+        handle=RuntimeHandle("runtime", "native"),
+        content="original draft",
+        attachments=(),
+        references=(),
+        workspace_references=(),
+        annotations=(),
+        git_profile=None,
+        history_reference_ready=True,
+        answered_question=None,
+    )
+    monkeypatch.setattr(conversations, "prepare_running_message", lambda *_a, **_k: prepared)
+    monkeypatch.setattr(
+        conversations,
+        "finalize_running_message",
+        lambda _db, _prepared, result: {"accepted": True, "event_id": result.cursor},
+    )
+    attempts = iter(
+        (
+            DomainError(
+                "RUNTIME_MESSAGE_NOT_SUBMITTED",
+                "read timeout",
+                503,
+                {"native_append_started": False},
+            ),
+            SimpleNamespace(cursor="retried-event"),
+        )
+    )
+
+    def send(*_args):
+        result = next(attempts)
+        if isinstance(result, DomainError):
+            raise result
+        return result
+
+    runtime = SimpleNamespace(
+        input_readiness=lambda _: SimpleNamespace(ready=False, execution_status="running"),
+        send_message=send,
+    )
+    monkeypatch.setattr(conversations, "get_runtime", lambda: runtime)
+    endpoint = f"/api/v1/agent-workspaces/{workspace_id}/conversations/{binding}/messages"
+    headers = {"Idempotency-Key": "preflight-timeout"}
+    first = client.post(endpoint, json={"content": prepared.content}, headers=headers)
+    assert first.status_code == 503, first.text
+    assert first.json()["error"]["code"] == "RUNTIME_MESSAGE_NOT_SUBMITTED"
+    assert client.get(f"{endpoint}/preflight-timeout").json()["phase"] == "FAILED"
+    retry = client.post(endpoint, json={"content": prepared.content}, headers=headers)
+    assert retry.status_code == 202, retry.text
+    assert retry.json()["event_id"] == "retried-event"
+    duplicate = client.post(endpoint, json={"content": prepared.content}, headers=headers)
+    assert duplicate.status_code == 409, duplicate.text
+    assert duplicate.json()["error"]["details"]["event_id"] == "retried-event"
 
 
 def test_submission_status_http_is_host_authorized(client, settings, submission_scope):
