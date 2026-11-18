@@ -3428,7 +3428,7 @@ function ConversationFilePreviewDialog({ request, gallery = [], onNavigate, work
   const textPreviewable = Boolean(workspaceRequest && isTextPreviewable(workspaceRequest.path, workspaceRequest.mimeType));
   const htmlPreviewable = Boolean(workspaceRequest && isHtmlPreviewable(workspaceRequest.path, workspaceRequest.mimeType));
   const previewQuery = useQuery({
-    queryKey: sessionQueryKey(host, 'conversation-file-preview', workspaceId, previewBindingId, childParentId, draftAttachmentOwnerId, workspaceRequest?.path),
+    queryKey: sessionQueryKey(host, 'conversation-file-preview', workspaceId, previewBindingId, childParentId, draftAttachmentOwnerId, workspaceRequest?.path, fileOptions.includeHidden ? 'include-hidden' : undefined),
     queryFn: async ({ signal }) => {
       let preview = await readPreview(undefined, signal);
       while (htmlPreviewable && preview.nextOffset !== undefined) {
@@ -10723,6 +10723,11 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       // may look harmless in an Agent reply, but it is not an authorized
       // workspace target.
       setOperationError(new Error('链接目标不在当前工作目录中。'));
+      return true;
+    }
+    const attachment = sessionAttachments.find(item => item.path === path);
+    if (attachment) {
+      previewAttachment(attachment, selected?.id);
       return true;
     }
     setFilePreviewRequest({
