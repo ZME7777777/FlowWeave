@@ -2485,10 +2485,10 @@ test('Conversation attachments open in a preview dialog before the file sidebar'
     created_at: now, updated_at: now,
   };
   const attachment = {
-    filename: '需求说明.txt', mime_type: 'text/plain', byte_size: 24,
-    path: '/runtime/workspace/project/.uploads/requirements.txt',
+    filename: 'requirements.json', mime_type: 'application/json', byte_size: 36,
+    path: '/runtime/workspace/project/.uploads/attachment-preview-conversation-object--requirements.json',
   };
-  const hiddenPreviewRequests: string[] = [];
+  const attachmentContent = JSON.stringify({ description: '弹窗内可直接阅读附件内容' });
 
   await page.routeWebSocket('**/agent-workspaces/**/stream', () => undefined);
   await page.route('**/api/v1/**', async route => {
@@ -2502,14 +2502,26 @@ test('Conversation attachments open in a preview dialog before the file sidebar'
     if (path.endsWith('/conversations') && request.method() === 'GET') return json(route, { items: [conversation], next_cursor: null });
     if (path.endsWith('/events') || path.endsWith('/hydration')) {
       const eventPage = {
-      events: [{ id: 'attachment-user', event_type: 'MESSAGE', payload: { source: 'user', parent_id: '__root__', content: '请查看附件', attachments: [attachment], timestamp: now } }],
-      next_cursor: 'attachment-user', history_cursor: null, result: { status: 'COMPLETED' },
+        events: [
+          { id: 'attachment-user', event_type: 'MESSAGE', payload: { source: 'user', parent_id: '__root__', content: '请查看附件', attachments: [attachment], timestamp: now } },
+          { id: 'attachment-assistant', event_type: 'MESSAGE', payload: { source: 'agent', parent_id: 'attachment-user', content: `[查看原始附件](${attachment.path})`, timestamp: now } },
+        ],
+        next_cursor: 'attachment-assistant', history_cursor: null, result: { status: 'COMPLETED' },
       };
       return json(route, path.endsWith('/hydration') ? { events: eventPage, context: { model_name: 'test-model', window_tokens: 128_000, used_tokens: 1_024, usage_current: true }, readiness: { ready: true, execution_status: 'idle' } } : eventPage);
     }
-    if (path.endsWith('/file') && url.searchParams.get('preview') === 'true') {
-      hiddenPreviewRequests.push(url.searchParams.get('include_hidden') ?? '');
-      return route.fulfill({ status: 200, contentType: 'text/plain', headers: { 'X-Preview-Total-Bytes': '36' }, body: '弹窗内可直接阅读附件内容' });
+    if (path.endsWith('/workspace/file') && url.searchParams.get('path') === attachment.path) {
+      if (url.searchParams.get('include_hidden') !== 'true' || url.searchParams.get('binding_id') !== conversation.id) {
+        return json(route, { error: { code: 'AGENT_WORKSPACE_PATH_INVALID', message: '文件路径不在工作区范围内' } }, 422);
+      }
+      const download = url.searchParams.get('download') === 'true';
+      return route.fulfill({
+        contentType: attachment.mime_type,
+        headers: download
+          ? { 'Content-Disposition': `attachment; filename="${attachment.filename}"` }
+          : { 'X-Preview-Total-Bytes': String(Buffer.byteLength(attachmentContent)) },
+        body: attachmentContent,
+      });
     }
     if (path.endsWith('/work-directories')) return json(route, { root: { kind: 'ROOT', display_name: '根工作区', working_directory: '/runtime/workspace/project' }, items: [] });
     if (path.endsWith('/workspace')) return json(route, {
@@ -2527,28 +2539,34 @@ test('Conversation attachments open in a preview dialog before the file sidebar'
   await page.goto('/');
   await login(page);
   await page.goto('/agent/conversations/attachment-preview-conversation');
-  const attachmentButton = page.getByRole('button', {
-    name: '需求说明.txt text/plain · 24 B',
-  });
-  await attachmentButton.click();
+  const attachmentButton = page.getByRole('button', { name: 'requirements.json application/json · 36 B' });
+  const attachmentLink = page.getByRole('link', { name: '查看原始附件' });
+  await attachmentLink.click();
 
   const preview = page.getByRole('dialog', { name: '文件预览' });
   await expect(preview).toBeVisible();
-  await expect(preview.getByText('弹窗内可直接阅读附件内容')).toBeVisible();
-  await expect.poll(() => hiddenPreviewRequests).toContain('true');
+  await expect(preview.getByText('弹窗内可直接阅读附件内容', { exact: false })).toBeVisible({ timeout: 3_000 });
+  await expect(preview.getByRole('heading', { name: attachment.filename })).toBeVisible();
   await expect(page.locator('.agent-workspace-drawer')).not.toHaveClass(/tools-open/);
+  const downloadEvent = page.waitForEvent('download');
+  await preview.getByRole('link', { name: '下载' }).click();
+  const download = await downloadEvent;
+  expect(download.suggestedFilename()).toBe(attachment.filename);
+  expect(await download.failure()).toBeNull();
 
   await preview.getByRole('button', { name: '全屏预览' }).click();
   await expect(preview).toHaveClass(/fullscreen/);
   await page.keyboard.press('Escape');
   await expect(preview).toBeHidden();
 
-  await attachmentButton.click();
+  await attachmentLink.click();
   await expect(preview).toBeVisible();
   await preview.getByRole('button', { name: '在文件标签页打开' }).click();
   await expect(preview).toBeHidden();
   await expect(page.locator('.agent-workspace-drawer')).toHaveClass(/tools-open/);
   await expect(page.getByRole('button', { name: '隐藏隐藏文件和目录' })).toHaveAttribute('aria-pressed', 'true');
+  await attachmentButton.click();
+  await expect(preview.getByText('弹窗内可直接阅读附件内容', { exact: false })).toBeVisible();
 });
 
 test('Workspace file references open in a preview dialog', async ({ page }) => {
