@@ -3,7 +3,7 @@
 > 创建日期：2026-08-21
 > 状态：`FORK AUTHORITY PENDING`
 > 当前执行切片：`NONE`
-> 下一可执行切片：`FR-736`
+> 下一可执行切片：`FR-737`
 > 架构设计：`docs/flowrun-openhands-runtime-design.md`
 > Agent 工作台设计：`docs/agent-workbench-technical-design.md`
 > 子会话设计：`docs/agent-child-conversations-design.md`
@@ -135,14 +135,23 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 通过，Alembic 唯一 head 为 `0205_model_capabilities`，未变更迁移、SDK、source lock 或线上服务。
 当前切片 NONE，下一可执行 FR-736；本片不表示带子会话授权的 Fork 已解除后端限制。
 
-### FR-736 原生 Fork 独立子会话授权契约 — READY
+### FR-736 原生 Fork 独立子会话授权契约 — DONE
 
 依赖 FR-735 完成后执行。扩展固定 SDK baseline 的正式 Fork 类型及生命周期，允许为分叉装配
 新父身份的子会话工具配置，持久化／重启一致，原子拒绝错误目标身份。保留所选回复正式祖先路径，
 不复制已有子会话，不重放历史子会话动作；新配置不能管理原父或兄弟的子会话。覆盖新旧 Fork
 兼容、独立父身份、持久恢复、失败清理与实际 HTTP 契约。不得直接删除平台授权检查。
 
-### FR-737 平台授权 Fork 集成与固定 Runtime 同步 — PENDING
+SDK baseline `7f17d4b2f2955ea0545baffd5187c28803820298` 提供正式 `child_authority` 字段，
+并通过 `/server_info` 声明 `governed_conversation_fork_v1`。对受管父会话，原生服务验证目标
+会话／作用域、Runtime Session、generation、工具配置和历史边界，再将新配置随原生分叉持久化。
+所选路径上未完成的子会话工具调用会在创建前拒绝。普通分叉仍采用既有 API。
+
+定向回归 **26 passed**，含真实 Uvicorn TCP 请求、缺失和错误授权的拒绝、相同 ID 重复冲突、
+原会话与新会话配置隔离、原生持久重载、正式事件边界和未完成动作拒绝。Ruff 与 diff 检查通过。
+另一次较宽的 macOS 测试在既有远程 SDK WebSocket 订阅等待超时，未算入通过数。
+
+### FR-737 平台授权 Fork 集成与固定 Runtime 同步 — READY
 
 依赖 FR-736 DONE。平台为目标 binding 新建冻结父能力，通过正式 Fork 契约装配到目标；
 保留源目录版本、治理版本、两宿主与幂等身份校验，并覆盖成功、重试、授权失败及历史边界。
