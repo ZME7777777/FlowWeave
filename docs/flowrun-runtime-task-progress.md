@@ -1,9 +1,9 @@
 # FlowRun OpenHands Runtime 重构进度
 
 > 创建日期：2026-08-21
-> 状态：`CHILD CONVERSATIONS COMPLETE`
+> 状态：`FORK AUTHORITY PENDING`
 > 当前执行切片：`NONE`
-> 下一可执行切片：`NONE`
+> 下一可执行切片：`FR-736`
 > 架构设计：`docs/flowrun-openhands-runtime-design.md`
 > Agent 工作台设计：`docs/agent-workbench-technical-design.md`
 > 子会话设计：`docs/agent-child-conversations-design.md`
@@ -92,6 +92,45 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 放到 FR-12；普通切片即使涉及安全或迁移，也只实现代码并做基础语法检查。
 
 ## 6. 任务清单
+
+### FR-735 Fork 创建即时反馈与异步来源隔离 — DONE
+
+本次用户要求从指定回复原生 Fork，分叉应具有独立子会话授权，并在后台创建期间立即显示置灰记录。
+按最小独立验收边界拆分：本片先实现 Web 创建反馈，依赖现有 FR-28／FR-86 原生 Fork 入口；
+两项前置均为 DONE。确认后在原工作区左侧会话列表显示不可打开的创建记录；成功以后端 binding
+替换，失败保留可移除的失败提示。请求冻结来源 binding／event／工作区，切换页面后的迟到回调
+不得操作新会话。现有服务端子会话授权检查保持，不能将 UI 反馈完成视为授权 Fork 已可用。
+
+后续 FR-736 负责原生 Fork 新父授权契约，FR-737 再接入平台及 Runtime 基线同步验收。
+原有未提交阶段说明样式、E2E 与浏览器设计文档属于已有工作，本片保留且不纳入提交。
+
+实现：确认窗口通过后立即在源工作区顶部添加置灰行与加载动画，展开源工作区及会话侧栏，滚动
+到新记录；占位不伪造服务端 binding，不支持打开、拖拽或会话菜单。同步锁覆盖确认窗口及请求，
+防止重复点击。成功后用正式结果展示正常行，并在列表未追上时保留该结果，后续按 binding 去重。
+失败显示可移除的失败行及原请求错误，不自动重复提交；切换 binding 后成功不抢路由，失败不污染
+当前会话。占位记录仅为当前页面的交互状态，刷新后的会话事实仍完全来自服务端。
+
+验收：Web typecheck 通过；新增六项真实 Chromium 用例及三项既有定向回归共 **9 passed**。
+覆盖根／目录归属、收起侧栏与分组自动展开、占位置灰且禁用、重复点击、旧列表下成功记录保留、
+正式历史截断、成功去重及刷新、取消、失败记录移除、切换 binding 后成功／失败回调隔离。
+已检查根／目录两张浏览器截图。受影响 ESLint 无新增问题；原有 `startGoalFromComposer` 的
+`bootstrap` Hook 依赖告警在 HEAD 与工作树均存在，本片保留。`git diff --check` 与状态唯一性
+通过，Alembic 唯一 head 为 `0205_model_capabilities`，未变更迁移、SDK、source lock 或线上服务。
+当前切片 NONE，下一可执行 FR-736；本片不表示带子会话授权的 Fork 已解除后端限制。
+
+### FR-736 原生 Fork 独立子会话授权契约 — READY
+
+依赖 FR-735 完成后执行。扩展固定 SDK baseline 的正式 Fork 类型及生命周期，允许为分叉装配
+新父身份的子会话工具配置，持久化／重启一致，原子拒绝错误目标身份。保留所选回复正式祖先路径，
+不复制已有子会话，不重放历史子会话动作；新配置不能管理原父或兄弟的子会话。覆盖新旧 Fork
+兼容、独立父身份、持久恢复、失败清理与实际 HTTP 契约。不得直接删除平台授权检查。
+
+### FR-737 平台授权 Fork 集成与固定 Runtime 同步 — PENDING
+
+依赖 FR-736 DONE。平台为目标 binding 新建冻结父能力，通过正式 Fork 契约装配到目标；
+保留源目录版本、治理版本、两宿主与幂等身份校验，并覆盖成功、重试、授权失败及历史边界。
+同步 source lock／不可变归档／构建身份，验证固定镜像及实际 generation，按活跃会话门禁
+与授权要求完成独立 Runtime replacement 和原会话恢复后才可宣称线上可用。
 
 ### FIX-WORKSPACE-IMAGE-HANDOFF Agent 工作区手动切换镜像 — DONE
 

@@ -919,3 +919,7 @@ body[data-agent-workspace-snap=hidden] .agent-workspace-drawer{opacity:.72}
 .agent-diff-scroll-mark.modification{--diff-mark-color:#3278bc}
 .agent-diff-scroll-mark.conflict{--diff-mark-color:#c53c46}
 .agent-diff-scroll-mark:hover,.agent-diff-scroll-mark:focus-visible{z-index:1;outline:1px solid #36463d;outline-offset:1px}
+
+.agent-workspace-fork-creation .agent-workspace-conversation-select:disabled{opacity:.55;cursor:progress}
+.agent-workspace-fork-creation .agent-workspace-conversation-select small{display:block;margin-top:2px;font-size:10px;line-height:1.2}
+.agent-workspace-fork-creation[aria-busy=false] .agent-workspace-conversation-select:disabled{cursor:default}

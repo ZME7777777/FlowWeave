@@ -1468,6 +1468,22 @@ function conversationScopeKey(conversation: AgentConversation): string {
   return conversation.work_directory_id ?? '__root__';
 }
 
+interface ConversationForkRequest {
+  key: string;
+  workspaceId: string;
+  bindingId: string;
+  eventId: string;
+  title: string;
+  workDirectoryId?: string | null;
+  scope: string;
+}
+
+interface ConversationForkCreation {
+  request: ConversationForkRequest;
+  result?: AgentConversation;
+  error?: Error;
+}
+
 function readPinnedConversationOrder(storageKey: string | undefined): string[] {
   if (!storageKey) return [];
   try {
@@ -5147,6 +5163,9 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   const foregroundRecoveryFrame = useRef<number | undefined>(undefined);
   const handledForegroundRecoverySignal = useRef(0);
   const [pendingCreatedId, setPendingCreatedId] = useState<string>();
+  const [forkCreations, setForkCreations] = useState<ConversationForkCreation[]>([]);
+  const forkRequestLocked = useRef(false);
+  const pendingForkRevealKey = useRef<string | undefined>(undefined);
   const [pendingMigratedSend, setPendingMigratedSend] = useState<BoundQueuedMessage>();
   const [conversationDraft, setConversationDraft] = useState<ConversationDraft | undefined>(() => initialBootstrapRecovery.current?.draft ?? initialConversationDraft.current?.draft);
   const [recoverableConversationDrafts, setRecoverableConversationDrafts] = useState<Record<string, ConversationDraftRecovery>>({});
@@ -5773,6 +5792,20 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   const providersQuery = useQuery({ queryKey: ['model-providers'], queryFn: api.providers, enabled: Boolean(workspace && features.modelSelection) });
   const capabilityCatalogQuery = useQuery({ queryKey: sessionQueryKey(host, 'capability-catalog'), queryFn: api.capabilities, enabled: Boolean(workspace && features.capabilities) });
   const familyDeletionScope = JSON.stringify([sidebarUserId, host.id, workspace?.id]);
+  const forkCreationScope = useRef(familyDeletionScope);
+  forkCreationScope.current = familyDeletionScope;
+  const visibleForkCreations = useMemo(
+    () => forkCreations.filter(item => item.request.scope === familyDeletionScope),
+    [familyDeletionScope, forkCreations],
+  );
+  useLayoutEffect(() => {
+    const key = pendingForkRevealKey.current;
+    if (!key || sidebarListMode !== 'workspaces' || conversationRailCollapsed) return;
+    const row = sidebarListRef.current?.querySelector<HTMLElement>(`[data-fork-request-id="${CSS.escape(key)}"]`);
+    if (!row || row.closest('[hidden]')) return;
+    row.scrollIntoView({ block: 'nearest' });
+    pendingForkRevealKey.current = undefined;
+  }, [collapsedConversationGroups, conversationRailCollapsed, sidebarListMode, visibleForkCreations]);
   const [familyDeletionsByScope, setFamilyDeletionsByScope] = useState<Record<string, Record<string, AgentConversation>>>({});
   const familyDeletions = useMemo(() => familyDeletionsByScope[familyDeletionScope] ?? {}, [familyDeletionScope, familyDeletionsByScope]);
   const setFamilyDeletions = useCallback((change: (current: Record<string, AgentConversation>) => Record<string, AgentConversation>) => {
@@ -5842,12 +5875,25 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     });
   }, [deletingBindings, deletionReads, setFamilyDeletions]);
   const conversations = useMemo(() => {
-    const values = new Map(listedConversations.map(item => [item.id, item]));
+    // Keep the confirmed fork visible while a stale first page catches up.
+    // Pending UI records never enter the server conversation projection.
+    const values = new Map(visibleForkCreations.flatMap(item => item.result
+      && !optimisticallyRemovedConversationIds.has(item.result.id)
+      && !archivedDirectoryIds.has(item.result.work_directory_id ?? '')
+      ? [[item.result.id, item.result] as const] : []));
+    for (const item of listedConversations) values.set(item.id, item);
     for (const item of Object.values(familyDeletions)) {
       if (!optimisticallyRemovedConversationIds.has(item.id)) values.set(item.id, item);
     }
     return [...values.values()];
-  }, [familyDeletions, listedConversations, optimisticallyRemovedConversationIds]);
+  }, [archivedDirectoryIds, familyDeletions, listedConversations, optimisticallyRemovedConversationIds, visibleForkCreations]);
+  useEffect(() => {
+    const listedIds = new Set(listedConversations.map(item => item.id));
+    setForkCreations(current => {
+      const next = current.filter(item => item.request.scope !== familyDeletionScope || !item.result || !listedIds.has(item.result.id));
+      return next.length === current.length ? current : next;
+    });
+  }, [familyDeletionScope, listedConversations]);
   const conversationsById = useMemo(
     () => new Map(conversations.map(item => [item.id, item])),
     [conversations],
@@ -9865,12 +9911,51 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       return current.filter(item => item.id !== id);
     });
   }, [removePendingAttachmentFromScope]);
-  const fork = useMutation({ mutationFn: (eventId: string) => api.forkConversation(workspace!.id, selected!.id, eventId), onSuccess: value => {
-    if (!workspace) return;
-    setPendingCreatedId(value.id);
-    void queryClient.invalidateQueries({ queryKey: sessionQueryKey(host, 'conversations', workspace.id) });
-    onNavigate(conversationPath(value.id));
-  }, onError: error => reportOperationError(selected?.id, error) });
+  const fork = useMutation({
+    mutationFn: (request: ConversationForkRequest) => api.forkConversation(request.workspaceId, request.bindingId, request.eventId),
+    onMutate: request => {
+      setForkCreations(current => [...current, { request }]);
+      if (request.scope !== forkCreationScope.current) return;
+      pendingForkRevealKey.current = request.key;
+      setOperationError(undefined);
+      setSidebarListMode('workspaces');
+      setConversationRailCollapsed(false);
+      updateSidebarCollapse(current => ({ ...current, groups: current.groups.filter(id => id !== (request.workDirectoryId ?? 'root')) }));
+    },
+    onSuccess: (value, request) => {
+      setForkCreations(current => current.map(item => item.request.key === request.key ? { request, result: value } : item));
+      if (request.scope !== forkCreationScope.current) return;
+      queryClient.setQueryData(sessionQueryKey(host, 'conversation', request.workspaceId, value.id), value);
+      void queryClient.invalidateQueries({ queryKey: sessionQueryKey(host, 'conversations', request.workspaceId) });
+      // Choosing another conversation while the fork is creating must not
+      // let the old callback take over that new conversation's route.
+      if (activeComposerScope.current !== request.bindingId) return;
+      setPendingCreatedId(value.id);
+      setSidebarRevealBindingId(value.id);
+      onNavigate(conversationPath(value.id));
+    },
+    onError: (error, request) => {
+      setForkCreations(current => current.map(item => item.request.key === request.key ? { request, error } : item));
+      if (request.scope === forkCreationScope.current) reportOperationError(request.bindingId, error);
+    },
+    onSettled: () => { forkRequestLocked.current = false; },
+  });
+  const requestFork = (eventId: string) => {
+    if (!workspace || !selected || forkRequestLocked.current) return;
+    forkRequestLocked.current = true;
+    const request: ConversationForkRequest = {
+      key: randomId(), workspaceId: workspace.id, bindingId: selected.id, eventId,
+      title: `Fork · ${selected.display_title || '会话'}`,
+      workDirectoryId: selected.work_directory_id, scope: familyDeletionScope,
+    };
+    const directoryName = selected.work_directory_id
+      ? workDirectories.find(directory => directory.id === selected.work_directory_id)?.display_name ?? '当前工作区'
+      : '节点工作目录';
+    void dialog.confirm({ title: '从此处分叉会话？', message: `将保留当前会话在“${directoryName}”中的工作目录和截至此回复的历史记录，创建一条可独立继续的新会话。源会话不会被修改。`, confirmLabel: '创建分叉会话' }).then(confirmed => {
+      if (!confirmed || request.scope !== forkCreationScope.current) { forkRequestLocked.current = false; return; }
+      fork.mutate(request);
+    });
+  };
   const condense = useMutation({
     mutationFn: ({ workspaceId, bindingId }: { workspaceId: string; bindingId: string }) => api.condenseConversation(workspaceId, bindingId),
     onMutate: request => {
@@ -11017,6 +11102,16 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   const pendingBootstrapItem = pendingBootstrap
     ? <button className={pendingBootstrap.draft.id === conversationDraft?.id ? 'active' : ''} aria-current={pendingBootstrap.draft.id === conversationDraft?.id ? 'page' : undefined} aria-label={`${pendingConversationName(pendingBootstrap.message)}，正在创建会话`}><LoaderCircle className="conversation-activity-spin" size={13}/><span><b>{pendingConversationName(pendingBootstrap.message)}</b><small>正在创建会话</small></span><ChevronRight size={13}/></button>
     : null;
+  const pendingForkItems = (workDirectoryId?: string) => visibleForkCreations
+    .filter(item => !item.result && (item.request.workDirectoryId ?? undefined) === workDirectoryId)
+    .map(({ request, error }) => <div key={request.key} className="agent-workspace-conversation agent-workspace-fork-creation" role="status" aria-live="polite" aria-busy={!error} data-fork-request-id={request.key}>
+      <button type="button" className="agent-workspace-conversation-select" disabled aria-label={`${request.title}，${error ? '分叉创建失败' : '正在创建分叉会话'}`} title={error?.message}>
+        <span><b>{request.title}</b><small>{error ? '分叉创建失败' : '正在创建分叉会话'}</small></span>
+      </button>
+      {error
+        ? <button type="button" className="agent-workspace-conversation-sync" aria-label={`移除失败的分叉记录 ${request.title}`} title="移除失败记录" onClick={() => setForkCreations(current => current.filter(item => item.request.key !== request.key))}><X size={14}/></button>
+        : <LoaderCircle className="agent-workspace-conversation-running" aria-hidden="true" size={14}/>}
+    </div>);
   const recoverableDraftItem = (workDirectoryId: string | undefined, displayName: string) => {
     const recovery = recoverableConversationDrafts[workDirectoryId ?? 'root'];
     if (!recovery || pendingBootstrap?.draft.id === recovery.draft.id) return null;
@@ -11344,10 +11439,10 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
           ? <section className="agent-workspace-activity" aria-label="活动会话"><header><div><span className="eyebrow">ACTIVITY</span><b>活动</b></div><button type="button" aria-label="返回工作区列表" title="返回工作区列表" onClick={() => { setActivityPreviewBindingId(undefined); setSidebarListMode('workspaces'); }}><ArrowLeft size={15}/></button></header>{activityConversations.length ? activityConversations.map(item => conversationRow(item, [], { allowDrag: false, workspaceName: activityWorkspaceName(item), onSelect: () => previewActivityConversation(item.id), onDoubleClick: () => openActivityConversation(item.id), onMarkRead: () => markConversationRead(item.id) })) : <p>没有正在运行或未读的会话。</p>}</section>
           : <>{pinnedConversations.length > 0 && <section className={`agent-workspace-pinned${pinnedConversationsCollapsed ? ' collapsed' : ''}`} aria-label="置顶会话"><header><button type="button" aria-label={`${pinnedConversationsCollapsed ? '展开' : '收起'}置顶会话`} aria-expanded={!pinnedConversationsCollapsed} aria-controls="agent-workspace-pinned-content" onClick={() => setPinnedConversationsCollapsed(!pinnedConversationsCollapsed)}><Pin size={13}/><span>置顶</span></button></header><div id="agent-workspace-pinned-content" hidden={pinnedConversationsCollapsed}>{pinnedConversations.map(item => conversationRow(item, pinnedConversations))}</div></section>}
             <WorkspaceConversationGroup groupId="root" label="根工作区" conversationCount={rootConversations.length} hasMore={Boolean(conversationPagesByScope.__root__?.next_cursor)} loadingMore={loadingConversationScope === '__root__'} onLoadMore={() => loadMoreConversations('__root__')} collapsed={collapsedConversationGroups.has('root')} onCollapsedChange={collapsed => setConversationGroupCollapsed('root', collapsed)} revealConversationIndex={routedRootConversationIndex >= 0 ? routedRootConversationIndex : undefined} onRevealConversation={completeSidebarReveal} canCreateConversation={canOpenConversation} onCreateConversation={() => openConversationDraft({ displayName: '根工作区' }, { restoreRecovery: true, selectStandaloneRoot: true })} onConfigureSession={runtimeWritable ? () => { setWorkspaceSessionConfigurationScope(null); setWorkspaceSessionConfigurationOpen(true); } : undefined} restoredConversationCount={restoredConversationCounts.root ?? 0} onRestoredConversationsVisible={() => markRestoredConversationsVisible('root')}>
-              {visibleCount => <>{pendingBootstrapItem && !pendingBootstrap?.draft.workDirectoryId ? pendingBootstrapItem : recoverableDraftItem(undefined, '根工作区')}{rootConversations.slice(0, visibleCount).map(item => conversationRow(item, rootConversations))}</>}
+              {visibleCount => <>{pendingForkItems()}{pendingBootstrapItem && !pendingBootstrap?.draft.workDirectoryId ? pendingBootstrapItem : recoverableDraftItem(undefined, '根工作区')}{rootConversations.slice(0, visibleCount).map(item => conversationRow(item, rootConversations))}</>}
             </WorkspaceConversationGroup>
             {features.workDirectories && workDirectories.map(directory => { const group = conversationsForDirectory(directory.id); const routeIndex = sidebarReveal.expandCollapsed || !collapsedConversationGroups.has(directory.id) ? group.findIndex(item => item.id === pendingSidebarRevealBindingId) : -1; return <WorkspaceConversationGroup key={directory.id} groupId={directory.id} label={directory.display_name} conversationCount={group.length} hasMore={Boolean(conversationPagesByScope[directory.id]?.next_cursor)} loadingMore={loadingConversationScope === directory.id} onLoadMore={() => loadMoreConversations(directory.id)} draggable dragging={draggedWorkDirectoryId === directory.id} dropPosition={workDirectoryDropTarget?.id === directory.id ? (workDirectoryDropTarget.after ? 'after' : 'before') : undefined} onPointerDragStart={event => startPointerWorkDirectoryDrag(event, directory.id)} collapsed={collapsedConversationGroups.has(directory.id)} onCollapsedChange={collapsed => setConversationGroupCollapsed(directory.id, collapsed)} revealConversationIndex={routeIndex >= 0 ? routeIndex : undefined} onRevealConversation={completeSidebarReveal} canCreateConversation={canOpenConversation} onCreateConversation={() => openConversationDraft({ workDirectoryId: directory.id, displayName: directory.display_name }, { restoreRecovery: true })} onConfigureSession={runtimeWritable ? () => { setWorkspaceSessionConfigurationScope(directory.id); setWorkspaceSessionConfigurationOpen(true); } : undefined} onEdit={api.updateWorkDirectory && runtimeWritable ? () => setWorkDirectoryEditor(directory) : undefined} onArchive={api.archiveWorkDirectory && runtimeWritable ? () => void archiveWorkDirectory(directory) : undefined} onDetach={api.deleteWorkDirectory && runtimeWritable ? () => void removeWorkDirectory(directory, true) : undefined} onDelete={api.deleteWorkDirectory && runtimeWritable ? () => void removeWorkDirectory(directory) : undefined} restoredConversationCount={restoredConversationCounts[directory.id] ?? 0} onRestoredConversationsVisible={() => markRestoredConversationsVisible(directory.id)}>
-              {visibleCount => <>{pendingBootstrapItem && pendingBootstrap?.draft.workDirectoryId === directory.id ? pendingBootstrapItem : recoverableDraftItem(directory.id, directory.display_name)}{group.slice(0, visibleCount).map(item => conversationRow(item, group))}</>}
+              {visibleCount => <>{pendingForkItems(directory.id)}{pendingBootstrapItem && pendingBootstrap?.draft.workDirectoryId === directory.id ? pendingBootstrapItem : recoverableDraftItem(directory.id, directory.display_name)}{group.slice(0, visibleCount).map(item => conversationRow(item, group))}</>}
             </WorkspaceConversationGroup>; })}<div ref={workspaceGroupAnchorSpacer} aria-hidden="true"/></>}
       </div>
       {features.capabilities && (selected || features.draftCapabilitySelection) && <footer className="agent-workbench-rail-footer"><button type="button" title={selected ? '会话配置' : '新会话配置'} aria-label={selected ? '会话配置' : '新会话配置'} disabled={selected ? !canWrite : !runtimeWritable} onClick={() => setCapabilityManagerOpen(true)}><Boxes size={13}/><span><b>会话配置</b></span><ChevronRight size={12}/></button></footer>}
@@ -11400,7 +11495,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
         condensationPending={selectedCondensing}
         condensationStartedAt={condensationStatus?.bindingId === selected?.id ? condensationStatus?.startedAt : undefined}
         onRewrite={selected && canWrite && features.rewrite ? requestRewrite : undefined}
-        onFork={canFork ? eventId => { if (fork.isPending) return; const directoryName = selected?.work_directory_id ? workDirectories.find(directory => directory.id === selected.work_directory_id)?.display_name ?? '当前工作区' : '节点工作目录'; void dialog.confirm({ title: '从此处分叉会话？', message: `将保留当前会话在“${directoryName}”中的工作目录和截至此回复的历史记录，创建一条可独立继续的新会话。源会话不会被修改。`, confirmLabel: '创建分叉会话' }).then(confirmed => { if (confirmed) fork.mutate(eventId); }); } : undefined}
+        onFork={canFork ? requestFork : undefined}
         onOpenAttachment={features.attachments ? previewAttachment : undefined}
         attachmentImageUrl={attachment => workspace && selected
           ? fileUrl(workspace.id, attachment.path, { bindingId: selected.id, download: false })
