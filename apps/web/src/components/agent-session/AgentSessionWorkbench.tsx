@@ -1484,6 +1484,10 @@ interface ConversationForkCreation {
   error?: Error;
 }
 
+function conversationForkLockKey(request: Pick<ConversationForkRequest, 'scope' | 'bindingId'>): string {
+  return JSON.stringify([request.scope, request.bindingId]);
+}
+
 function readPinnedConversationOrder(storageKey: string | undefined): string[] {
   if (!storageKey) return [];
   try {
@@ -5164,7 +5168,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   const handledForegroundRecoverySignal = useRef(0);
   const [pendingCreatedId, setPendingCreatedId] = useState<string>();
   const [forkCreations, setForkCreations] = useState<ConversationForkCreation[]>([]);
-  const forkRequestLocked = useRef(false);
+  const forkRequestLocks = useRef(new Set<string>());
   const pendingForkRevealKey = useRef<string | undefined>(undefined);
   const [pendingMigratedSend, setPendingMigratedSend] = useState<BoundQueuedMessage>();
   const [conversationDraft, setConversationDraft] = useState<ConversationDraft | undefined>(() => initialBootstrapRecovery.current?.draft ?? initialConversationDraft.current?.draft);
@@ -9938,21 +9942,23 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       setForkCreations(current => current.map(item => item.request.key === request.key ? { request, error } : item));
       if (request.scope === forkCreationScope.current) reportOperationError(request.bindingId, error);
     },
-    onSettled: () => { forkRequestLocked.current = false; },
+    onSettled: (_value, _error, request) => { forkRequestLocks.current.delete(conversationForkLockKey(request)); },
   });
   const requestFork = (eventId: string) => {
-    if (!workspace || !selected || forkRequestLocked.current) return;
-    forkRequestLocked.current = true;
+    if (!workspace || !selected) return;
     const request: ConversationForkRequest = {
       key: randomId(), workspaceId: workspace.id, bindingId: selected.id, eventId,
       title: `Fork · ${selected.display_title || '会话'}`,
       workDirectoryId: selected.work_directory_id, scope: familyDeletionScope,
     };
+    const lockKey = conversationForkLockKey(request);
+    if (forkRequestLocks.current.has(lockKey)) return;
+    forkRequestLocks.current.add(lockKey);
     const directoryName = selected.work_directory_id
       ? workDirectories.find(directory => directory.id === selected.work_directory_id)?.display_name ?? '当前工作区'
       : '节点工作目录';
     void dialog.confirm({ title: '从此处分叉会话？', message: `将保留当前会话在“${directoryName}”中的工作目录和截至此回复的历史记录，创建一条可独立继续的新会话。源会话不会被修改。`, confirmLabel: '创建分叉会话' }).then(confirmed => {
-      if (!confirmed || request.scope !== forkCreationScope.current) { forkRequestLocked.current = false; return; }
+      if (!confirmed || request.scope !== forkCreationScope.current) { forkRequestLocks.current.delete(lockKey); return; }
       fork.mutate(request);
     });
   };

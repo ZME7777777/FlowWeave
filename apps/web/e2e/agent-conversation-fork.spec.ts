@@ -17,6 +17,8 @@ async function openForkWorkspace(page: Page, workDirectoryId?: string) {
   let includeForkInList = false;
   let completeFork!: () => void;
   const forkGate = new Promise<void>(resolve => { completeFork = resolve; });
+  let completeOtherFork!: () => void;
+  const otherForkGate = new Promise<void>(resolve => { completeOtherFork = resolve; });
   const writes: { bindingId: string; eventId: string }[] = [];
   const source = {
     id: 'source-conversation', display_title: '原会话', title_state: 'MANUAL', lifecycle: 'ACTIVE',
@@ -25,6 +27,7 @@ async function openForkWorkspace(page: Page, workDirectoryId?: string) {
   };
   const other = { ...source, id: 'other-conversation', display_title: '其他会话' };
   const fork = { ...source, id: 'fork-conversation', display_title: 'Fork · 原会话' };
+  const otherFork = { ...other, id: 'other-fork-conversation', display_title: 'Fork · 其他会话' };
   let failure = false;
   await page.routeWebSocket('**/agent-workspaces/**/stream', () => undefined);
   await page.route('**/api/v1/**', async route => {
@@ -46,11 +49,12 @@ async function openForkWorkspace(page: Page, workDirectoryId?: string) {
       return json(route, { items: directory === workDirectoryId ? [...(includeForkInList ? [fork] : []), source, other] : [], next_cursor: null });
     }
     if (path.endsWith('/fork')) {
-      writes.push({ bindingId: path.split('/').at(-2)!, eventId: request.postDataJSON().event_id });
-      await forkGate;
-      return failure
+      const bindingId = path.split('/').at(-2)!;
+      writes.push({ bindingId, eventId: request.postDataJSON().event_id });
+      await (bindingId === other.id ? otherForkGate : forkGate);
+      return failure && bindingId === source.id
         ? json(route, { error: { code: 'AGENT_CHILD_PARENT_FORK_UNSUPPORTED', message: '当前子会话父能力不能复制到分叉会话' } }, 409)
-        : json(route, fork, 201);
+        : json(route, bindingId === other.id ? otherFork : fork, 201);
     }
     if (path.endsWith('/hydration')) return json(route, {
       events: { events: path.includes('/fork-conversation/') ? events.slice(0, 2) : events, next_cursor: null, history_cursor: null, result: { status: 'COMPLETED' } },
@@ -65,7 +69,7 @@ async function openForkWorkspace(page: Page, workDirectoryId?: string) {
     if (path.endsWith('/workspace')) return json(route, { root: '/runtime/workspace/project', scope: { kind: 'ROOT', display_name: '根工作区' }, working_directory: '/runtime/workspace/project', files: [], repositories: [], runtime: {}, ide: { gateway: { supported: false } } });
     if (path.endsWith('/model-providers')) return json(route, [{ id: 'provider-1', name: '测试供应商', connection_state: 'CONNECTED', available_for_nodes: true, models: [{ model_name: 'model-1', enabled: true, is_default: true }] }]);
     if (path.endsWith('/website-credentials') || path.endsWith('/capabilities') || path.endsWith('/user-configurable-capabilities') || path.endsWith('/capability-collections')) return json(route, []);
-    if (/\/conversations\/[^/]+$/.test(path)) return json(route, path.endsWith('/fork-conversation') ? fork : path.endsWith('/other-conversation') ? other : source);
+    if (/\/conversations\/[^/]+$/.test(path)) return json(route, path.endsWith('/other-fork-conversation') ? otherFork : path.endsWith('/fork-conversation') ? fork : path.endsWith('/other-conversation') ? other : source);
     return json(route, { error: { code: 'RESOURCE_NOT_FOUND', message: 'not found' } }, 404);
   });
   await page.goto('/', { waitUntil: 'domcontentloaded' });
@@ -78,6 +82,7 @@ async function openForkWorkspace(page: Page, workDirectoryId?: string) {
   return {
     writes,
     resolve: () => completeFork(),
+    resolveOther: () => completeOtherFork(),
     fail: () => { failure = true; completeFork(); },
     publish: () => { includeForkInList = true; },
   };
@@ -167,4 +172,49 @@ test('cancelling fork confirmation creates neither a placeholder nor a request',
   await expect(page.getByRole('button', { name: 'Fork · 原会话，正在创建分叉会话', exact: true })).toBeVisible();
   server.resolve();
   await expect(page).toHaveURL(/\/agent\/conversations\/fork-conversation$/);
+});
+
+test('fork locks each source conversation independently across replies and selection changes', async ({ page }) => {
+  const server = await openForkWorkspace(page);
+  await startFork(page);
+  await page.getByRole('button', { name: '其他会话', exact: true }).click();
+  await startFork(page);
+  await expect(page.getByRole('button', { name: 'Fork · 原会话，正在创建分叉会话', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Fork · 其他会话，正在创建分叉会话', exact: true })).toBeDisabled();
+  const forkButtons = page.getByRole('button', { name: '从此处分叉会话', exact: true });
+  await expect(forkButtons).toHaveCount(2);
+  await forkButtons.last().click();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await page.getByRole('button', { name: '原会话', exact: true }).click();
+  await forkButtons.last().click();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  expect(server.writes).toEqual([
+    { bindingId: 'source-conversation', eventId: 'reply-1' },
+    { bindingId: 'other-conversation', eventId: 'reply-1' },
+  ]);
+  // Completing B only releases B's lock; A still rejects duplicate clicks.
+  server.resolveOther();
+  await expect(page.getByRole('button', { name: 'Fork · 其他会话', exact: true })).toBeEnabled();
+  await forkButtons.last().click();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  expect(server.writes).toHaveLength(2);
+  await expect(page).toHaveURL(/\/agent\/conversations\/source-conversation$/);
+  server.resolve();
+  await expect(page).toHaveURL(/\/agent\/conversations\/fork-conversation$/);
+  await expect(page.locator('[data-fork-request-id]')).toHaveCount(0);
+  // Completing A permits another explicit fork from the original source.
+  await page.getByRole('button', { name: '原会话', exact: true }).click();
+  await forkButtons.first().click();
+  await expect(page.getByRole('alertdialog')).toBeVisible();
+  await page.getByRole('alertdialog').getByRole('button', { name: '取消', exact: true }).click();
+});
+
+test('a failed fork releases its source lock for another explicit attempt', async ({ page }) => {
+  const server = await openForkWorkspace(page);
+  await startFork(page);
+  server.fail();
+  await expect(page.getByRole('button', { name: 'Fork · 原会话，分叉创建失败', exact: true })).toBeDisabled();
+  await startFork(page);
+  await expect.poll(() => server.writes.length).toBe(2);
+  await expect(page.getByRole('button', { name: 'Fork · 原会话，分叉创建失败', exact: true })).toHaveCount(2);
 });
