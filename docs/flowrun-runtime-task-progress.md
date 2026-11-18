@@ -169,8 +169,16 @@ Web 类型检查、SDK TypeScript 构建、新增 Ruff 问题核对和 diff 检�
 286 passed / 10 skipped，既有子会话 prepare 超时测试在两次运行的不同参数上未通过；
 定向 Fork 测试和实际镜像验证通过。Alembic 唯一 head 为 `0205_model_capabilities`。
 
-按用户要求，本地切片至此全部完成。生产发布、独立 Runtime replacement 和线上验收留待另行执行。
-带子会话授权的旧镜像仍无法使用该功能。
+2026-11-18 已发布 FlowWeave `d5df2f054f76ef23f8312ba0fad9e4edc13ccf75`。
+迁移退出码为 0，Web、API、stream-api、Worker 和 Runtime Provider 运行在该提交；
+公开健康检查、会话直达路由和静态资源路径验证通过。已验证 Linux amd64 镜像
+`sha256:47a3caefe863266e48a354bae7c348fa4013e0eff4ae0332991972cbdcf52acf`，
+配置的工作区镜像引用已解析到该镜像。服务器上的契约探针核对了上述 SDK commit、归档 SHA-256
+以及 `governed_conversation_fork_v1`。
+
+存量工作区 Runtime 同步待确认。目标工作区仍运行第 63 代；服务器侧原生状态备份已验证，
+原会话 binding、工作目录版本、原生事件 HEAD、最新窗口 81 条正式事件与输入 readiness
+均已在线核对。取得目标工作区替换授权并验收新版 active generation 后，带子会话授权的原会话才能使用 Fork。
 
 ### FIX-WORKSPACE-IMAGE-HANDOFF Agent 工作区手动切换镜像 — DONE
 
