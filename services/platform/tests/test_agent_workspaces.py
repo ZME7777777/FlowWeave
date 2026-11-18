@@ -6231,7 +6231,7 @@ def test_agent_workspace_forks_at_native_event(settings, db_session_factory, mon
             del expected
             return RuntimeConversationIdentity(
                 conversation_id=handle.conversation_id,
-                workspace_working_dir="/runtime/workspace/project",
+                workspace_working_dir=handle.working_directory or handle.workspace_root,
                 persistence_dir=(
                     f"/runtime/state/conversations/{handle.conversation_id.replace('-', '')}"
                 ),
@@ -6273,10 +6273,15 @@ def test_agent_workspace_forks_at_native_event(settings, db_session_factory, mon
         ),
     )
     runtime = ForkRuntime()
-    with settings_context(settings), db_session_factory() as db, runtime_context(runtime):
+    with (
+        settings_context(settings),
+        tenant_user(FLOWWEAVE_USER_ID),
+        db_session_factory() as db,
+        runtime_context(runtime),
+    ):
         workspace = _ready_workspace_for_conversation(db)
-        project_root = _agent_project_root(settings, db, workspace)
-        (project_root / "backend").mkdir()
+        project_root = _agent_project_root(settings, db, workspace) / "users" / FLOWWEAVE_USER_ID
+        (project_root / "backend").mkdir(parents=True)
         directory = work_directories.create_work_directory(
             db, workspace.id, "后端服务", ("backend",)
         )
@@ -6286,7 +6291,10 @@ def test_agent_workspace_forks_at_native_event(settings, db_session_factory, mon
         source_binding = db.get(AgentConversationBinding, source["id"])
         assert source_binding is not None
         source_binding.work_directory_version_id = directory["current_version"]["id"]
-        source_binding.working_directory = "/runtime/workspace/project/backend"
+        source_binding.working_directory = (
+            f"/runtime/workspace/project/users/{FLOWWEAVE_USER_ID}/backend"
+        )
+        source_binding.streaming_callback_ready = False
         db.flush()
         conversations.switch_conversation_model(
             db,
@@ -6296,7 +6304,6 @@ def test_agent_workspace_forks_at_native_event(settings, db_session_factory, mon
             "fork-model",
             "high",
         )
-        source_binding.streaming_callback_ready = False
         fork = conversations.fork_conversation(
             db, workspace.id, source["id"], "assistant-event", None, "fork-key"
         )
@@ -6308,13 +6315,14 @@ def test_agent_workspace_forks_at_native_event(settings, db_session_factory, mon
         assert fork["streaming_callback_ready"] is False
         assert fork["work_directory_version_id"] == directory["current_version"]["id"]
         assert fork["work_directory_id"] == directory["id"]
-        assert fork["working_directory"] == "/runtime/workspace/project/backend"
+        assert fork["working_directory"] == source_binding.working_directory
         assert runtime.fork_call == (
             "assistant-event",
             "assistant-event",
             True,
         )
-        assert runtime.switched_conversation_ids == [fork["openhands_conversation_id"]]
+        fork_binding = db.get(AgentConversationBinding, fork["id"])
+        assert runtime.switched_conversation_ids == [fork_binding.openhands_conversation_id]
         assert (
             conversations.fork_conversation(
                 db, workspace.id, source["id"], "assistant-event", None, "fork-key"

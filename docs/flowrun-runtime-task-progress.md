@@ -1,9 +1,9 @@
 # FlowRun OpenHands Runtime 重构进度
 
 > 创建日期：2026-08-21
-> 状态：`FORK AUTHORITY PENDING`
+> 状态：`FORK LOCAL VERIFIED`
 > 当前执行切片：`NONE`
-> 下一可执行切片：`FR-737`
+> 下一可执行切片：`NONE`
 > 架构设计：`docs/flowrun-openhands-runtime-design.md`
 > Agent 工作台设计：`docs/agent-workbench-technical-design.md`
 > 子会话设计：`docs/agent-child-conversations-design.md`
@@ -151,12 +151,26 @@ SDK baseline `7f17d4b2f2955ea0545baffd5187c28803820298` 提供正式 `child_auth
 原会话与新会话配置隔离、原生持久重载、正式事件边界和未完成动作拒绝。Ruff 与 diff 检查通过。
 另一次较宽的 macOS 测试在既有远程 SDK WebSocket 订阅等待超时，未算入通过数。
 
-### FR-737 平台授权 Fork 集成与固定 Runtime 同步 — READY
+### FR-737 平台授权 Fork 集成与固定 Runtime 本地验收 — DONE
 
-依赖 FR-736 DONE。平台为目标 binding 新建冻结父能力，通过正式 Fork 契约装配到目标；
-保留源目录版本、治理版本、两宿主与幂等身份校验，并覆盖成功、重试、授权失败及历史边界。
-同步 source lock／不可变归档／构建身份，验证固定镜像及实际 generation，按活跃会话门禁
-与授权要求完成独立 Runtime replacement 和原会话恢复后才可宣称线上可用。
+依赖 FR-736 DONE。工作台和 FlowRun 节点的正式 Fork 均为新 binding 冻结独立子会话授权，
+保留源目录版本和已冻结的治理能力。平台读取原生 Fork 的来源、事件边界和目标工具参数后才
+激活 binding。同一源会话的请求由 PostgreSQL 事务锁互斥，同一来源、事件和幂等键重试使用
+同一目标身份。原子拒绝旧 Runtime 和不匹配的授权。已发布的 Environment Version 保持原冻结记录。
+
+source lock 和构建身份指向 SDK `7f17d4b2f2955ea0545baffd5187c28803820298`，归档 SHA-256
+为 `531512e03579fd34fb6d75055894a1da6626aaccfe2876131b7814381f8e949c`。已构建本地
+Linux arm64 和 amd64 镜像，核实四包 1.58.2、实际镜像身份、原生能力和归档 provenance。
+两种镜像均通过真实 HTTP 拒绝原授权、按 ID 重试、按边界保留历史、重启与后续输入验证。
+另用隔离状态目录完成旧 V5 镜像到新 arm64 镜像的交接，验证原会话 HEAD 恢复并可创建独立分叉。
+
+定向 PostgreSQL 与宿主测试 **7 passed**，适配器／版本锁定测试 **9 passed**，浏览器 **8 passed**，
+Web 类型检查、SDK TypeScript 构建、新增 Ruff 问题核对和 diff 检查通过。较宽的平台回归
+286 passed / 10 skipped，既有子会话 prepare 超时测试在两次运行的不同参数上未通过；
+定向 Fork 测试和实际镜像验证通过。Alembic 唯一 head 为 `0205_model_capabilities`。
+
+按用户要求，本地切片至此全部完成。生产发布、独立 Runtime replacement 和线上验收留待另行执行。
+带子会话授权的旧镜像仍无法使用该功能。
 
 ### FIX-WORKSPACE-IMAGE-HANDOFF Agent 工作区手动切换镜像 — DONE
 

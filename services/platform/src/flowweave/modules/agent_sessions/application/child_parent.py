@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+import json
 from copy import deepcopy
 from dataclasses import replace
 from typing import Any, Literal, cast
 from urllib.parse import urlsplit
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from flowweave.modules.agent_sessions.application.child_relations import require_ordinary_binding
@@ -27,7 +28,7 @@ from flowweave.runtime.child_contract import (
     native_child_tool_entries,
     require_child_capability_manifest,
 )
-from flowweave.runtime.child_creation import NativeChildPolicy
+from flowweave.runtime.child_creation import NativeChildPolicy, NativeForkChildAuthority
 from flowweave.runtime.child_governance_contract import (
     GOVERNED_CHILD_SOURCES,
     V4_SOURCE_COMMIT,
@@ -281,6 +282,78 @@ def parent_protocol_profile(binding: AgentConversationBinding) -> str | None:
         if binding.child_parent_manifest_json is not None
         else None
     )
+
+
+def fork_target_id(
+    source: AgentConversationBinding, *, key: str, request: tuple[object, ...]
+) -> str:
+    identity = json.dumps([source.owner_user_id, source.id, key, request], ensure_ascii=True)
+    return str(uuid5(NAMESPACE_URL, f"flowweave:conversation-fork:v1:{identity}"))
+
+
+def acquire_conversation_fork_lock(db: Session, binding_id: str) -> None:
+    # Separate request keys must not create two forks concurrently for one
+    # source. The transaction owns the lock even if the browser disconnects.
+    lock_id = func.hashtextextended(f"conversation-fork:{binding_id}", 0)
+    if db.get_bind().dialect.name == "postgresql" and not db.scalar(
+        select(func.pg_try_advisory_xact_lock(lock_id))
+    ):
+        raise DomainError("AGENT_FORK_IN_PROGRESS", "此会话正在分叉，请等待创建完成", 409)
+
+
+def freeze_fork_child_authority(
+    db: Session,
+    source: AgentConversationBinding,
+    target: AgentConversationBinding,
+    *,
+    generation: int | None,
+    runtime_image_digest: str,
+) -> NativeForkChildAuthority | None:
+    if source.child_parent_manifest_json is None:
+        return None
+    frozen = read_parent_capability(source)
+    require_ordinary_binding(db, target)
+    if (
+        target.lifecycle != "PROVISIONING"
+        or target.id == source.id
+        or target.openhands_conversation_id == source.openhands_conversation_id
+        or target.owner_user_id != source.owner_user_id
+        or target.owner_user_id != current_user_id()
+        or target.host_kind != source.host_kind
+        or target.host_id != source.host_id
+        or target.conversation_scope_id != source.conversation_scope_id
+        or target.runtime_session_id != source.runtime_session_id
+        or target.working_directory != source.working_directory
+        or not generation
+        or generation < frozen.policy.generation
+    ):
+        raise denied()
+
+    target_binding_id = UUID(target.id)
+    launch_url, query_url, command_url = gateway_urls(target.owner_user_id, target.id)
+    authority = NativeForkChildAuthority(
+        policy=frozen.policy.model_copy(
+            update={
+                "parent_conversation_id": UUID(target.openhands_conversation_id),
+                "scope_id": target_binding_id,
+                "generation": generation,
+            }
+        ),
+        launch_url=launch_url,
+        query_url=query_url,
+        command_url=command_url,
+    )
+    # Keep the source's frozen capability version and manifest. The new
+    # parent identity and the active execution generation belong to the fork.
+    forked = type(frozen).model_validate(
+        frozen.model_dump()
+        | authority.model_dump()
+        | {"binding_id": target_binding_id, "runtime_image_digest": runtime_image_digest}
+    )
+    target.child_parent_manifest_json = forked.model_dump(mode="json")
+    db.flush()
+    read_parent_capability(target)
+    return authority
 
 
 def require_forkable_parent(binding: AgentConversationBinding) -> None:

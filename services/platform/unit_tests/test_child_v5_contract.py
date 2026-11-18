@@ -7,6 +7,9 @@ from test_child_governance_contract import environment_manifest
 
 from flowweave.modules.environments.application.service import validate_runtime_manifest
 from flowweave.runtime.child_governance_contract import (
+    GOVERNED_CONVERSATION_FORK_CAPABILITY,
+    GOVERNED_FORK_ARCHIVE_SHA256,
+    GOVERNED_FORK_SOURCE_COMMIT,
     V4_SOURCE_COMMIT,
     V5_ARCHIVE_SHA256,
     V5_SOURCE_COMMIT,
@@ -47,3 +50,27 @@ def test_v5_accepts_deployed_provenance_and_rejects_cross_profile_reinterpretati
         opposite = "OH_FW_V5" if profile == "OH_FW_V4" else "OH_FW_V4"
         with pytest.raises(DomainError):
             runtime_contract_for_protocol_profile(opposite, (), identity)
+
+
+def test_governed_fork_image_preserves_v5_manifest_and_requires_native_capability():
+    manifest = environment_manifest()
+    frozen = governed_child_capability_manifest("OH_FW_V5")
+    manifest["child_conversations"] = frozen
+    provenance = manifest["runtime_provenance"]
+    provenance.update(
+        source_commit=GOVERNED_FORK_SOURCE_COMMIT,
+        source_ref=GOVERNED_FORK_SOURCE_COMMIT,
+        source_archive_digest=GOVERNED_FORK_ARCHIVE_SHA256,
+    )
+    validate_runtime_manifest(manifest, runtime_protocol_profile="OH_FW_V5")
+    assert child_capability_build_evidence(provenance) == {"child_conversations": frozen}
+    contract = runtime_contract_for_protocol_profile(
+        "OH_FW_V5",
+        ("terminal",),
+        OpenHandsServerIdentity("1.58.2", GOVERNED_FORK_SOURCE_COMMIT, GOVERNED_FORK_SOURCE_COMMIT),
+    )
+    assert GOVERNED_CONVERSATION_FORK_CAPABILITY in contract.required_server_capabilities
+    provenance["source_archive_digest"] = V5_ARCHIVE_SHA256
+    assert child_capability_build_evidence(provenance) == {}
+    with pytest.raises(DomainError):
+        validate_runtime_manifest(manifest, runtime_protocol_profile="OH_FW_V5")

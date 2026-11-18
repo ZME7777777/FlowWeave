@@ -5456,11 +5456,26 @@ def _fork_conversation(
     migration_model_name: str | None = None,
     migration_reasoning_effort: str | None = None,
 ) -> dict[str, Any]:
-    workspace = _workspace(db, workspace_id)
-    source = _binding(db, workspace_id, binding_id, lock=True)
-    from flowweave.modules.agent_sessions.application.child_parent import require_forkable_parent
+    from flowweave.modules.agent_sessions.application.child_parent import (
+        acquire_conversation_fork_lock,
+        fork_target_id,
+        freeze_fork_child_authority,
+    )
 
-    require_forkable_parent(source)
+    workspace = _workspace(db, workspace_id)
+    acquire_conversation_fork_lock(db, binding_id)
+    source = _binding(db, workspace_id, binding_id, lock=True)
+    target_id = fork_target_id(
+        source,
+        key=idempotency_key,
+        request=(
+            event_id,
+            title,
+            migration_provider_id,
+            migration_model_name,
+            migration_reasoning_effort,
+        ),
+    )
     existing = db.scalar(
         select(AgentConversationBinding).where(
             AgentConversationBinding.create_idempotency_key == idempotency_key
@@ -5468,7 +5483,9 @@ def _fork_conversation(
     )
     if existing is not None:
         require_ordinary_binding(db, existing)
-        if existing.workspace_id != workspace.id:
+        if existing.workspace_id != workspace.id or (
+            existing.id == existing.openhands_conversation_id and existing.id != target_id
+        ):
             raise DomainError("AGENT_CONVERSATION_COMMAND_CONFLICT", "会话分叉请求冲突", 409)
         if existing.lifecycle == "ACTIVE":
             return _dict(db, existing)
@@ -5531,8 +5548,9 @@ def _fork_conversation(
     else:
         runtime_title = (title or "").strip()[:240] or f"Fork · {source.display_title or '会话'}"
         display_title = runtime_title
-    target_id = str(uuid4())
     target = AgentConversationBinding(
+        id=target_id,
+        lifecycle="PROVISIONING",
         workspace_id=workspace.id,
         host_kind="AGENT_WORKSPACE",
         host_id=workspace.id,
@@ -5564,6 +5582,27 @@ def _fork_conversation(
         attempt_count=1,
     )
     db.add(command)
+    authority = None
+    fork_session = None
+    if source.child_parent_manifest_json is not None:
+        fork_session = db.get(AgentWorkspaceRuntime, source.runtime_session_id)
+        resource = db.get(ManagedSandbox, source_handle.runtime_resource_id)
+        if (
+            fork_session is None
+            or fork_session.workspace_id != workspace.id
+            or fork_session.status != "ACTIVE"
+            or resource is None
+            or resource.generation != fork_session.active_generation
+            or resource.image_reference != fork_session.runtime_image_digest
+        ):
+            raise DomainError("AGENT_RUNTIME_RECOVERING", "Agent 运行环境正在恢复", 503)
+        authority = freeze_fork_child_authority(
+            db,
+            source,
+            target,
+            generation=fork_session.active_generation,
+            runtime_image_digest=fork_session.runtime_image_digest,
+        )
     try:
         if not target_provider_id:
             raise DomainError(
@@ -5580,10 +5619,11 @@ def _fork_conversation(
         result = runtime.fork_conversation(
             source_handle,
             target_conversation_id=target_id,
-            title=runtime_title,
+            title=runtime_title[:200],
             from_event_id=fork_event_id,
             expected_source_leaf_event_id=source_identity.event_id,
             reset_metrics=True,
+            child_authority=authority,
         )
         if (
             result.handle.conversation_id != target_id
@@ -5599,6 +5639,14 @@ def _fork_conversation(
             raise DomainError(
                 "RUNTIME_FORK_NOT_WRITABLE", "分叉会话未停在可继续输入的完整回复边界", 503
             )
+        if fork_session is not None and authority is not None:
+            db.refresh(fork_session)
+            if (
+                fork_session.status != "ACTIVE"
+                or fork_session.active_generation != authority.policy.generation
+                or fork_session.runtime_image_digest != resource.image_reference
+            ):
+                raise DomainError("AGENT_RUNTIME_RECOVERING", "Agent 运行环境正在恢复", 503)
         fork_context = runtime.conversation_context(result.handle)
         if migration_provider_id is not None:
             active_provider_id = fork_context.get("provider_id")

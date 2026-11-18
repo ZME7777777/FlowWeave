@@ -79,6 +79,7 @@ from flowweave.runtime.child_creation import (
     NativeChildInvocation,
     NativeChildLaunchRequest,
     NativeChildPreparation,
+    NativeForkChildAuthority,
     child_contract_error,
 )
 from flowweave.runtime.child_governance import (
@@ -88,9 +89,11 @@ from flowweave.runtime.child_governance import (
     NativeParentConfiguration,
 )
 from flowweave.runtime.child_governance_contract import (
+    GOVERNED_CONVERSATION_FORK_CAPABILITY,
+    GOVERNED_FORK_SOURCE_COMMIT,
     V4_CHILD_HTTP_OPERATIONS,
     V4_SOURCE_COMMIT,
-    V5_SOURCE_COMMIT,
+    V5_COMPATIBLE_SOURCE_ARCHIVES,
 )
 from flowweave.runtime.child_interaction import (
     NativeChildInstructionSource,
@@ -2277,8 +2280,12 @@ class OpenHandsRuntime:
         child_profile = None
         if child_tools:
             source = spec.runtime_contract.source_commit if spec.runtime_contract else None
-            child_profile = {V4_SOURCE_COMMIT: "OH_FW_V4", V5_SOURCE_COMMIT: "OH_FW_V5"}.get(
-                source, "OH_FW_V3"
+            child_profile = (
+                "OH_FW_V5"
+                if source in V5_COMPATIBLE_SOURCE_ARCHIVES
+                else "OH_FW_V4"
+                if source == V4_SOURCE_COMMIT
+                else "OH_FW_V3"
             )
             operations = (
                 V4_CHILD_HTTP_OPERATIONS
@@ -2288,7 +2295,8 @@ class OpenHandsRuntime:
             if (
                 child_tools != set(CHILD_TOOL_NAMES)
                 or spec.runtime_contract is None
-                or source not in {V3_SOURCE_COMMIT, V4_SOURCE_COMMIT, V5_SOURCE_COMMIT}
+                or source
+                not in {V3_SOURCE_COMMIT, V4_SOURCE_COMMIT, *V5_COMPATIBLE_SOURCE_ARCHIVES}
                 or not set(operations) <= set(spec.runtime_contract.required_http_operations)
             ):
                 raise self._incompatible("governed_parent_contract_required")
@@ -7110,11 +7118,28 @@ class OpenHandsRuntime:
         from_event_id: str | None,
         expected_source_leaf_event_id: str,
         reset_metrics: bool,
+        child_authority: NativeForkChildAuthority | None = None,
     ) -> RuntimeForkResult:
         """Create or recover one native fork with a caller-owned identity."""
 
         base_url = self._base_url_for_handle(handle)
         session_api_key = self._session_key_for_handle(handle)
+        if child_authority is not None:
+            info = self._request(
+                "GET", "/server_info", base_url=base_url, session_api_key=session_api_key
+            )
+            capabilities = info.get("capabilities")
+            if (
+                not isinstance(capabilities, list)
+                or GOVERNED_CONVERSATION_FORK_CAPABILITY not in capabilities
+                or info.get("build_git_sha") != GOVERNED_FORK_SOURCE_COMMIT
+                or info.get("build_git_ref") != GOVERNED_FORK_SOURCE_COMMIT
+            ):
+                raise DomainError(
+                    "AGENT_CHILD_PARENT_FORK_UNSUPPORTED",
+                    "当前运行环境尚不支持分叉会话的独立子会话授权",
+                    409,
+                )
         source_state = self._conversation_state(handle)
         source_leaf = str(source_state.get("leaf_event_id") or "") or None
         source_status = str(source_state.get("execution_status") or "").lower()
@@ -7157,6 +7182,8 @@ class OpenHandsRuntime:
         }
         if from_event_id is not None:
             payload["from_event_id"] = from_event_id
+        if child_authority is not None:
+            payload["child_authority"] = child_authority.model_dump(mode="json")
         try:
             created = self._request(
                 "POST",
@@ -7166,14 +7193,25 @@ class OpenHandsRuntime:
                 json=payload,
             )
         except DomainError as exc:
-            if not (exc.code == "EXECUTOR_UNAVAILABLE" and exc.details.get("status_code") == 409):
+            conflict = exc.details.get("status_code") == 409
+            ambiguous = exc.details.get("outcome_unknown") is True
+            if not (conflict or ambiguous):
                 raise
-            created = self._request(
-                "GET",
-                f"/api/conversations/{target_conversation_id}",
-                base_url=base_url,
-                session_api_key=session_api_key,
-            )
+            try:
+                created = self._request(
+                    "GET",
+                    f"/api/conversations/{target_conversation_id}",
+                    base_url=base_url,
+                    session_api_key=session_api_key,
+                )
+            except DomainError as read_error:
+                if read_error.status == 404 or read_error.details.get("status_code") == 404:
+                    if not conflict:
+                        raise exc from read_error
+                    raise DomainError(
+                        "RUNTIME_FORK_REJECTED", "运行环境拒绝了此分叉点或授权配置", 409
+                    ) from exc
+                raise
 
         created_id = str(created.get("id") or "")
         source_id = str(created.get("forked_from_conversation_id") or "")
@@ -7199,6 +7237,8 @@ class OpenHandsRuntime:
             runtime_resource_name=handle.runtime_resource_name,
             workspace_root=handle.workspace_root,
             llm_timeout_policy=handle.llm_timeout_policy,
+            protocol_profile=handle.protocol_profile,
+            working_directory=handle.working_directory,
         )
         source_agent = source_state.get("agent")
         source_agent_map = (
@@ -7208,6 +7248,33 @@ class OpenHandsRuntime:
         created_agent_map = (
             cast(dict[str, object], created_agent) if isinstance(created_agent, dict) else {}
         )
+        if child_authority is not None:
+            config = child_authority.model_dump(mode="json")
+            expected_tools = {
+                name: {
+                    "policy": config["policy"],
+                    **(
+                        {"launch_url": config["launch_url"]}
+                        if index == 0
+                        else {"access_url": config["query_url" if index < 4 else "command_url"]}
+                    ),
+                }
+                for index, name in enumerate(CHILD_TOOL_NAMES)
+            }
+            raw_tools = created_agent_map.get("tools")
+            actual_tools = [
+                (item["name"], item.get("params"))
+                for item in (raw_tools if isinstance(raw_tools, list) else [])
+                if isinstance(item, dict)
+                and isinstance(item.get("name"), str)
+                and item["name"] in expected_tools
+            ]
+            if (
+                len(actual_tools) != len(expected_tools)
+                or dict(actual_tools) != expected_tools
+                or created.get("parent_conversation_id") is not None
+            ):
+                raise DomainError("RUNTIME_FORK_IDENTITY_DRIFT", "分叉会话子会话授权校验失败", 409)
         source_llm = source_agent_map.get("llm")
         fork_llm = created_agent_map.get("llm")
         inherited_matches = self._llm_diagnostic_matches(source_llm, fork_llm)

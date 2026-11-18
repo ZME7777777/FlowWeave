@@ -157,6 +157,7 @@ from flowweave.shared.models import (
     FlowRun,
     FlowRunState,
     HumanAction,
+    ManagedSandbox,
     NodeAttempt,
     NodeRun,
     RunEvent,
@@ -4262,13 +4263,18 @@ def fork_node_conversation(
 ) -> dict[str, Any]:
     """Use OpenHands' native fork while preserving the Attempt-only directory."""
 
+    from flowweave.modules.agent_sessions.application.child_parent import (
+        acquire_conversation_fork_lock,
+        fork_target_id,
+        freeze_fork_child_authority,
+    )
+
     _assert_node_session_forkable(db, flow_run_id=flow_run_id, attempt_id=attempt_id)
+    acquire_conversation_fork_lock(db, binding_id)
     source = _binding_for_attempt(
         db, flow_run_id=flow_run_id, attempt_id=attempt_id, binding_id=binding_id, lock=True
     )
-    from flowweave.modules.agent_sessions.application.child_parent import require_forkable_parent
-
-    require_forkable_parent(source)
+    target_id = fork_target_id(source, key=idempotency_key, request=(event_id, title))
     existing = db.scalar(
         select(AgentConversationBinding).where(
             AgentConversationBinding.create_idempotency_key == idempotency_key
@@ -4280,6 +4286,8 @@ def fork_node_conversation(
             or existing.flow_run_id != flow_run_id
             or existing.node_attempt_id is not None
             or existing.conversation_scope_id != attempt_id
+            or existing.lifecycle != "ACTIVE"
+            or (existing.id == existing.openhands_conversation_id and existing.id != target_id)
         ):
             raise DomainError("AGENT_CONVERSATION_COMMAND_CONFLICT", "会话分叉请求冲突", 409)
         return _node_session_dict(db, existing)
@@ -4310,22 +4318,60 @@ def fork_node_conversation(
         work_directory_version_id=source.work_directory_version_id,
         conversation_scope_id=attempt_id,
         config=config,
+        binding_id=target_id,
+        openhands_conversation_id=target_id,
     )
     if source_identity.event_id is None:
         raise DomainError("AGENT_CONVERSATION_EVENT_NOT_FOUND", "分叉来源事件不存在", 404)
+    authority = None
+    if source.child_parent_manifest_json is not None:
+        connection = sandboxes.active_node_runtime_connection(
+            db, flow_run_id=flow_run_id, node_attempt_id=attempt_id
+        )
+        resource = db.get(ManagedSandbox, connection.managed_runtime_id)
+        if (
+            resource is None
+            or connection.managed_runtime_id != source_handle.runtime_resource_id
+            or connection.runtime_session_id != source.runtime_session_id
+        ):
+            raise DomainError("AGENT_RUNTIME_RECOVERING", "节点运行环境正在恢复", 503)
+        authority = freeze_fork_child_authority(
+            db,
+            source,
+            target,
+            generation=connection.generation,
+            runtime_image_digest=resource.image_reference,
+        )
     provider = provider_for_config(db, config)
     result = runtime.fork_conversation(
         source_handle,
         target_conversation_id=target.openhands_conversation_id,
-        title=target.display_title or "未命名会话",
+        title=(target.display_title or "未命名会话")[:200],
         from_event_id=fork_event_id,
         expected_source_leaf_event_id=source_identity.event_id,
         reset_metrics=True,
+        child_authority=authority,
     )
-    if result.handle.conversation_id != target.openhands_conversation_id:
+    if (
+        result.handle.conversation_id != target.openhands_conversation_id
+        or result.source_conversation_id != source.openhands_conversation_id
+        or result.source_event_id != fork_event_id
+        or result.leaf_event_id != fork_event_id
+    ):
         raise DomainError("RUNTIME_FORK_IDENTITY_DRIFT", "会话分叉身份校验失败", 409)
     if provider is not None:
         runtime.switch_model(result.handle, provider)
+    if authority is not None:
+        active = sandboxes.active_node_runtime_connection(
+            db, flow_run_id=flow_run_id, node_attempt_id=attempt_id
+        )
+        if (
+            active.managed_runtime_id != source_handle.runtime_resource_id
+            or active.runtime_session_id != target.runtime_session_id
+            or active.generation != authority.policy.generation
+            or not runtime.can_accept_input(result.handle)
+        ):
+            raise DomainError("RUNTIME_FORK_NOT_WRITABLE", "分叉会话暂不可接续", 503)
     target.lifecycle = "ACTIVE"
     finish(db)
     return _node_session_dict(db, target)

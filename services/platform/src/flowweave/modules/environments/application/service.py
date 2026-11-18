@@ -22,6 +22,7 @@ from flowweave.runtime.child_contract import (
 )
 from flowweave.runtime.child_governance_contract import (
     GOVERNED_CHILD_SOURCES,
+    V5_COMPATIBLE_SOURCE_ARCHIVES,
     require_governed_child_capability_manifest,
 )
 from flowweave.runtime.protocol_profiles import (
@@ -229,10 +230,16 @@ def validate_runtime_manifest(
         require_governed_child_capability_manifest(
             document.get("child_conversations"), runtime_protocol_profile
         )
+        sources = (
+            V5_COMPATIBLE_SOURCE_ARCHIVES
+            if runtime_protocol_profile == FlowRunProtocolProfile.OH_FW_V5
+            else {source: archive}
+        )
         if (
-            actual_commit != source
-            or actual_ref != source
-            or provenance.get("source_archive_digest") != archive
+            not isinstance(actual_commit, str)
+            or actual_commit not in sources
+            or actual_ref != actual_commit
+            or provenance.get("source_archive_digest") != sources[actual_commit]
             or actual_packages != {name: package for name in expected_package_names}
         ):
             raise DomainError(

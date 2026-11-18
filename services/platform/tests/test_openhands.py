@@ -5905,6 +5905,47 @@ def test_openhands_fork_preserves_the_native_source_configuration(
     assert "fork-private" not in fork_diagnostic
 
 
+def test_governed_fork_refuses_a_runtime_without_the_native_contract(
+    openhands_settings, monkeypatch
+):
+    from uuid import UUID
+
+    from flowweave.runtime.child_creation import NativeChildPolicy, NativeForkChildAuthority
+
+    runtime = OpenHandsRuntime(openhands_settings)
+    target = UUID("10000000-0000-4000-8000-000000000003")
+    authority = NativeForkChildAuthority(
+        policy=NativeChildPolicy(
+            parent_conversation_id=target,
+            scope_id=target,
+            runtime_session_id=target,
+            generation=1,
+            manifest_digest="a" * 64,
+            max_active_children=3,
+        ),
+        launch_url="https://gateway.example/start",
+        query_url="https://gateway.example/queries",
+        command_url="https://gateway.example/commands",
+    )
+
+    def old_server(method, path, **_kwargs):
+        assert (method, path) == ("GET", "/server_info")
+        return {"capabilities": ["conversation_runtime_routes_v1"]}
+
+    monkeypatch.setattr(runtime, "_request", old_server)
+    with pytest.raises(DomainError) as caught:
+        runtime.fork_conversation(
+            _handle("event-4"),
+            target_conversation_id=str(target),
+            title="Fork",
+            from_event_id="event-4",
+            expected_source_leaf_event_id="event-4",
+            reset_metrics=True,
+            child_authority=authority,
+        )
+    assert caught.value.code == "AGENT_CHILD_PARENT_FORK_UNSUPPORTED"
+
+
 def test_openhands_forks_completed_history_while_a_later_turn_is_running(
     openhands_settings, monkeypatch
 ):

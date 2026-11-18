@@ -1656,6 +1656,131 @@ def test_fork_cannot_copy_parent_bound_authority(parent_graph):
     child_parent.require_forkable_parent(AgentConversationBinding(child_parent_manifest_json=None))
 
 
+@pytest.mark.parametrize("parent_profile", ["OH_FW_V5"], indirect=True)
+def test_fork_freezes_independent_authority_and_reuses_exact_request(parent_graph, monkeypatch):
+    from flowweave.modules.agent_sessions.application import conversations, flow_node_conversations
+    from flowweave.runtime.base import RuntimeConversationIdentity, RuntimeForkResult, RuntimeHandle
+    from flowweave.runtime.dependencies import runtime_context
+
+    g = parent_graph
+    source = g.binding
+    source.model_provider_id = str(uuid4())
+    source.model_name = "fork-model"
+    g.db.commit()
+    calls = []
+    source_id = source.openhands_conversation_id
+    boundary = "branch-boundary"
+    requested = "selected-assistant-reply"
+
+    def reload(handle, **_kwargs):
+        return RuntimeConversationIdentity(
+            handle.conversation_id,
+            source.working_directory,
+            f"/runtime/state/conversations/{UUID(handle.conversation_id).hex}",
+            boundary if handle.conversation_id != source_id else "source-head",
+            None,
+            None,
+            None,
+        )
+
+    def fork(handle, **kwargs):
+        calls.append(kwargs)
+        target_id = kwargs["target_conversation_id"]
+        authority = kwargs["child_authority"]
+        assert handle.conversation_id == source_id
+        assert kwargs["from_event_id"] == boundary
+        assert kwargs["expected_source_leaf_event_id"] == "source-head"
+        target = g.db.get(AgentConversationBinding, target_id)
+        assert target.lifecycle == "PROVISIONING"
+        frozen = child_parent.read_parent_capability(target)
+        assert frozen.policy == authority.policy
+        assert frozen.runtime_manifest == g.frozen.runtime_manifest
+        assert frozen.policy.scope_id == frozen.policy.parent_conversation_id == UUID(target_id)
+        assert frozen.policy.runtime_session_id == g.frozen.policy.runtime_session_id
+        assert frozen.launch_url != g.frozen.launch_url
+        assert frozen.query_url != g.frozen.query_url
+        assert frozen.command_url != g.frozen.command_url
+        return RuntimeForkResult(
+            replace(handle, conversation_id=target_id), source_id, boundary, boundary, True
+        )
+
+    rt = SimpleNamespace(
+        reload_conversation=reload,
+        resolve_fork_boundary=lambda _handle, event: boundary if event == requested else event,
+        fork_conversation=fork,
+        switch_model=lambda *_args: None,
+        can_accept_input=lambda *_args: True,
+        conversation_context=lambda *_args: {},
+    )
+    if g.kind == "AGENT_WORKSPACE":
+        monkeypatch.setattr(conversations, "runtime_provider", lambda *_args, **_kwargs: object())
+
+        def request(event, key):
+            return conversations.fork_conversation(
+                g.db, source.host_id, source.id, event, None, key
+            )
+    else:
+        monkeypatch.setattr(
+            flow_node_conversations.agent_sessions,
+            "resolve_flow_node_session_host",
+            lambda *_args, **_kwargs: None,
+        )
+        resource = ManagedSandbox(
+            id="node-runtime",
+            kind="FLOW_RUN",
+            owner_type="FLOW_RUN",
+            owner_id=source.host_id,
+            backend_resource_name="fr737-test-node",
+            hard_expires_at=datetime.now(UTC) + timedelta(hours=1),
+            generation=1,
+            image_reference=g.image,
+        )
+        g.db.add(resource)
+        g.db.flush()
+        monkeypatch.setattr(
+            flow_node_conversations,
+            "_node_handle",
+            lambda *_args, **_kwargs: RuntimeHandle(
+                job_id="node", conversation_id=source_id, runtime_resource_id=resource.id
+            ),
+        )
+        monkeypatch.setattr(flow_node_conversations, "provider_for_config", lambda *_args: None)
+
+        def request(event, key):
+            return flow_node_conversations.fork_node_conversation(
+                g.db,
+                flow_run_id=source.host_id,
+                attempt_id=source.conversation_scope_id,
+                binding_id=source.id,
+                event_id=event,
+                title=None,
+                idempotency_key=key,
+            )
+
+    key = str(uuid4())
+    with runtime_context(rt):
+        first = request(requested, key)
+        assert first["lifecycle"] == "ACTIVE" and first["child_summary"]["total"] == 0
+        assert request(requested, key)["id"] == first["id"]
+        with pytest.raises(DomainError, match="会话分叉请求冲突"):
+            request("different-reply", key)
+    assert len(calls) == 1
+    assert child_parent.read_parent_capability(source) == g.frozen
+    assert prepare(g, binding_id=UUID(first["id"])).capability.policy.scope_id == UUID(first["id"])
+
+
+def test_concurrent_fork_lock_is_per_source_and_released_on_rollback(parent_graph):
+    g = parent_graph
+    child_parent.acquire_conversation_fork_lock(g.db, g.binding.id)
+    with g.sessions() as concurrent:
+        with pytest.raises(DomainError) as caught:
+            child_parent.acquire_conversation_fork_lock(concurrent, g.binding.id)
+        assert caught.value.code == "AGENT_FORK_IN_PROGRESS"
+        child_parent.acquire_conversation_fork_lock(concurrent, str(uuid4()))
+        g.db.rollback()
+        child_parent.acquire_conversation_fork_lock(concurrent, g.binding.id)
+
+
 @pytest.mark.parametrize("parent_graph", ["AGENT_WORKSPACE"], indirect=True)
 @pytest.mark.parametrize("allow_children", [True, False])
 @pytest.mark.parametrize("parent_profile", ["OH_FW_V3", "OH_FW_V4", "OH_FW_V5"], indirect=True)

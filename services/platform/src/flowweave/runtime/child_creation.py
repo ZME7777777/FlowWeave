@@ -59,6 +59,17 @@ class NativeChildPolicy(BaseModel):
     max_active_children: int = Field(ge=1, le=3)
 
 
+class NativeForkChildAuthority(BaseModel):
+    """Request projection for the OpenHands ForkChildAuthority type."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    policy: NativeChildPolicy
+    launch_url: str
+    query_url: str
+    command_url: str
+
+
 class NativeChildInvocation(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 

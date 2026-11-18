@@ -31,9 +31,11 @@ from flowweave.runtime.child_contract import (
     child_capability_manifest,
 )
 from flowweave.runtime.child_governance_contract import (
+    GOVERNED_CONVERSATION_FORK_CAPABILITY,
     V4_CHILD_HTTP_OPERATIONS,
     V4_PACKAGE_VERSION,
     V4_SOURCE_COMMIT,
+    V5_COMPATIBLE_SOURCE_ARCHIVES,
     V5_PACKAGE_VERSION,
     V5_SOURCE_COMMIT,
     governed_child_capability_manifest,
@@ -165,8 +167,8 @@ class OpenHandsV5FlowRunRuntimeAdapter:
         self, required_tools: tuple[str, ...], identity: OpenHandsServerIdentity
     ) -> RuntimeContract:
         if (
-            identity.source_commit != V5_SOURCE_COMMIT
-            or identity.source_ref != V5_SOURCE_COMMIT
+            identity.source_commit not in V5_COMPATIBLE_SOURCE_ARCHIVES
+            or identity.source_ref != identity.source_commit
             or identity.package_version != V5_PACKAGE_VERSION
         ):
             raise DomainError(
@@ -178,6 +180,11 @@ class OpenHandsV5FlowRunRuntimeAdapter:
         return replace(
             base,
             schema_version=8,
+            required_server_capabilities=(
+                base.required_server_capabilities
+                if identity.source_commit == V5_SOURCE_COMMIT
+                else (*base.required_server_capabilities, GOVERNED_CONVERSATION_FORK_CAPABILITY)
+            ),
             required_http_operations=tuple(
                 sorted(set(base.required_http_operations) | set(V4_CHILD_HTTP_OPERATIONS))
             ),

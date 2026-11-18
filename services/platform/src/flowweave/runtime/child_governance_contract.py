@@ -78,12 +78,22 @@ def require_governed_child_capability_manifest(
     return expected
 
 
+GOVERNED_FORK_SOURCE_COMMIT = "7f17d4b2f2955ea0545baffd5187c28803820298"
+GOVERNED_FORK_ARCHIVE_SHA256 = "531512e03579fd34fb6d75055894a1da6626aaccfe2876131b7814381f8e949c"
+V5_COMPATIBLE_SOURCE_ARCHIVES = {
+    V5_SOURCE_COMMIT: V5_ARCHIVE_SHA256,
+    GOVERNED_FORK_SOURCE_COMMIT: GOVERNED_FORK_ARCHIVE_SHA256,
+}
+GOVERNED_CONVERSATION_FORK_CAPABILITY = "governed_conversation_fork_v1"
+
+
 def child_capability_build_evidence(provenance: dict[str, Any]) -> dict[str, Any]:
     """Only a probe of the corresponding immutable image may declare capability."""
     if (
-        provenance.get("source_commit") == V5_SOURCE_COMMIT
-        and provenance.get("source_ref") == V5_SOURCE_COMMIT
-        and provenance.get("source_archive_digest") == V5_ARCHIVE_SHA256
+        isinstance(source := provenance.get("source_commit"), str)
+        and source in V5_COMPATIBLE_SOURCE_ARCHIVES
+        and provenance.get("source_ref") == source
+        and provenance.get("source_archive_digest") == V5_COMPATIBLE_SOURCE_ARCHIVES[source]
         and provenance.get("package_versions")
         == {
             name: V5_PACKAGE_VERSION

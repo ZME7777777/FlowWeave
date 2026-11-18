@@ -17,6 +17,7 @@ from flowweave.modules.agent_sessions.application.child_parent import (
 )
 from flowweave.modules.agent_sessions.application.child_relations import require_ordinary_binding
 from flowweave.modules.agent_sessions.application.flow_node_host import (
+    assert_flow_node_session_forkable,
     assert_flow_node_session_writable,
 )
 from flowweave.modules.agent_sessions.infrastructure.models import (
@@ -96,7 +97,12 @@ def _resolve_launcher(
             if resource is None or resource.image_reference != frozen.runtime_image_digest:
                 raise denied()
         elif binding.host_kind == "FLOW_NODE":
-            assert_flow_node_session_writable(
+            check_writable = (
+                assert_flow_node_session_forkable
+                if binding.node_attempt_id is None
+                else assert_flow_node_session_writable
+            )
+            check_writable(
                 db, flow_run_id=binding.host_id, attempt_id=binding.conversation_scope_id
             )
             attempt = db.get(NodeAttempt, binding.conversation_scope_id)

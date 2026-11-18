@@ -22,6 +22,7 @@ from flowweave.modules.agent_sessions.application.child_relations import (
     require_direct_child,
 )
 from flowweave.modules.agent_sessions.application.flow_node_host import (
+    assert_flow_node_session_forkable,
     assert_flow_node_session_writable,
 )
 from flowweave.modules.agent_sessions.application.host import AgentSessionHostContext
@@ -138,9 +139,12 @@ def resolve(
         if node is None or node.flow_run_id != parent.host_id or run is None:
             raise unavailable()
         if write:
-            assert_flow_node_session_writable(
-                db, flow_run_id=parent.host_id, attempt_id=parent.conversation_scope_id
+            check_writable = (
+                assert_flow_node_session_forkable
+                if parent.node_attempt_id is None
+                else assert_flow_node_session_writable
             )
+            check_writable(db, flow_run_id=parent.host_id, attempt_id=parent.conversation_scope_id)
         connection = sandboxes.active_node_runtime_connection(
             db, flow_run_id=parent.host_id, node_attempt_id=parent.conversation_scope_id
         )

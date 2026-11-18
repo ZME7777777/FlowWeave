@@ -175,9 +175,9 @@ from openhands.tools.terminal.terminal.tmux_terminal import _new_owned_session
 
 EXPECTED_VERSION = "1.58.2"
 EXPECTED_UPSTREAM_BASE = "ce5716a3c0a955a85bb0cc4dcfaa94d5fefcda50"
-EXPECTED_SOURCE_COMMIT = "805bb3fe0a57cdc3e383e26019fa216a6892e608"
+EXPECTED_SOURCE_COMMIT = "7f17d4b2f2955ea0545baffd5187c28803820298"
 EXPECTED_SOURCE_ARCHIVE_SHA256 = (
-    "eaf4322c182d2ea80202840b43834cb72697371e479eca91aaf03dc458adb208"
+    "531512e03579fd34fb6d75055894a1da6626aaccfe2876131b7814381f8e949c"
 )
 PACKAGES = (
     "openhands-agent-server",
@@ -1629,6 +1629,8 @@ def main() -> None:
     ) == ["file:/tmp/a"]
 
     assert _field_default(ForkConversationRequest, "from_event_id") is None
+    assert _field_default(ForkConversationRequest, "child_authority") is None
+    assert "governed_conversation_fork_v1" in server_info.capabilities
     assert _field_default(ForkConversationRequest, "reset_metrics") is True
     assert "condenser" not in ForkConversationRequest.model_fields
     assert _field_default(NavigateConversationRequest, "event_id") is None

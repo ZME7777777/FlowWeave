@@ -39,6 +39,7 @@ from flowweave.runtime.child_creation import (
     NativeChildInvocation,
     NativeChildLaunchRequest,
     NativeChildPreparation,
+    NativeForkChildAuthority,
 )
 from flowweave.runtime.child_governance import (
     NativeChildPreparationOverrides,
@@ -603,6 +604,7 @@ class MockRuntime:
         from_event_id: str | None,
         expected_source_leaf_event_id: str,
         reset_metrics: bool,
+        child_authority: NativeForkChildAuthority | None = None,
     ) -> RuntimeForkResult:
         del title
         fork_handle = RuntimeHandle(

@@ -1456,7 +1456,9 @@ def test_detached_node_fork_routes_through_source_attempt_runtime(
         monkeypatch.setattr(
             locator.sandboxes,
             "node_attempt_workspace_context",
-            lambda _db, **_kwargs: SimpleNamespace(runtime_mount_root="/runtime/workspace/project"),
+            lambda _db, **_kwargs: SimpleNamespace(
+                runtime_working_directory="/runtime/workspace/project"
+            ),
         )
 
         handle = locator.active_runtime_handle(
@@ -1475,6 +1477,9 @@ def test_node_fork_rebinds_the_frozen_model_on_the_target_conversation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     source = SimpleNamespace(
+        id="source-binding",
+        owner_user_id="owner",
+        child_parent_manifest_json=None,
         runtime_session_id="runtime-session",
         working_directory="/runtime/workspace/project",
         work_directory_version_id=None,
@@ -1493,6 +1498,9 @@ def test_node_fork_rebinds_the_frozen_model_on_the_target_conversation(
         model="frozen-model",
         api_key="secret",
     )
+    from flowweave.modules.agent_sessions.application import child_parent
+
+    monkeypatch.setattr(child_parent, "acquire_conversation_fork_lock", lambda *_: None)
     switched: list[tuple[str, RuntimeProvider, str]] = []
 
     class Runtime:
@@ -1513,7 +1521,12 @@ def test_node_fork_rebinds_the_frozen_model_on_the_target_conversation(
             assert handle == source_handle
             assert kwargs["target_conversation_id"] == target.openhands_conversation_id
             return SimpleNamespace(
-                handle=RuntimeHandle(job_id="job", conversation_id=target.openhands_conversation_id)
+                handle=RuntimeHandle(
+                    job_id="job", conversation_id=target.openhands_conversation_id
+                ),
+                source_conversation_id=source.openhands_conversation_id,
+                source_event_id=kwargs["from_event_id"],
+                leaf_event_id=kwargs["from_event_id"],
             )
 
         def switch_model(self, handle: RuntimeHandle, actual_provider: RuntimeProvider) -> None:
