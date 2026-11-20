@@ -176,9 +176,12 @@ Web 类型检查、SDK TypeScript 构建、新增 Ruff 问题核对和 diff 检�
 配置的工作区镜像引用已解析到该镜像。服务器上的契约探针核对了上述 SDK commit、归档 SHA-256
 以及 `governed_conversation_fork_v1`。
 
-存量工作区 Runtime 同步待确认。目标工作区仍运行第 63 代；服务器侧原生状态备份已验证，
-原会话 binding、工作目录版本、原生事件 HEAD、最新窗口 81 条正式事件与输入 readiness
-均已在线核对。取得目标工作区替换授权并验收新版 active generation 后，带子会话授权的原会话才能使用 Fork。
+2026-11-20 经用户确认，目标 Agent 工作区通过平台正式 replacement 从第 63 代切到第 64 代。
+切换前通过原生活动门禁，校验了受保护的持久状态备份和旧镜像回滚标签。替换任务首次执行成功，
+第 64 代为 `ACTIVE` 且可写。实际运行容器的 digest 与上述镜像一致，四个 OpenHands 包均为
+`1.58.2`，`/server_info` 的 build SHA、build ref、Fork capability 和源码归档 provenance 均通过核对。
+持久状态挂载保持一致。两个原会话的 binding、工作目录版本、原生事件 HEAD 及最新窗口的
+84 条和 75 条正式事件已复读，输入 readiness 均为 `finished` / `ready`。平台公开健康检查通过。
 
 ### FIX-WORKSPACE-IMAGE-HANDOFF Agent 工作区手动切换镜像 — DONE
 
