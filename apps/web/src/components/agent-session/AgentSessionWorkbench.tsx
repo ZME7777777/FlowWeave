@@ -8,7 +8,7 @@ import { filePreviewLanguage, highlightedCode, splitDiffRows, diffChangeStartInd
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal as XTerm } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
-import { type InfiniteData, useQueries, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { type InfiniteData, skipToken, useQueries, useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronsDownUp, ChevronsUpDown, Archive, Unlink, Pause, ArrowLeft, ChevronLeft, Minus, ArrowRight, ArrowUp, Bell, Bot, Boxes, CalendarClock, Check, ChevronDown, ChevronRight, CircleAlert, CircleDot, Copy, CornerDownRight, Download, Ellipsis, Eye, EyeOff, FileCode2, FileText, Folder, FolderOpen, FolderPlus, Gauge, GitBranch, Globe2, GripVertical, Home, ImageIcon, Link2, ListRestart, LoaderCircle, LocateFixed, Maximize, Maximize2, Minimize, Minimize2, MessageCirclePlus, MessagesSquare, MessageSquareText, MonitorCog, MonitorOff, PanelRight, PanelRightOpen, Pencil, Pin, PinOff, Play, Plus, Quote, RefreshCw, Search, Send, Settings, ShieldAlert, Square, SquarePlus, SquareTerminal, Trash2, X, Target } from 'lucide-react';
 import { isValidElement, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentPropsWithoutRef, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent as ReactWheelEvent } from 'react';
 import { createPortal, flushSync } from 'react-dom';
@@ -705,6 +705,10 @@ function sessionQueryKey(host: AgentSessionHost, resource: string, ...identifier
   return host.queryKey(resource, ...identifiers);
 }
 
+function childConversationsQueryKey(host: AgentSessionHost, workspaceId: string, parentId?: string, userId = getAgentSessionCacheIdentity()) {
+  return sessionQueryKey(host, 'children', workspaceId, parentId, userId);
+}
+
 function isMissingConversationError(error: unknown): error is ApiError {
   return error instanceof ApiError
     && error.status === 404
@@ -988,10 +992,33 @@ function ConversationStreamObserver({
   return null;
 }
 
+function WorkspaceConversationChildStatus({ workspaceId, item, activity, activityUpdatedAt, readingChildren }: {
+  workspaceId: string;
+  item: AgentConversation;
+  activity?: AgentChildActivity[];
+  activityUpdatedAt: number;
+  readingChildren: ReadonlySet<string>;
+}) {
+  const host = useAgentSessionHost();
+  const childrenQuery = useQuery<AgentChildConversation[]>({
+    queryKey: childConversationsQueryKey(host, workspaceId, item.id),
+    queryFn: skipToken,
+  });
+  const children = childrenQuery.data && (!activity || childrenQuery.dataUpdatedAt >= activityUpdatedAt)
+    ? childrenQuery.data : activity;
+  // The workspace pages are cached independently and can outlive an activity
+  // entry, including when reading the last unread child removes that entry.
+  const unread = children?.filter(child => child.unread && !readingChildren.has(child.id)).length ?? item.child_summary?.unread ?? 0;
+  const running = activity?.filter(child => conversationIsRunning(child.execution_status)).length ?? item.child_summary?.running ?? 0;
+  if (!running && !unread) return null;
+  return <small className="agent-conversation-child-summary"><MessageSquareText size={11}/><span>{running ? `子会话 · ${running} 个运行中` : `子会话 · ${unread} 条未读`}</span></small>;
+}
+
 function WorkspaceConversationRow({
-  item, selectedBindingId, workspaceName, running, possiblyStuck, failed, waitingUserInput, unread, unreadOrigin, pinned, conversationWritable, removing, deleteDisabled, dragging, dropPosition, orderSyncState, onDragStart, onDragOver, onDrop, onDragEnd, onRetryOrder, onSelect, onDoubleClick, onTogglePin, onExport, onMarkUnread, onMarkRead, onAcknowledgeAlert, onArchive, onDelete,
+  item, childStatus, selectedBindingId, workspaceName, running, possiblyStuck, failed, waitingUserInput, unread, unreadOrigin, pinned, conversationWritable, removing, deleteDisabled, dragging, dropPosition, orderSyncState, onDragStart, onDragOver, onDrop, onDragEnd, onRetryOrder, onSelect, onDoubleClick, onTogglePin, onExport, onMarkUnread, onMarkRead, onAcknowledgeAlert, onArchive, onDelete,
 }: {
   item: AgentConversation;
+  childStatus?: ReactNode;
   selectedBindingId?: string;
   workspaceName?: string;
   running: boolean;
@@ -1039,7 +1066,7 @@ function WorkspaceConversationRow({
     setContextMenu({ x: event.clientX, y: event.clientY });
   }}>
     <button type="button" draggable={Boolean(onDragStart)} className={`agent-workspace-conversation-select${selected ? ' active' : ''}`} aria-label={conversationName(item)} title={onDragStart ? '拖入发送框以引用此会话，或拖到其他会话以调整顺序' : undefined} onDragStart={onDragStart} onDragEnd={onDragEnd} onClick={onSelect} onDoubleClick={onDoubleClick}>
-      <span><b>{conversationName(item)}</b>{waitingUserInput && <i className="agent-workspace-conversation-needs-input">需要用户输入</i>}{workspaceName && <small title={workspaceName}><Folder size={11}/><span>{workspaceName}</span></small>}{item.lifecycle === 'DELETE_PENDING' && <small className="agent-conversation-deletion-status">{item.deletion?.state === 'DEAD' ? '删除失败 · 可重试' : '正在删除父子会话'}</small>}{item.lifecycle !== 'DELETE_PENDING' && item.child_summary && Boolean(item.child_summary.running || item.child_summary.unread) && <small className="agent-conversation-child-summary"><MessageSquareText size={11}/><span>{item.child_summary.running ? `子会话 · ${item.child_summary.running} 个运行中` : `子会话 · ${item.child_summary.unread} 条未读`}</span></small>}</span>
+      <span><b>{conversationName(item)}</b>{waitingUserInput && <i className="agent-workspace-conversation-needs-input">需要用户输入</i>}{workspaceName && <small title={workspaceName}><Folder size={11}/><span>{workspaceName}</span></small>}{item.lifecycle === 'DELETE_PENDING' && <small className="agent-conversation-deletion-status">{item.deletion?.state === 'DEAD' ? '删除失败 · 可重试' : '正在删除父子会话'}</small>}{childStatus}</span>
     </button>
     {orderSyncState === 'syncing' && <span className="agent-workspace-conversation-sync" role="status" aria-label="排序正在后台同步" title="排序正在后台同步"><LoaderCircle size={14}/></span>}
     {orderSyncState === 'failed' && <button type="button" className="agent-workspace-conversation-sync failed" aria-label="排序暂未保存，点击重试" title="排序暂未保存，点击重试" onClick={event => { event.stopPropagation(); onRetryOrder?.(); }}>!</button>}
@@ -3813,8 +3840,10 @@ function ConversationGoalMode({ goalStatus, enabled, canEnable, pending, rounds,
 
 
 function WorkspaceDrawer({
-  open, onOpen, onClose, onFullScreenConversationActiveChange, onAnnotateFileSelection, highlightedFileSelection, workspaceId, scopeKey, migrateFromScopeKey, bindingId, workDirectoryId, conversation, conversationCumulativeTokens, conversationSearch, attachments, sources, attachmentRequest, candidatePreviewRequest, markdownFileRequest, browserRequest, onBrowserRequestHandled, htmlPreviewRequest, reviewChanges = [], reviewRequestId, sessionChanges = [], onReviewChanges, runtimeAvailable, gitSwitchAvailable, runtimeTasks, agentDefinitions, sessionStopped, childActivity, onActiveChildChange, sidebarQuestion, onSidebarDraftChange, onSidebarBindingCreated, onOpenSidebarQuestion, onCloseSidebarQuestion, onOpenConversationReference, onPreviewAttachment, onQuoteChildResult,
+  open, onOpen, onClose, onFullScreenConversationActiveChange, onAnnotateFileSelection, highlightedFileSelection, workspaceId, scopeKey, migrateFromScopeKey, bindingId, workDirectoryId, conversation, conversationCumulativeTokens, conversationSearch, attachments, sources, attachmentRequest, candidatePreviewRequest, markdownFileRequest, browserRequest, onBrowserRequestHandled, htmlPreviewRequest, reviewChanges = [], reviewRequestId, sessionChanges = [], onReviewChanges, runtimeAvailable, gitSwitchAvailable, runtimeTasks, agentDefinitions, sessionStopped, childActivity, readingChildren, onReadChild, onActiveChildChange, sidebarQuestion, onSidebarDraftChange, onSidebarBindingCreated, onOpenSidebarQuestion, onCloseSidebarQuestion, onOpenConversationReference, onPreviewAttachment, onQuoteChildResult,
 }: {
+  readingChildren: ReadonlySet<string>;
+  onReadChild: (parentId: string, childId: string) => Promise<void>;
   open: boolean; onOpen: () => void; onClose: () => void; onFullScreenConversationActiveChange: (active: boolean) => void; onAnnotateFileSelection?: (path: string, selection: FileSelection, quote: string) => void; highlightedFileSelection?: { path: string; selection: FileSelection }; workspaceId: string; scopeKey: string; migrateFromScopeKey?: string; bindingId?: string; workDirectoryId?: string; conversation?: AgentConversation; conversationCumulativeTokens?: number | null; conversationSearch?: ReactNode; attachments: AgentAttachment[]; sources: ConversationSource[]; attachmentRequest?: { key: string; attachment?: AgentAttachment; showHiddenFiles?: boolean }; candidatePreviewRequest?: CandidateFilePreviewRequest; markdownFileRequest?: MarkdownFileRequest; browserRequest?: { key: string; scopeKey: string; url: string }; onBrowserRequestHandled: (key: string) => void; htmlPreviewRequest?: { key: string; filename: string; document?: string; sourceUrl?: string }; reviewChanges?: WorkspaceFileChange[]; reviewRequestId?: string; sessionChanges?: WorkspaceFileChange[]; onReviewChanges?: (changes: WorkspaceFileChange[]) => void; runtimeAvailable: boolean; gitSwitchAvailable: boolean; runtimeTasks: RuntimeTaskProjection[]; agentDefinitions: CapabilityAsset[]; sessionStopped: boolean; childActivity: AgentChildActivity[]; onActiveChildChange: (value: { parentId: string; childId: string } | undefined) => void; sidebarQuestion?: { requestKey: string; sourceBindingId: string; sidebarBindingId?: string; reference?: AgentConversationReference; draft?: SidebarConversationDraft }; onSidebarDraftChange: (sourceBindingId: string, draft: SidebarConversationDraft) => void; onSidebarBindingCreated: (sourceBindingId: string, sidebarBindingId: string) => void; onOpenSidebarQuestion?: () => void; onCloseSidebarQuestion: () => void; onOpenConversationReference: (reference: AgentConversationReference) => void; onPreviewAttachment: (attachment: AgentAttachment, previewBindingId?: string, childParentId?: string, previewWorkingDirectory?: string) => void; onQuoteChildResult: (parentId: string, reference: { source_binding_id: string; source_event_id: string; content: string }) => void;
 }) {
   const { api, browserUrl, fileUrl } = useAgentSessionGateway();
@@ -3898,11 +3927,9 @@ function WorkspaceDrawer({
   const scopeState = scopeStates[scopeKey] ?? { tabs: [] };
   const activeChildTab = scopeState.tabs.find((tab): tab is Extract<WorkspaceToolTab, { kind: 'child' }> => tab.kind === 'child' && tab.id === scopeState.activeTabId);
   const childPaneVisible = drawerToolsOpen && (!fullScreen || fullScreenView === 'tool') && Boolean(activeChildTab);
-  const childQueryKey = useMemo(() => sessionQueryKey(host, 'children', workspaceId, bindingId), [bindingId, host, workspaceId]);
-  const childrenQuery = useQuery({ queryKey: childQueryKey,
+  const childrenQuery = useQuery({ queryKey: childConversationsQueryKey(host, workspaceId, bindingId),
     queryFn: ({ signal }) => agentWorkspaceApi.agentChildConversations(bindingId!, signal),
     enabled: Boolean(bindingId), retry: false, refetchOnWindowFocus: false, refetchInterval: 15_000 });
-  const [readingChildren, setReadingChildren] = useState<Set<string>>(new Set());
   const children = useMemo(() => (childrenQuery.data ?? []).map(child => ({
     ...child,
     ...(conversation?.lifecycle === 'DELETE_PENDING' ? { lifecycle: 'DELETE_PENDING' as const } : {}),
@@ -3924,15 +3951,12 @@ function WorkspaceDrawer({
   const activeChild = children.find(child => child.id === activeChildTab?.childId);
   const markChildRead = useCallback((childId: string) => {
     if (!bindingId) return;
-    const parentId = bindingId;
-    setReadingChildren(current => new Set(current).add(childId));
-    void agentWorkspaceApi.setAgentChildUnread(parentId, childId, false).then(async value => {
-      await queryClient.cancelQueries({ queryKey: childQueryKey });
-      queryClient.setQueryData<AgentChildConversation[]>(childQueryKey, current => current?.map(child => child.id === childId
-        ? { ...child, ...value, final_reply_preview: null } : child));
-    }).catch(reason => setPanelError(reason instanceof Error ? reason.message : '确认子会话已读失败'))
-      .finally(() => setReadingChildren(current => { const next = new Set(current); next.delete(childId); return next; }));
-  }, [bindingId, childQueryKey, queryClient]);
+    void onReadChild(bindingId, childId).catch(reason => {
+      const visible = visibleChildSelection.current;
+      if (visible.parentId !== bindingId || visible.childId !== childId) return;
+      setPanelError(reason instanceof Error ? reason.message : '确认子会话已读失败');
+    });
+  }, [bindingId, onReadChild]);
   useEffect(() => {
     onActiveChildChange(childPaneVisible && activeChildTab && bindingId
       ? { parentId: bindingId, childId: activeChildTab.childId } : undefined);
@@ -5475,6 +5499,35 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   const runtimeQuery = useQuery({ queryKey: sessionQueryKey(host, 'runtime', workspace?.id), queryFn: () => api.runtime(workspace!.id), enabled: Boolean(workspace), refetchInterval: query => query.state.data?.state === 'RECOVERING' ? 5000 : false });
   const workDirectoriesQuery = useQuery({ queryKey: sessionQueryKey(host, 'work-directories', workspace?.id), queryFn: () => api.workDirectories(workspace!.id), enabled: Boolean(workspace && features.workDirectories) });
   const sidebarUserId = getAgentSessionCacheIdentity();
+  const childReadKey = useMemo(() => sessionQueryKey(host, 'child-read', workspace?.id, sidebarUserId), [host, sidebarUserId, workspace?.id]);
+  const { mutateAsync: acknowledgeChild } = useMutation({
+    mutationKey: childReadKey,
+    mutationFn: async ({ parentId, childId }: { parentId: string; childId: string }) => {
+      if (!workspace) return;
+      const childrenKey = childConversationsQueryKey(host, workspace.id, parentId, sidebarUserId);
+      const activityKey = sessionQueryKey(host, 'conversation-activity', workspace.id);
+      const value = await agentWorkspaceApi.setAgentChildUnread(parentId, childId, false);
+      if (getAgentSessionCacheIdentity() !== sidebarUserId) return;
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: childrenKey, exact: true }),
+        queryClient.cancelQueries({ queryKey: activityKey }),
+      ]);
+      queryClient.setQueryData<AgentChildConversation[]>(childrenKey, current => current?.map(child => child.id === childId
+        ? { ...child, ...value, final_reply_preview: null } : child));
+      void queryClient.invalidateQueries({ queryKey: activityKey });
+    },
+  });
+  const pendingChildReadIds = useMutationState({
+    filters: { mutationKey: childReadKey, exact: true, status: 'pending' },
+    select: mutation => (mutation.state.variables as { childId: string }).childId,
+  });
+  const readingChildren = useMemo(() => new Set(pendingChildReadIds), [pendingChildReadIds]);
+  const readChild = useCallback(async (parentId: string, childId: string) => {
+    if (queryClient.isMutating({ mutationKey: childReadKey, exact: true,
+      predicate: mutation => (mutation.state.variables as { childId: string } | undefined)?.childId === childId,
+    })) return;
+    await acknowledgeChild({ parentId, childId });
+  }, [acknowledgeChild, childReadKey, queryClient]);
   const pinnedOrderStorageKey = workspace && sidebarUserId
     ? `flowweave:pinned-conversation-order:v1:${encodeURIComponent(sidebarUserId)}:${encodeURIComponent(host.id)}:${encodeURIComponent(workspace.id)}`
     : undefined;
@@ -5728,6 +5781,17 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     : retainedActivity && conversationActivityQuery.dataUpdatedAt < lastSuccessfulActivity.current!.updatedAt
       ? retainedActivity
       : conversationActivityQuery.data ?? retainedActivity;
+  const childActivityByParent = useMemo(() => {
+    const parents = new Map<string, AgentChildActivity[]>();
+    for (const child of activitySnapshot?.child_activity ?? []) {
+      const children = parents.get(child.parent_binding_id);
+      if (children) children.push(child);
+      else parents.set(child.parent_binding_id, [child]);
+    }
+    return parents;
+  }, [activitySnapshot?.child_activity]);
+  const childActivityUpdatedAt = retainedActivity && activitySnapshot === retainedActivity
+    ? lastSuccessfulActivity.current!.updatedAt : conversationActivityQuery.dataUpdatedAt;
   const runningConversationIds = useMemo(
     () => new Set(activitySnapshot?.running_binding_ids ?? []),
     [activitySnapshot],
@@ -11108,7 +11172,11 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     const conversationWritable = Boolean(item.write_available);
     const draggable = options.allowDrag !== false && item.lifecycle !== 'DELETE_PENDING';
     const orderSync = conversationOrderSync[item.id];
-    return <WorkspaceConversationRow key={item.id} item={item} selectedBindingId={selectedBindingId} workspaceName={options.workspaceName} running={running} possiblyStuck={possiblyStuck} failed={failed} waitingUserInput={item.id === selected?.id && questionQuery.data ? Boolean(pendingQuestion) : waitingUserInputConversationIds.has(item.id)} unread={unread} unreadOrigin={unreadOrigin} pinned={Boolean(item.pinned)} conversationWritable={conversationWritable} removing={remove.isPending || archive.isPending} deleteDisabled={running} dragging={draggable && draggedBindingId === item.id} dropPosition={draggable && dragTarget?.bindingId === item.id ? (dragTarget.after ? 'after' : 'before') : undefined} orderSyncState={orderSync?.state} onDragStart={draggable ? event => startConversationDrag(event, item, group) : undefined} onDragOver={draggable ? event => previewConversationDrop(event, item, group) : undefined} onDrop={draggable ? event => dropConversation(event, item, group) : undefined} onDragEnd={draggable ? endConversationDrag : undefined} onRetryOrder={orderSync?.state === 'failed' ? () => synchronizeConversationOrder(item.id, orderSync.orderedBindingIds) : undefined} onSelect={options.onSelect ?? (() => selectConversation(item.id))} onDoubleClick={options.onDoubleClick} onTogglePin={() => toggleConversationPin(item.id)} onExport={() => { void exportConversation(item); }} onMarkUnread={() => markConversationUnread(item.id)} onMarkRead={options.onMarkRead} onAcknowledgeAlert={() => markConversationRead(item.id)} onArchive={api.archiveConversation && conversationWritable ? () => archive.mutate({ workspaceId: workspace!.id, bindingId: item.id, scope: activeComposerScope.current }) : undefined} onDelete={features.conversationDeletion && conversationWritable ? () => void confirmDeletion('会话', conversationName(item), item.child_summary?.total ? item.id : undefined).then(ok => { if (ok) remove.mutate(item.id); }) : undefined}/>;
+    const childActivity = childActivityByParent.get(item.id);
+    const childStatus = workspace && item.lifecycle !== 'DELETE_PENDING' && (item.child_summary?.total || childActivity || item.id === selected?.id)
+      ? <WorkspaceConversationChildStatus workspaceId={workspace.id} item={item} activity={childActivity} activityUpdatedAt={childActivityUpdatedAt} readingChildren={readingChildren}/>
+      : undefined;
+    return <WorkspaceConversationRow key={item.id} item={item} childStatus={childStatus} selectedBindingId={selectedBindingId} workspaceName={options.workspaceName} running={running} possiblyStuck={possiblyStuck} failed={failed} waitingUserInput={item.id === selected?.id && questionQuery.data ? Boolean(pendingQuestion) : waitingUserInputConversationIds.has(item.id)} unread={unread} unreadOrigin={unreadOrigin} pinned={Boolean(item.pinned)} conversationWritable={conversationWritable} removing={remove.isPending || archive.isPending} deleteDisabled={running} dragging={draggable && draggedBindingId === item.id} dropPosition={draggable && dragTarget?.bindingId === item.id ? (dragTarget.after ? 'after' : 'before') : undefined} orderSyncState={orderSync?.state} onDragStart={draggable ? event => startConversationDrag(event, item, group) : undefined} onDragOver={draggable ? event => previewConversationDrop(event, item, group) : undefined} onDrop={draggable ? event => dropConversation(event, item, group) : undefined} onDragEnd={draggable ? endConversationDrag : undefined} onRetryOrder={orderSync?.state === 'failed' ? () => synchronizeConversationOrder(item.id, orderSync.orderedBindingIds) : undefined} onSelect={options.onSelect ?? (() => selectConversation(item.id))} onDoubleClick={options.onDoubleClick} onTogglePin={() => toggleConversationPin(item.id)} onExport={() => { void exportConversation(item); }} onMarkUnread={() => markConversationUnread(item.id)} onMarkRead={options.onMarkRead} onAcknowledgeAlert={() => markConversationRead(item.id)} onArchive={api.archiveConversation && conversationWritable ? () => archive.mutate({ workspaceId: workspace!.id, bindingId: item.id, scope: activeComposerScope.current }) : undefined} onDelete={features.conversationDeletion && conversationWritable ? () => void confirmDeletion('会话', conversationName(item), item.child_summary?.total ? item.id : undefined).then(ok => { if (ok) remove.mutate(item.id); }) : undefined}/>;
   };
   const pendingBootstrapItem = pendingBootstrap
     ? <button className={pendingBootstrap.draft.id === conversationDraft?.id ? 'active' : ''} aria-current={pendingBootstrap.draft.id === conversationDraft?.id ? 'page' : undefined} aria-label={`${pendingConversationName(pendingBootstrap.message)}，正在创建会话`}><LoaderCircle className="conversation-activity-spin" size={13}/><span><b>{pendingConversationName(pendingBootstrap.message)}</b><small>正在创建会话</small></span><ChevronRight size={13}/></button>
@@ -11230,7 +11298,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     const sourceId = reference.source_binding_id;
     if (!sourceId || !workspace) return;
     const parentId = selected?.id;
-    const children = queryClient.getQueryData<AgentChildConversation[]>(sessionQueryKey(host, 'children', workspace.id, parentId));
+    const children = queryClient.getQueryData<AgentChildConversation[]>(childConversationsQueryKey(host, workspace.id, parentId));
     if (children?.some(child => child.id === sourceId)) {
       setChildResultPreview(reference);
       return;
@@ -11637,6 +11705,8 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       onOpen={() => setDrawerOpen(true)}
       onFullScreenConversationActiveChange={setFullScreenConversationActive}
       childActivity={activitySnapshot?.child_activity ?? []}
+      readingChildren={readingChildren}
+      onReadChild={readChild}
       onActiveChildChange={setFocusedChild}
       onClose={() => {
         setFileSelectionReference(undefined);

@@ -149,8 +149,14 @@ def set_unread(
     )
     if target is None:
         raise DomainError("AGENT_CHILD_NOT_AVAILABLE", "子会话不存在或不可访问", 404)
+    if origin is None:
+        if unread:
+            origin = "MANUAL"
+        elif target.unread_origin == "SYSTEM":
+            # Acknowledge the current alert until reconciliation sees it clear.
+            origin = "SYSTEM"
     target.unread = unread
-    target.unread_origin = origin or ("MANUAL" if unread else None)
+    target.unread_origin = origin
     target.final_reply_preview_event_id = None
     target.final_reply_preview_content = None
     db.flush()

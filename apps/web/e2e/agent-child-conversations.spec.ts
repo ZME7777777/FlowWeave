@@ -12,14 +12,14 @@ const children = Array.from({ length: 8 }, (_, index) => ({
 async function json(route: Route, body: unknown, status = 200) {
   await route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 }
-async function openParent(page: Page, host: 'workspace' | 'node', delayFirst = false) {
+async function openParent(page: Page, host: 'workspace' | 'node', options: { delayFirst?: boolean; unreadChildIds?: string[] } = {}) {
   let authenticated = false;
   const writes: string[] = [];
   const requests: string[] = [];
   let release: (() => void) | undefined;
   let peak = 0;
   let reads = 0;
-  let shouldDelay = delayFirst;
+  let shouldDelay = options.delayFirst;
   const statuses = new Map<string, string>();
   const nativeEvents = new Map<string, Array<{ id: string; event_type: string; payload: Record<string, unknown> }>>();
   const messages: Array<{ childId: string; payload: Record<string, unknown> }> = [];
@@ -36,12 +36,14 @@ async function openParent(page: Page, host: 'workspace' | 'node', delayFirst = f
   const childDetails = (childId: string) => ({ ...children.find(child => child.id === childId), working_directory: '/runtime/workspace/project', model_provider_id: 'child-provider', model_name: models.get(childId) ?? 'child-model', capabilities: childCapabilities.get(childId) ?? ['CONTEXT', 'SKILL', 'MCP'].map(type => ({ id: `frozen-${type}`, capability_key: `子会话${type}`, capability_type: type })), write_available: true, streaming_callback_ready: true });
   const streams = new Map<string, WebSocketRoute>();
   const held: { nextSend: boolean; release?: () => void; failSend: boolean; hideAccepted: boolean } = { nextSend: false, failSend: false, hideAccepted: false };
+  const heldRead: { childId?: string; release?: () => void } = {};
   const providers = [{ id: 'child-provider', name: '测试模型', connection_state: 'CONNECTED', provider_type: 'OPENAI', models: ['child-model', 'child-model-two'].map((model_name, index) => ({ model_name, enabled: true, is_default: index === 0, supported_reasoning_efforts: ['low', 'high'], default_reasoning_effort: 'low' })) }];
-  const unread = new Set(children.filter(child => child.unread).map(child => child.id));
+  const unread = new Set(options.unreadChildIds ?? children.filter(child => child.unread).map(child => child.id));
+  const running = options.unreadChildIds ? 0 : 1;
   const root = host === 'node' ? '/flow-runs/child-run/nodes/child-node/attempts/child-attempt/agent-sessions' : '/agent/conversations';
   const workspace = { id: host === 'node' ? 'child-run' : 'children-workspace', display_name: '子会话工作区', desired_state: 'RUNNING', updated_at: now };
-  const parents = [parentId, otherParentId].map((id, index) => ({ id, display_title: index ? '另一个父会话' : '父会话', title_state: 'MANUAL', lifecycle: 'ACTIVE', streaming_callback_ready: true, write_available: true, execution_status: 'finished', created_at: now, updated_at: now, child_summary: id === parentId ? { total: 8, unread: unread.size, running: 1, attention: 1, condensing: 0, unknown: 0, pending: 0 } : undefined }));
-  const activity = () => children.map((child, index) => ({ id: child.id, parent_binding_id: parentId, execution_status: index === 0 ? 'running' : index === 1 ? 'error' : 'finished', possibly_stuck: false, failed: index === 1, condensing: false, sync_pending: false, unread: unread.has(child.id), unread_origin: child.unread_origin }));
+  const parents = [parentId, otherParentId].map((id, index) => ({ id, display_title: index ? '另一个父会话' : '父会话', title_state: 'MANUAL', lifecycle: 'ACTIVE', streaming_callback_ready: true, write_available: true, execution_status: 'finished', created_at: now, updated_at: now, child_summary: id === parentId ? { total: 8, unread: unread.size, running, attention: 1, condensing: 0, unknown: 0, pending: 0 } : undefined }));
+  const activity = () => children.map((child, index) => ({ id: child.id, parent_binding_id: parentId, execution_status: index === 0 && running ? 'running' : index === 1 ? 'error' : 'finished', possibly_stuck: false, failed: index === 1, condensing: false, sync_pending: false, unread: unread.has(child.id), unread_origin: child.unread_origin }));
   const eventsFor = (id: string) => nativeEvents.get(id) ?? [{ id: `${id}-answer`, event_type: 'MESSAGE', payload: { source: 'agent', content: `${id} 的正式独立历史`, final_reply: true } }];
   const hydration = (id: string) => ({
     events: { events: eventsFor(id), next_cursor: eventsFor(id).at(-1)?.id, history_cursor: null },
@@ -97,7 +99,11 @@ async function openParent(page: Page, host: 'workspace' | 'node', delayFirst = f
         if (suffix[3]) childWrites.push({ childId, action: 'credentials', payload });
         return json(route, { credentials: [{ id: 'credential-one', name: '测试认证', sync_state: 'UNRECORDED', inherited_from_binding_id: parentId }] });
       }
-      if (suffix[2] === 'unread') { unread.delete(childId); return json(route, { id: childId, unread: false, unread_origin: null }); }
+      if (suffix[2] === 'unread') {
+        if (heldRead.childId === childId) await new Promise<void>(resolve => { heldRead.release = resolve; });
+        unread.delete(childId);
+        return json(route, { id: childId, unread: false, unread_origin: null });
+      }
       if (suffix[2] === 'hydration') {
         reads += 1;
         peak = Math.max(peak, reads);
@@ -122,7 +128,11 @@ async function openParent(page: Page, host: 'workspace' | 'node', delayFirst = f
     if (path.endsWith('/default') || path.endsWith('/agent-sessions/host')) return json(route, workspace);
     if (path.endsWith('/runtime')) return json(route, { state: 'ACTIVE', write_available: true, updated_at: now });
     if (path.endsWith('/conversations') || path.endsWith('/agent-sessions')) return json(route, { items: parents, next_cursor: null });
-    if (path.endsWith('/conversation-activity') || path.endsWith('/agent-sessions/activity')) return json(route, { conversations: [parents[0]], running_binding_ids: [], child_activity_parent_binding_ids: [parentId], child_activity: activity() });
+    if (path.endsWith('/conversation-activity') || path.endsWith('/agent-sessions/activity')) {
+      const hasChildActivity = Boolean(running || unread.size);
+      const parent = { ...parents[0], child_summary: { ...parents[0].child_summary, unread: unread.size } };
+      return json(route, { conversations: hasChildActivity ? [parent] : [], running_binding_ids: [], child_activity_parent_binding_ids: hasChildActivity ? [parentId] : [], child_activity: activity() });
+    }
     if (path.endsWith('/hydration')) { const id = path.split('/').at(-2)!; return json(route, { events: { events: statuses.get(id) === 'running' ? [{ id: `${id}-question`, event_type: 'MESSAGE', payload: { source: 'user', content: '父会话独立运行' } }] : [], next_cursor: null }, context: {}, readiness: { ready: true, execution_status: statuses.get(id) ?? 'finished' } }); }
     if (path.endsWith('/events')) return json(route, { events: [], next_cursor: null });
     if (path.endsWith('/input-readiness')) return json(route, { ready: true, execution_status: 'finished' });
@@ -142,7 +152,7 @@ async function openParent(page: Page, host: 'workspace' | 'node', delayFirst = f
   await page.getByRole('button', { name: '进入工作空间' }).click();
   await page.goto(`${root}/${parentId}`);
   await expect(page.getByRole('list', { name: '子会话列表', exact: true })).toBeVisible();
-  return { writes, requests, root, unread, parents, messages, childWrites, statuses, nativeEvents, eventsFor, streams, signal, held, contexts, release: () => release?.(), hasPending: () => Boolean(release), peak: () => peak };
+  return { writes, requests, root, unread, parents, messages, childWrites, statuses, nativeEvents, eventsFor, streams, signal, held, heldRead, contexts, release: () => release?.(), hasPending: () => Boolean(release), peak: () => peak };
 }
 async function chooseChild(page: Page, childId: string) {
   const showCard = page.getByRole('button', { name: '显示悬浮信息卡' });
@@ -256,7 +266,7 @@ for (const host of ['workspace', 'node'] as const) {
     await expect(page.getByRole('button', { name: `关闭${children[0].display_title}页签` })).toHaveCount(0);
   });
   test(`child reads serialize across fast tab selection and reject late display (${host})`, async ({ page }) => {
-    const state = await openParent(page, host, true);
+    const state = await openParent(page, host, { delayFirst: true });
     await chooseChild(page, children[0].id);
     await expect.poll(state.hasPending).toBe(true);
     await chooseChild(page, children[1].id);
@@ -266,6 +276,39 @@ for (const host of ['workspace', 'node'] as const) {
     await expect(pane).toContainText(`${children[1].id} 的正式独立历史`);
     await expect(pane).not.toContainText(`${children[0].id} 的正式独立历史`);
     expect(state.peak()).toBe(1);
+  });
+
+  test(`parent unread count follows child acknowledgements across stale sidebar pages (${host})`, async ({ page }) => {
+    const state = await openParent(page, host, { unreadChildIds: [children[0].id, children[1].id] });
+    const parent = page.locator(`[data-conversation-binding-id="${parentId}"]:visible`);
+    const badge = parent.locator('.agent-conversation-child-summary');
+    await expect(badge).toHaveText('子会话 · 2 条未读');
+    await expect(page.getByRole('button', { name: '查看活动会话（1）', exact: true })).toBeVisible();
+
+    state.heldRead.childId = children[0].id;
+    await chooseChild(page, children[0].id);
+    await expect.poll(() => Boolean(state.heldRead.release)).toBe(true);
+    await expect(badge).toHaveText('子会话 · 1 条未读');
+    expect(state.unread.size).toBe(2);
+
+    await chooseChild(page, children[1].id);
+    await expect.poll(() => state.unread.has(children[1].id)).toBe(false);
+    await expect(badge).toHaveCount(0);
+    state.heldRead.release!();
+    await expect.poll(() => state.unread.size).toBe(0);
+    await expect(page.getByRole('button', { name: '查看活动会话', exact: true })).toBeVisible();
+
+    const other = page.locator(`[data-conversation-binding-id="${otherParentId}"] .agent-workspace-conversation-select:visible`);
+    await other.click();
+    await expect(page).toHaveURL(`${state.root}/${otherParentId}`);
+    await expect(badge).toHaveCount(0);
+    await parent.getByRole('button', { name: '父会话', exact: true }).click();
+    await expect(page).toHaveURL(`${state.root}/${parentId}`);
+    await expect(badge).toHaveCount(0);
+
+    state.unread.add(children[2].id);
+    await other.click();
+    await expect(badge).toHaveText('子会话 · 1 条未读');
   });
 }
 
