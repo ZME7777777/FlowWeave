@@ -1136,7 +1136,15 @@ function isNativeOperation(entry: ActivityEntry): boolean {
   return ['TerminalAction', 'FileEditorAction'].includes(String(entry.action?.event.payload.event_name ?? ''));
 }
 
+function isStageMessage(item: Item): boolean {
+  return item.kind === 'thought' && item.event.event_type === 'MESSAGE'
+    && item.event.payload.final_reply === false
+    && ['agent', 'assistant'].includes(String(item.event.payload.source ?? '').trim().toLowerCase());
+}
+
 function entryHasProgress(entry: ActivityEntry): boolean {
+  // Keep a standalone stage message in place as tool events arrive.
+  if (isStageMessage(entry.item)) return false;
   return entry.item.kind === 'thought' || Boolean(isNativeOperation(entry) && progressText(entry.action!));
 }
 
@@ -1884,6 +1892,10 @@ function ActivityEntryRow({ entry, active, reveal = false, paused = false, paren
   onOpenSourceLocation?: (path: string, line: number) => void;
 }) {
   const item = entry.action ?? entry.item;
+  if (isStageMessage(item)) return <article data-conversation-event-id={item.event.id} className="conversation-activity-row thought conversation-stage-message">
+    <span className="conversation-stage-message-label">阶段说明</span>
+    <MessageMarkdown reveal={reveal}>{item.content}</MessageMarkdown>
+  </article>;
   const Icon = item.kind === 'error' ? CircleAlert : item.kind === 'security' ? ShieldCheck : item.kind === 'thought' || item.kind === 'condensation' ? Sparkles : Wrench;
   const eventName = String(item.event.payload.event_name ?? '');
   const toolName = detailText(item.event.payload.tool_name);

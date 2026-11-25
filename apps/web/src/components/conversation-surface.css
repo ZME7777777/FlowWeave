@@ -141,6 +141,14 @@
 .conversation-activity-row.thought>div{display:block;min-width:0}
 .conversation-activity-row.thought p{margin:0 0 10px}
 .conversation-activity-row.thought p:last-child{margin-bottom:0}
+.conversation-activity-row.thought.conversation-stage-message{margin:2px 0;border-inline-start:2px solid #d2e1d8;padding:2px 0 2px 11px;line-height:1.65;overflow-wrap:anywhere}
+.conversation-stage-message-label{display:block;margin-bottom:5px;color:#526a5b;font-size:11px;font-weight:600;line-height:1.4}
+.conversation-stage-message .conversation-markdown :is(h1,h2,h3,h4,h5,h6){margin:9px 0 4px;font-size:1em;font-weight:650;line-height:1.4}
+.conversation-stage-message .conversation-markdown h1{font-size:1.15em}
+.conversation-stage-message .conversation-markdown h2{font-size:1.07em}
+.conversation-stage-message .conversation-markdown>:first-child{margin-top:0}
+.conversation-stage-message .conversation-markdown>:last-child{margin-bottom:0}
+.conversation-stage-message .conversation-markdown hr{margin:8px 0;border:0;border-top:1px solid #e2e8e4}
 .conversation-activity-row.tool{gap:6px;color:#929b95;font-size:13px;line-height:1.55}
 .conversation-activity-row.tool>svg{width:12px;height:12px;margin-top:3px;color:#a8b0ab}
 .conversation-activity-row.tool b{color:#7e8781;font-size:13px;font-weight:500}

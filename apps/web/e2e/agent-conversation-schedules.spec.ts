@@ -2733,6 +2733,64 @@ test('scheduled conversation drafts survive creating tasks and editing from task
   await expect(page).toHaveURL(/\/agent\/schedules$/);
 });
 
+test('interim Markdown stays in the work process as subagents and the final reply arrive', async ({ page }) => {
+  await openWorkspace(page);
+  const user: OpenHandsConversationEvent = { id: 'stage-user', event_type: 'MESSAGE', payload: { source: 'user', parent_id: '__root__', content: '请检查主链路。', timestamp: now } };
+  const stage: OpenHandsConversationEvent = {
+    id: 'stage-note', event_type: 'MESSAGE', payload: { source: 'agent', parent_id: user.id, final_reply: false, timestamp: now,
+      content: '# 主链路检查\n\n- 先检查读取顺序\n\n```text\nraw → history\n```' },
+  };
+  const task: OpenHandsConversationEvent = {
+    id: 'stage-task', event_type: 'TOOL_CALL', payload: { source: 'agent', parent_id: stage.id, action_id: 'stage-task', tool_call_id: 'stage-call', event_name: 'TaskAction', tool_name: 'task',
+      runtime_task: { phase: 'REQUESTED', action_event_id: 'stage-task', tool_call_id: 'stage-call', subagent_type: 'general-purpose', description: '核对归档链路' }, timestamp: now },
+  };
+  const reply: OpenHandsConversationEvent = {
+    id: 'stage-final', event_type: 'MESSAGE', payload: { source: 'agent', parent_id: task.id, final_reply: true, timestamp: now, content: '# 主链路检查完成' },
+  };
+  let stream: import('@playwright/test').WebSocketRoute | undefined;
+  let events = [user];
+  let finished = false;
+  const batch = () => ({ events, next_cursor: events.at(-1)?.id, history_cursor: null, result: { status: finished ? 'COMPLETED' : 'RUNNING' } });
+  const readiness = () => ({ ready: finished, execution_status: finished ? 'idle' : 'running' });
+  await page.routeWebSocket('**/agent-workspaces/**/stream', route => { stream = route; });
+  await page.route('**/conversations/scheduled-conversation/hydration*', route => json(route, { events: batch(), readiness: readiness(), context: {} }));
+  await page.route('**/conversations/scheduled-conversation/events*', route => json(route, batch()));
+  await page.route('**/conversations/scheduled-conversation/input-readiness', route => json(route, readiness()));
+  await page.goto('/agent/conversations/scheduled-conversation');
+  await expect.poll(() => Boolean(stream)).toBe(true);
+
+  events = [...events, stage];
+  stream!.send(JSON.stringify({ type: 'event', event: stage }));
+  const turn = page.locator('[data-conversation-turn="stage-user"]');
+  const note = turn.locator('[data-conversation-event-id="stage-note"]');
+  const stageHeading = note.getByRole('heading', { name: '主链路检查', exact: true });
+  await expect(note.getByText('阶段说明', { exact: true })).toBeVisible();
+  await expect(stageHeading).toBeVisible();
+  await expect(note).toHaveCSS('border-inline-start-width', '2px');
+  await expect(note.getByRole('listitem')).toHaveText('先检查读取顺序');
+  await expect(note.locator('pre')).toContainText('raw → history');
+  await expect(turn.locator('.conversation-message.assistant')).toHaveCount(0);
+  const noteNode = await note.elementHandle();
+
+  events = [...events, task];
+  stream!.send(JSON.stringify({ type: 'event', event: task }));
+  await expect(turn.getByText('子智能体 general-purpose · 核对归档链路', { exact: true })).toBeVisible();
+  expect(await note.evaluate((node, original) => node === original, noteNode)).toBe(true);
+
+  events = [...events, reply];
+  finished = true;
+  stream!.send(JSON.stringify({ type: 'message_complete' }));
+  const answer = turn.locator('.conversation-message.assistant');
+  const answerHeading = answer.getByRole('heading', { name: '主链路检查完成' });
+  await expect(answerHeading).toBeVisible();
+  await expect(note).toBeHidden();
+  await turn.getByLabel('展开工作过程', { exact: true }).click();
+  await expect(note.getByText('阶段说明', { exact: true })).toBeVisible();
+  const fontSize = (heading: typeof stageHeading) => heading.evaluate(element => parseFloat(getComputedStyle(element).fontSize));
+  expect(await fontSize(stageHeading)).toBeLessThan(await fontSize(answerHeading));
+  await expect(answer.getByText('阶段说明', { exact: true })).toHaveCount(0);
+});
+
 test('many subagents stay inside the floating card without scrolling it', async ({ page }) => {
   const tasks = Array.from({ length: 37 }, (_, index) => {
     const actionId = `card-task-${index}`;
