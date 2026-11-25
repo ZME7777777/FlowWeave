@@ -1194,8 +1194,9 @@ test('Agent session renders a completed long Markdown reply without manual expan
   await expect(page.getByText('完整 Markdown 内容', { exact: false })).toBeVisible();
   const table = page.locator('.conversation-markdown-table-scroll table');
   await expect(table).toBeVisible();
-  await expect(table.getByRole('columnheader', { name: '选择' })).toHaveCSS('white-space', 'nowrap');
-  await expect(table.locator('td').first()).toHaveCSS('white-space', 'nowrap');
+  await expect(table).toHaveCSS('table-layout', 'fixed');
+  await expect(table.getByRole('columnheader', { name: '选择' })).toHaveCSS('overflow-wrap', 'anywhere');
+  await expect(table.locator('td').first()).toHaveCSS('overflow-wrap', 'anywhere');
   await expect(page.locator('.conversation-markdown-table-scroll')).toHaveCSS('overflow-x', 'auto');
   const nestedSourceBlock = page.locator('.conversation-code-block').filter({ hasText: '外层源码的后续内容' });
   await expect(nestedSourceBlock).toHaveCount(1);
