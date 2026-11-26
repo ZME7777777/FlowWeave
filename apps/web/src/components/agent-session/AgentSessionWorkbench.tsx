@@ -5089,6 +5089,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     const recovery = initialBootstrapRecovery.current;
     return recovery ? { draft: recovery.draft, message: recovery.message } : undefined;
   });
+  const pendingBootstrapSelectionScope = useRef<string | undefined>(initialBootstrapRecovery.current?.draft.id);
   const [escPauseConfirmation, setEscPauseConfirmation] = useState(false);
   const escPauseConfirmationTimer = useRef<number | undefined>(undefined);
   const confirmPauseOnEscapeRef = useRef<((event: KeyboardEvent) => void) | undefined>(undefined);
@@ -8483,6 +8484,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       replaceComposerDraft('');
       composerDraftsByScope.current.set(conversationDraft.id, { content: '', attachments: [], references: [], workspaceReferences: [], annotations: [] });
       if (workspace) clearConversationComposerDraft(host.id, workspace.id, conversationDraft.id);
+      pendingBootstrapSelectionScope.current = conversationDraft.id;
       setPendingBootstrap({ draft: conversationDraft, message });
       setRequestStartedAt(Date.now());
       setTurnState('running');
@@ -8936,6 +8938,17 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   ), onSuccess: (value, message) => {
     if (!workspace) return;
     const conversation = value.conversation;
+    // A first-message bootstrap can finish after the user has deliberately
+    // selected another conversation. Keep the new binding in the catalog, but
+    // only transfer the composer and route when its draft is still current.
+    // Otherwise a late success would steal focus from the conversation the
+    // user explicitly chose.
+    const bootstrapStillSelected = pendingBootstrapSelectionScope.current === message.scope;
+    const sourceDraft = conversationDraft?.id === message.scope
+      ? conversationDraft
+      : pendingBootstrap?.draft.id === message.scope
+        ? pendingBootstrap.draft
+        : undefined;
     // Keep the freshly created binding in both projections before changing the
     // URL. Without this handoff, clearing the draft makes the workbench render
     // its empty state for one frame while the route-specific GET is still in
@@ -8979,25 +8992,13 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
         };
       },
     );
-    setWorkspaceScopeMigration(message.scope);
     setPendingCreatedId(conversation.id);
-    bootstrapTransitionScope.current = conversation.id;
     bootstrapPresentationScopes.current.set(conversation.id, message.scope);
     composerDraftsByScope.current.delete(message.scope);
     conversationDraftsByScope.current.delete(message.scope);
     composerDraftsByScope.current.set(conversation.id, { content: '', attachments: [], references: [], workspaceReferences: [], annotations: [] });
     clearConversationComposerDraft(host.id, workspace.id, conversation.id);
-    // The first message has now been accepted by the server. Clear the
-    // in-memory composer before switching from the draft scope to the new
-    // conversation scope, otherwise the keyed Composer mounts with the sent
-    // message as its initial draft during the route handoff.
-    replaceComposerDraft('');
-    setAttachments([]);
-    setReferences([]);
-    setWorkspaceReferences([]);
-    setComposerAnnotations([]);
     const eventId = value.event_id ?? undefined;
-    setActiveTurnEventId(eventId);
     updateLocalMessageProjections(current => {
       const projection = current.get(message.id);
       if (!projection) return;
@@ -9014,12 +9015,11 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       });
     });
     if (eventId) releaseDeferredFormalUserEvents(conversation.id);
-    setPendingBootstrap(undefined);
-    setConversationDraft(undefined);
-    const draftKey = message.scope === conversationDraft?.id
-      ? conversationDraft.workDirectoryId ?? 'root'
-      : undefined;
-    if (draftKey) {
+    setPendingBootstrap(current => current?.message.id === message.id ? undefined : current);
+    if (pendingBootstrapSelectionScope.current === message.scope) pendingBootstrapSelectionScope.current = undefined;
+    setConversationDraft(current => current?.id === message.scope ? undefined : current);
+    const draftKey = sourceDraft?.workDirectoryId ?? 'root';
+    if (sourceDraft) {
       setRecoverableConversationDrafts(current => {
         if (!current[draftKey]) return current;
         const updated = { ...current };
@@ -9027,10 +9027,28 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
         return updated;
       });
     }
-    clearConversationDraft();
+    if (sourceDraft) {
+      writeConversationDraft(
+        conversationDraftStorageKey(host.id, workspace.id, sourceDraft.workDirectoryId),
+        undefined,
+      );
+    }
     clearBootstrapRecovery();
     setOperationError(undefined);
     void queryClient.invalidateQueries({ queryKey: sessionQueryKey(host, 'conversations', workspace.id) });
+    if (!bootstrapStillSelected) return;
+    setWorkspaceScopeMigration(message.scope);
+    bootstrapTransitionScope.current = conversation.id;
+    // The first message has now been accepted by the server. Clear the
+    // in-memory composer before switching from the draft scope to the new
+    // conversation scope, otherwise the keyed Composer mounts with the sent
+    // message as its initial draft during the route handoff.
+    replaceComposerDraft('');
+    setAttachments([]);
+    setReferences([]);
+    setWorkspaceReferences([]);
+    setComposerAnnotations([]);
+    setActiveTurnEventId(eventId);
     onNavigate(conversationPath(conversation.id));
   }, onError: (error, message) => {
     if (isBootstrapAmbiguous(error)) {
@@ -10367,6 +10385,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     bootstrap.isPending && pendingBootstrap?.draft.id === conversationDraft?.id
   ) || submissionConfirmationPending || activeLocalMessageProjections.some(projection => projection.state === 'submitting');
   const openConversationDraft = useCallback(async (next: Omit<ConversationDraft, 'id'>, options: { restoreRecovery?: boolean; selectStandaloneRoot?: boolean } = {}) => {
+    if (pendingBootstrap) pendingBootstrapSelectionScope.current = undefined;
     const outgoingScope = activeComposerScope.current;
     const draftRoute = (workDirectoryId?: string) => {
       if (host.id !== 'agent-workspace' || !workDirectoryId) return host.rootPath;
@@ -10464,7 +10483,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
         : undefined);
       requestAnimationFrame(() => composerRef.current?.focus());
     }
-  }, [attachments, bootstrapRecovery, clearBootstrapRecovery, composerAnnotations, conversationDraft, host, newConversationModelName, newConversationProviderId, newConversationReasoningEffort, onNavigate, pendingBootstrap?.draft.id, persistComposerDraft, queryClient, references, replaceComposerDraft, updateLocalMessageProjections, workspace, workspaceReferences]);
+  }, [attachments, bootstrapRecovery, clearBootstrapRecovery, composerAnnotations, conversationDraft, host, newConversationModelName, newConversationProviderId, newConversationReasoningEffort, onNavigate, pendingBootstrap, persistComposerDraft, queryClient, references, replaceComposerDraft, updateLocalMessageProjections, workspace, workspaceReferences]);
   useEffect(() => {
     if (!pageActive || !autoOpenDraft || scheduleRoute || !workspace || selectedBindingId || conversationDraft) return;
     const directory = draftWorkDirectoryId
@@ -10473,6 +10492,31 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     if (draftWorkDirectoryId && !directory) return;
     openConversationDraft({ workDirectoryId: directory?.id, displayName: directory?.display_name ?? '根工作区' }, { restoreRecovery: true });
   }, [autoOpenDraft, conversationDraft, draftWorkDirectoryId, openConversationDraft, pageActive, scheduleRoute, selectedBindingId, workDirectoriesQuery.data?.items, workspace]);
+  const resumePendingBootstrap = useCallback(() => {
+    const pending = pendingBootstrap;
+    if (!pending) return;
+    const draft = pending.draft;
+    pendingBootstrapSelectionScope.current = draft.id;
+    const outgoingScope = activeComposerScope.current;
+    if (outgoingScope) persistComposerDraft(outgoingScope);
+    composerDraftsByScope.current.set(draft.id, {
+      content: '', attachments: [], references: [], workspaceReferences: [], annotations: [],
+    });
+    setConversationDraft(draft);
+    replaceComposerDraft('', draft.id);
+    setAttachments([]);
+    setReferences([]);
+    setWorkspaceReferences([]);
+    setComposerAnnotations([]);
+    setActivityPreviewBindingId(undefined);
+    setWorkspaceScopeMigration(undefined);
+    if (!pageActiveRef.current) return;
+    const path = draft.workDirectoryId && host.id === 'agent-workspace'
+      ? `${host.rootPath}?draft_work_directory_id=${encodeURIComponent(draft.workDirectoryId)}`
+      : host.rootPath;
+    onNavigate(path);
+    requestAnimationFrame(() => composerRef.current?.focus());
+  }, [host, onNavigate, pendingBootstrap, persistComposerDraft, replaceComposerDraft]);
   const enqueueDraft = useCallback((draftContent = composerDraftRef.current) => {
     const scopePendingAttachments = pendingAttachments.filter(item => item.scope === composerScope);
     if (scopePendingAttachments.some(item => item.state === 'failed')) {
@@ -10511,6 +10555,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     setReferences([]); setWorkspaceReferences([]); setComposerAnnotations([]);
     if (conversationDraft) {
       if (canBootstrap && !bootstrap.isPending) {
+        pendingBootstrapSelectionScope.current = conversationDraft.id;
         setPendingBootstrap({ draft: conversationDraft, message });
         showOptimisticUserBubble(message, 'pending-bootstrap');
         setRequestStartedAt(Date.now());
@@ -11193,7 +11238,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     return <WorkspaceConversationRow key={item.id} item={item} childStatus={childStatus} selectedBindingId={selectedBindingId} workspaceName={options.workspaceName} running={running} possiblyStuck={possiblyStuck} failed={failed} waitingUserInput={item.id === selected?.id && questionQuery.data ? Boolean(pendingQuestion) : waitingUserInputConversationIds.has(item.id)} unread={unread} unreadOrigin={unreadOrigin} pinned={Boolean(item.pinned)} conversationWritable={conversationWritable} removing={remove.isPending || archive.isPending} deleteDisabled={running} dragging={draggable && draggedBindingId === item.id} dropPosition={draggable && dragTarget?.bindingId === item.id ? (dragTarget.after ? 'after' : 'before') : undefined} orderSyncState={orderSync?.state} onDragStart={draggable ? event => startConversationDrag(event, item, group) : undefined} onDragOver={draggable ? event => previewConversationDrop(event, item, group) : undefined} onDrop={draggable ? event => dropConversation(event, item, group) : undefined} onDragEnd={draggable ? endConversationDrag : undefined} onRetryOrder={orderSync?.state === 'failed' ? () => synchronizeConversationOrder(item.id, orderSync.orderedBindingIds) : undefined} onSelect={options.onSelect ?? (() => selectConversation(item.id))} onDoubleClick={options.onDoubleClick} onTogglePin={() => toggleConversationPin(item.id)} onExport={() => { void exportConversation(item); }} onMarkUnread={() => markConversationUnread(item.id)} onMarkRead={options.onMarkRead} onAcknowledgeAlert={() => markConversationRead(item.id)} onArchive={api.archiveConversation && conversationWritable ? () => archive.mutate({ workspaceId: workspace!.id, bindingId: item.id, scope: activeComposerScope.current }) : undefined} onDelete={features.conversationDeletion && conversationWritable ? () => void confirmDeletion('会话', conversationName(item), item.child_summary?.total ? item.id : undefined).then(ok => { if (ok) remove.mutate(item.id); }) : undefined}/>;
   };
   const pendingBootstrapItem = pendingBootstrap
-    ? <button className={pendingBootstrap.draft.id === conversationDraft?.id ? 'active' : ''} aria-current={pendingBootstrap.draft.id === conversationDraft?.id ? 'page' : undefined} aria-label={`${pendingConversationName(pendingBootstrap.message)}，正在创建会话`}><LoaderCircle className="conversation-activity-spin" size={13}/><span><b>{pendingConversationName(pendingBootstrap.message)}</b><small>正在创建会话</small></span><ChevronRight size={13}/></button>
+    ? <button type="button" className={pendingBootstrap.draft.id === conversationDraft?.id ? 'active' : ''} aria-current={pendingBootstrap.draft.id === conversationDraft?.id ? 'page' : undefined} aria-label={`${pendingConversationName(pendingBootstrap.message)}，正在创建会话`} onClick={resumePendingBootstrap}><LoaderCircle className="conversation-activity-spin" size={13}/><span><b>{pendingConversationName(pendingBootstrap.message)}</b><small>正在创建会话</small></span><ChevronRight size={13}/></button>
     : null;
   const pendingForkItems = (workDirectoryId?: string) => visibleForkCreations
     .filter(item => !item.result && (item.request.workDirectoryId ?? undefined) === workDirectoryId)
@@ -11264,6 +11309,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     );
   };
   const selectConversation = (bindingId: string, { revealSidebar = false }: { revealSidebar?: boolean } = {}) => {
+    if (pendingBootstrap) pendingBootstrapSelectionScope.current = undefined;
     setConversationReferenceTarget(undefined);
     manualSidebarRoute.current = revealSidebar ? undefined : bindingId;
     if (revealSidebar && bindingId === routeBindingId) setSidebarRevealBindingId(bindingId);
@@ -11340,6 +11386,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     setSidebarListMode(current => current === 'activity' ? 'workspaces' : 'activity');
   };
   const previewActivityConversation = (bindingId: string) => {
+    if (pendingBootstrap) pendingBootstrapSelectionScope.current = undefined;
     const outgoingScope = activeComposerScope.current;
     if (outgoingScope) persistComposerDraft(outgoingScope);
     discardEmptyConversationDraft();

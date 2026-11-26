@@ -3582,6 +3582,86 @@ test('First message keeps the new conversation visible while its routed read is 
 });
 
 
+test('Pending first-message bootstrap stays reopenable and does not steal a later selection', async ({ page }) => {
+  let authenticated = false;
+  let releaseBootstrap: (() => void) | undefined;
+  const bootstrapResponse = new Promise<void>(resolve => { releaseBootstrap = resolve; });
+  const workspace = { id: 'bootstrap-selection-workspace', display_name: '首条消息选择工作区', desired_state: 'RUNNING', updated_at: now };
+  const existingConversation = {
+    id: 'bootstrap-existing', display_title: '保持选中的会话', title_state: 'MANUAL' as const,
+    lifecycle: 'ACTIVE' as const, streaming_callback_ready: true, write_available: true, execution_status: 'idle',
+    model_provider_id: 'bootstrap-provider', model_name: 'bootstrap-model', reasoning_effort: null,
+    created_at: now, updated_at: now,
+  };
+  const createdConversation = {
+    id: 'bootstrap-created', display_title: '延迟创建的会话', title_state: 'PENDING' as const,
+    lifecycle: 'ACTIVE' as const, streaming_callback_ready: true, write_available: true, execution_status: 'running',
+    model_provider_id: 'bootstrap-provider', model_name: 'bootstrap-model', reasoning_effort: null,
+    created_at: now, updated_at: now,
+  };
+
+  await page.routeWebSocket('**/agent-workspaces/**/stream', () => undefined);
+  await page.route('**/api/v1/**', async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith('/auth/me')) return authenticated
+      ? json(route, user)
+      : json(route, { error: { code: 'AUTHENTICATION_REQUIRED', message: '请先登录' } }, 401);
+    if (path.endsWith('/auth/login') && request.method() === 'POST') { authenticated = true; return json(route, user); }
+    if (path.endsWith('/agent-workspaces/default')) return json(route, workspace);
+    if (path.endsWith('/runtime')) return json(route, { state: 'ACTIVE', write_available: true, updated_at: now });
+    if (path.endsWith('/conversations') && request.method() === 'GET') return json(route, { items: [existingConversation], next_cursor: null });
+    if (path.endsWith('/conversations') && request.method() === 'POST') {
+      await bootstrapResponse;
+      return json(route, { conversation: createdConversation, accepted: true, cursor: 'bootstrap-created-event' }, 201);
+    }
+    if (path.endsWith('/conversations/bootstrap-existing') && request.method() === 'GET') return json(route, existingConversation);
+    if (path.endsWith('/conversations/bootstrap-created') && request.method() === 'GET') return json(route, createdConversation);
+    if (path.endsWith('/events')) return json(route, {
+      events: [], next_cursor: null, history_cursor: null, result: { status: 'COMPLETED' },
+    });
+    if (path.endsWith('/work-directories')) return json(route, {
+      root: { kind: 'ROOT', display_name: '根工作区', working_directory: '/runtime/workspace/project' }, items: [],
+    });
+    if (path.endsWith('/workspace')) return json(route, {
+      root: '/runtime/workspace/project', scope: { kind: 'ROOT', display_name: '根工作区' },
+      working_directory: '/runtime/workspace/project', work_directory: null, files: [], repositories: [],
+      runtime: {}, ide: { workspace_path: '/runtime/workspace/project', gateway: { supported: false, status: '不可用', note: '' } },
+    });
+    if (path.endsWith('/pending-confirmation')) return json(route, { pending: false });
+    if (path.endsWith('/input-readiness')) return json(route, { ready: true, execution_status: 'idle' });
+    if (path.endsWith('/context')) return json(route, { model_name: 'bootstrap-model', window_tokens: 128_000, used_tokens: 0, usage_current: true });
+    if (path.endsWith('/model-providers')) return json(route, [{
+      id: 'bootstrap-provider', name: '首条消息模型', connection_state: 'CONNECTED', models: [{ model_name: 'bootstrap-model', enabled: true, is_default: true }],
+    }]);
+    if (path.endsWith('/capabilities') || path.endsWith('/capability-collections')) return json(route, []);
+    return json(route, { error: { code: 'RESOURCE_NOT_FOUND', message: 'not found' } }, 404);
+  });
+
+  await page.goto('/');
+  await login(page);
+  await page.goto('/agent');
+  const composer = page.getByLabel('发送 Agent 消息');
+  await composer.fill('等待创建完成的首条消息');
+  await page.getByLabel('发送消息').click();
+
+  const pendingDraft = page.getByRole('button', { name: /等待创建完成的首条消息，正在创建会话/ });
+  await expect(pendingDraft).toBeVisible();
+  await page.getByRole('button', { name: '保持选中的会话', exact: true }).click();
+  await expect(page).toHaveURL(/\/agent\/conversations\/bootstrap-existing$/);
+
+  await pendingDraft.click();
+  await expect(page).toHaveURL(/\/agent$/);
+  await expect(page.getByRole('button', { name: '新会话配置', exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: '保持选中的会话', exact: true }).click();
+  await expect(page).toHaveURL(/\/agent\/conversations\/bootstrap-existing$/);
+  releaseBootstrap?.();
+  await expect(page.getByRole('button', { name: '延迟创建的会话', exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/agent\/conversations\/bootstrap-existing$/);
+});
+
+
 test('A new conversation stays first after an existing conversation was reordered', async ({ page }) => {
   let authenticated = false;
   let created = false;
