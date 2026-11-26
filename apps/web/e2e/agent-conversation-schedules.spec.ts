@@ -1262,6 +1262,8 @@ for (const scope of ['root', 'directory'] as const) {
     await page.getByRole('button', { name: '返回工作区列表', exact: true }).click();
     await expect(expand).toHaveAttribute('aria-expanded', 'false');
     await expand.click();
+    // Reopening a manually collapsed group must include the selected route,
+    // even when it falls beyond the default first three conversations.
     await expect(targetRow).toBeInViewport();
     await expect(targetRow.getByRole('button', { name: target.display_title, exact: true })).toHaveClass(/active/);
     const readsAfterExpand = reads[scope];
