@@ -1047,6 +1047,7 @@ class RuntimePort(Protocol):
         *,
         identity: tuple[str, str] | None = None,
         profile: tuple[str, str] | None = None,
+        credential_file: str | None = None,
     ) -> dict[str, str | bool]: ...
 
     def download_workspace_file(self, handle: RuntimeHandle, path: str) -> RuntimeWorkspaceFile: ...

@@ -122,6 +122,18 @@ class AgentWorkspaceSessionConfigurationWrite(_Write):
     credential_ids: list[str] = Field(default_factory=list, max_length=100)
 
 
+class AgentWorkspaceGitCredentialBindingWrite(_Write):
+    repository_url: str = Field(min_length=9, max_length=2048)
+    credential_id: str = Field(min_length=1, max_length=36)
+    token_username: str = Field(default="git", min_length=1, max_length=320)
+
+
+class AgentWorkspaceGitCredentialBindingsWrite(_Write):
+    bindings: list[AgentWorkspaceGitCredentialBindingWrite] = Field(
+        default_factory=list, max_length=100
+    )
+
+
 @router.get("/agent-workspaces/{workspace_id}/settings/git")
 async def get_agent_git_identity(
     workspace_id: str, container: ContainerDep
@@ -137,6 +149,34 @@ async def synchronize_agent_git_identity(
 ) -> dict[str, str | bool]:
     return await run_blocking_mutation(
         container, lambda db: git_settings.synchronize_profile_identity(db, workspace_id)
+    )
+
+
+@router.get("/agent-workspaces/{workspace_id}/settings/git/credentials")
+async def get_agent_git_credentials(
+    workspace_id: str, container: ContainerDep
+) -> list[dict[str, str]]:
+    return await run_blocking_auxiliary(
+        container, lambda db: git_settings.list_git_credentials(db, workspace_id)
+    )
+
+
+@router.put("/agent-workspaces/{workspace_id}/settings/git/credentials")
+async def replace_agent_git_credentials(
+    workspace_id: str, payload: AgentWorkspaceGitCredentialBindingsWrite, container: ContainerDep
+) -> list[dict[str, str]]:
+    return await run_blocking_mutation(
+        container,
+        lambda db: git_settings.replace_git_credentials(
+            db,
+            workspace_id,
+            [
+                git_settings.GitCredentialBindingWrite(
+                    item.repository_url, item.credential_id, item.token_username
+                )
+                for item in payload.bindings
+            ],
+        ),
     )
 
 
@@ -1292,7 +1332,6 @@ async def delete_agent_conversation_schedule(
     return Response(status_code=204)
 
 
-
 @router.delete(
     "/agent-workspaces/{workspace_id}/conversation-schedules/{schedule_id}/occurrences/{occurrence_id}",
     status_code=204,
@@ -2070,9 +2109,7 @@ async def agent_message(
         await run_sync(
             db,
             lambda session: (
-                conversations.authorize_message_submission(
-                    session, workspace_id, binding_id
-                ),
+                conversations.authorize_message_submission(session, workspace_id, binding_id),
                 message_submissions.begin(session, binding_id, idempotency_key),
             ),
         )
@@ -2084,15 +2121,9 @@ async def agent_message(
         else None
     )
     arguments = {
-        "attachments": tuple(
-            item.model_dump(exclude_none=True) for item in payload.attachments
-        ),
-        "references": tuple(
-            item.model_dump(exclude_none=True) for item in payload.references
-        ),
-        "workspace_references": tuple(
-            item.model_dump() for item in payload.workspace_references
-        ),
+        "attachments": tuple(item.model_dump(exclude_none=True) for item in payload.attachments),
+        "references": tuple(item.model_dump(exclude_none=True) for item in payload.references),
+        "workspace_references": tuple(item.model_dump() for item in payload.workspace_references),
         "annotations": tuple(payload.annotations),
         "answered_question": payload.answered_question,
     }
@@ -2142,9 +2173,7 @@ async def agent_message(
         raise
 
 
-@router.get(
-    "/agent-workspaces/{workspace_id}/conversations/{binding_id}/messages/{submission_id}"
-)
+@router.get("/agent-workspaces/{workspace_id}/conversations/{binding_id}/messages/{submission_id}")
 async def agent_message_submission_status(
     workspace_id: str,
     binding_id: str,
@@ -2156,9 +2185,7 @@ async def agent_message_submission_status(
     return await run_sync(
         db,
         lambda session: (
-            conversations.authorize_message_submission(
-                session, workspace_id, binding_id
-            ),
+            conversations.authorize_message_submission(session, workspace_id, binding_id),
             message_submissions.status(session, binding_id, submission_id),
         )[1],
     )
@@ -2176,12 +2203,11 @@ async def cancel_agent_message_submission(
     return await run_sync(
         db,
         lambda session: (
-            conversations.authorize_message_submission(
-                session, workspace_id, binding_id
-            ),
+            conversations.authorize_message_submission(session, workspace_id, binding_id),
             message_submissions.cancel(session, binding_id, submission_id),
         )[1],
     )
+
 
 @router.post(
     "/agent-workspaces/{workspace_id}/conversations/{binding_id}/attachments", status_code=201

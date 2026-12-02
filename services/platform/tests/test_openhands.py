@@ -3221,7 +3221,9 @@ def test_openhands_active_window_keeps_goal_status_updates_off_the_parent_chain(
     assert goal.payload["goal_status"]["active"] is True
 
 
-def _goal_audit(event_id: str, parent_id: str, *, iteration: int, missing: str) -> dict[str, object]:
+def _goal_audit(
+    event_id: str, parent_id: str, *, iteration: int, missing: str
+) -> dict[str, object]:
     item = _goal_update(event_id, parent_id)
     cast_value = item["value"]
     assert isinstance(cast_value, dict)
@@ -3253,7 +3255,9 @@ def test_openhands_marks_the_goal_loop_followup_from_formal_structure(
                         # Deliberately not the OpenHands template: text is not parsed.
                         "llm_message": {"role": "user", "content": "任意内容"},
                     },
-                    _goal_audit("goal-audit", "agent-final", iteration=1, missing="hq-support 未验证"),
+                    _goal_audit(
+                        "goal-audit", "agent-final", iteration=1, missing="hq-support 未验证"
+                    ),
                     {
                         "kind": "MessageEvent",
                         "id": "agent-final",
@@ -3382,14 +3386,16 @@ def test_openhands_active_window_keeps_a_goal_update_written_after_the_leaf(
 
     batch = runtime.read_active_events(_handle())
 
-    assert [event.cursor for event in batch.events] == ["goal-start", "final-reply", "goal-complete"]
+    assert [event.cursor for event in batch.events] == [
+        "goal-start",
+        "final-reply",
+        "goal-complete",
+    ]
     assert batch.events[-1].payload["goal_status"]["status"] == "complete"
     assert batch.events[-1].payload["goal_status"]["active"] is False
 
 
-def test_openhands_cursor_reconciliation_keeps_goal_status_updates(
-    openhands_settings, monkeypatch
-):
+def test_openhands_cursor_reconciliation_keeps_goal_status_updates(openhands_settings, monkeypatch):
     runtime = OpenHandsRuntime(openhands_settings)
     responses = iter(
         [
@@ -4017,9 +4023,7 @@ def test_openhands_image_message_follows_active_model(
 
     monkeypatch.setattr(runtime, "_request", fake_request)
     if child:
-        assert runtime.send_child_message(handle, uuid4(), prompt, images) == (
-            "user-event-2"
-        )
+        assert runtime.send_child_message(handle, uuid4(), prompt, images) == ("user-event-2")
     else:
         assert runtime.send_message(handle, prompt, images).cursor == "user-event-2"
 
@@ -5378,9 +5382,7 @@ def test_openhands_user_identity_read_failure_never_replays_message(
         runtime.send_message(_handle("previous-reply"), "new message")
     assert post_count == int(fail_after_append)
     assert raised.value.code == (
-        "AGENT_MESSAGE_DELIVERY_AMBIGUOUS"
-        if fail_after_append
-        else "RUNTIME_MESSAGE_NOT_SUBMITTED"
+        "AGENT_MESSAGE_DELIVERY_AMBIGUOUS" if fail_after_append else "RUNTIME_MESSAGE_NOT_SUBMITTED"
     )
     if not fail_after_append:
         assert raised.value.details == {"native_append_started": False}
@@ -6012,9 +6014,7 @@ def test_openhands_rejects_fork_within_the_running_turn(openhands_settings, monk
     monkeypatch.setattr(
         runtime,
         "_request",
-        lambda *_args, **_kwargs: _state(
-            execution_status="running", leaf_event_id="active-action"
-        ),
+        lambda *_args, **_kwargs: _state(execution_status="running", leaf_event_id="active-action"),
     )
     monkeypatch.setattr(
         runtime,
@@ -7761,6 +7761,14 @@ def test_git_identity_uses_native_bash_without_conversation_or_user_message(
     assert json.loads(shlex.split(calls[-1][2]["json"]["command"])[3]) == {
         "root": handle.workspace_root,
         "profile": ["Profile Name", "profile@example.test"],
+    }
+    runtime.workspace_git_identity(
+        handle, credential_file=f"{handle.workspace_root}/.flowweave-git-credentials"
+    )
+    payload = json.loads(shlex.split(calls[-1][2]["json"]["command"])[3])
+    assert payload == {
+        "root": handle.workspace_root,
+        "credential_file": f"{handle.workspace_root}/.flowweave-git-credentials",
     }
 
 

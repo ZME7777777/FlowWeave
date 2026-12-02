@@ -94,6 +94,7 @@ from flowweave.modules.agent_workspaces import public as agent_workspace_host
 from flowweave.modules.agent_workspaces.application.git_settings import (
     apply_profile_identity,
     profile_identity,
+    synchronize_git_credentials,
 )
 from flowweave.modules.catalog.application import mcp_authentication
 from flowweave.modules.catalog.application.platform_capabilities import (
@@ -1910,6 +1911,7 @@ def _create_native_conversation(
         raise DomainError("AGENT_RUNTIME_RECOVERING", "Agent 运行环境正在恢复，数据已保留", 503)
     handle = _handle(db, workspace, binding)
     apply_profile_identity(db, workspace.id, handle)
+    synchronize_git_credentials(db, workspace.id, handle)
     if allow_existing:
         try:
             identity = get_runtime().reload_conversation(handle)

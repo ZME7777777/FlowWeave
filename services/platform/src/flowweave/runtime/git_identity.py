@@ -1,6 +1,6 @@
 """Fixed Git configuration operation executed by OpenHands' native Bash API."""
 
-GIT_IDENTITY_SCRIPT = r'''
+GIT_IDENTITY_SCRIPT = r"""
 import fcntl
 import hashlib
 import json
@@ -134,7 +134,7 @@ def display():
     print(json.dumps(read()))
 
 plain(config)
-if "author" in request or "profile" in request:
+if "author" in request or "profile" in request or "credential_file" in request:
     # A per-user lock protects the pair; Git independently locks the shared
     # global config when registering a directory condition.
     lock = root / ".flowweave-git-settings.lock"
@@ -180,10 +180,29 @@ if "author" in request or "profile" in request:
         descriptor, temporary = tempfile.mkstemp(prefix=".flowweave-gitconfig-", dir=root)
         os.close(descriptor)
         try:
-            git("--file", temporary, "user.name", request["author"])
-            git("--file", temporary, "user.email", request["email"])
-            git("--file", temporary, "flowweave.identitySource",
-                "profile" if automatic else "manual")
+            if "author" in request:
+                git("--file", temporary, "user.name", request["author"])
+                git("--file", temporary, "user.email", request["email"])
+                git("--file", temporary, "flowweave.identitySource",
+                    "profile" if automatic else "manual")
+            elif config.exists():
+                Path(temporary).write_bytes(config.read_bytes())
+            if "credential_file" in request:
+                credential_file = request["credential_file"]
+                if not isinstance(credential_file, str) or not credential_file.startswith(
+                    str(root) + "/"
+                ):
+                    raise ValueError("Invalid managed Git credential file")
+                git("--file", temporary, "--unset-all", "credential.helper", missing=True)
+                git("--file", temporary, "credential.helper", "")
+                git(
+                    "--file",
+                    temporary,
+                    "--add",
+                    "credential.helper",
+                    "store --file=" + credential_file,
+                )
+                git("--file", temporary, "credential.useHttpPath", "true")
             if automatic:
                 pair = json.dumps([request["author"], request["email"]]).encode()
                 digest = hashlib.sha256(pair).hexdigest()
@@ -200,7 +219,9 @@ if "author" in request or "profile" in request:
                 if str(config) not in git("--global", "--get-all", key, missing=True).splitlines():
                     git("--global", "--add", key, str(config))
             result = read_defaults()
-            if result != dict(author=request["author"], email=request["email"], configured=True):
+            if "author" in request and result != dict(
+                author=request["author"], email=request["email"], configured=True
+            ):
                 raise ValueError("Git configuration was not confirmed")
             reconcile_legacy_identity()
             if not automatic and (root / ".git").exists():
@@ -231,4 +252,4 @@ else:
             raise ValueError("Invalid user configuration lock")
         fcntl.flock(handle, fcntl.LOCK_EX)
         display()
-'''
+"""

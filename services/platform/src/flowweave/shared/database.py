@@ -80,6 +80,7 @@ _USER_ISOLATED_TABLES = frozenset(
         "agent_workspace_capabilities",
         "agent_workspace_session_configurations",
         "agent_workspace_preferences",
+        "agent_workspace_git_credential_bindings",
         "model_providers",
         "provider_models",
         "website_credentials",

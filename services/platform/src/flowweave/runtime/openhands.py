@@ -4655,9 +4655,10 @@ class OpenHandsRuntime:
                     recommendation = action.get("recommendation")
                     follow_ups: list[tuple[str, tuple[str, ...], str | None]] = []
                     for item in action.get("questions") or []:
-                        if not isinstance(item, dict) or not str(
-                            item.get("question") or ""
-                        ).strip():
+                        if (
+                            not isinstance(item, dict)
+                            or not str(item.get("question") or "").strip()
+                        ):
                             continue
                         raw_options = item.get("options")
                         follow_ups.append(
@@ -6185,12 +6186,15 @@ class OpenHandsRuntime:
         *,
         identity: tuple[str, str] | None = None,
         profile: tuple[str, str] | None = None,
+        credential_file: str | None = None,
     ) -> dict[str, str | bool]:
         values: dict[str, object] = {"root": handle.workspace_root}
         if profile is not None:
             values["profile"] = list(profile)
         if identity is not None:
             values.update(author=identity[0], email=identity[1])
+        if credential_file is not None:
+            values["credential_file"] = credential_file
         result = self._request(
             "POST",
             "/api/bash/execute_bash_command",
@@ -7077,10 +7081,10 @@ class OpenHandsRuntime:
 
     @staticmethod
     def _is_user_turn_start(item: dict[str, Any]) -> bool:
-        return (
-            item.get("kind") == "MessageEvent"
-            and str(item.get("source") or "").lower() in {"user", "human"}
-        )
+        return item.get("kind") == "MessageEvent" and str(item.get("source") or "").lower() in {
+            "user",
+            "human",
+        }
 
     def _fork_boundary_precedes_active_turn(
         self,

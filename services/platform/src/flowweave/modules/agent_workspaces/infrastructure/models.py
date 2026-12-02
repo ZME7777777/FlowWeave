@@ -251,6 +251,28 @@ class AgentWorkspaceSessionConfiguration(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
 
 
+class AgentWorkspaceGitCredentialBinding(Base):
+    """A user's HTTPS Git credential binding on the shared Agent Workspace."""
+
+    __tablename__ = "agent_workspace_git_credential_bindings"
+    __table_args__ = (
+        UniqueConstraint(
+            "owner_user_id",
+            "workspace_id",
+            "repository_url",
+            name="uq_agent_workspace_git_credential_binding_owner_url",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    workspace_id: Mapped[str] = mapped_column(String(36), index=True)
+    repository_url: Mapped[str] = mapped_column(String(2048))
+    credential_id: Mapped[str] = mapped_column(String(36), index=True)
+    token_username: Mapped[str] = mapped_column(String(320), default="git")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
 class AgentWorkspaceCapability(Base):
     """A governed capability enabled for new Agent Workspace conversations."""
 
@@ -290,6 +312,7 @@ __all__ = (
     "AgentConversationBinding",
     "AgentConversationCapability",
     "AgentWorkspaceCapability",
+    "AgentWorkspaceGitCredentialBinding",
     "AgentWorkspaceSessionConfiguration",
     "AgentConversationMessageAttachment",
     "AgentConversationCommand",

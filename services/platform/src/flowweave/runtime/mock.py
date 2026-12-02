@@ -165,6 +165,7 @@ class MockRuntime:
         *,
         identity: tuple[str, str] | None = None,
         profile: tuple[str, str] | None = None,
+        credential_file: str | None = None,
     ) -> dict[str, str | bool]:
         if profile is not None and (
             handle.workspace_root not in self._git_identities
