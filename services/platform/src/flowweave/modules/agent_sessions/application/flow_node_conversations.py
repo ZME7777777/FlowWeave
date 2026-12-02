@@ -3480,6 +3480,7 @@ def send_node_message(
         binding=binding,
     )
     if result.cursor:
+        binding.activity_was_running = True
         record_message_attachments(db, binding, result.cursor, content.strip(), attachments)
     activity_at = now()
     # New messages do not change the default creation-time or manual ordering.

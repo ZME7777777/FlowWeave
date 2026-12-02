@@ -5219,6 +5219,7 @@ def test_agent_workspace_conversation_activity_maps_native_unready_ids(
     "completion_failure",
     [
         None,
+        "finished_between_polls",
         ("RUNTIME_READ_PER_RUNTIME_SATURATED", 503),
         ("RUNTIME_BUSINESS_READ_TIMEOUT", 504),
         ("EXECUTOR_UNAVAILABLE", 503),
@@ -5270,6 +5271,7 @@ def test_agent_workspace_activity_marks_background_unread_only_after_formal_fina
     runtime = ActivityRuntime()
     with (
         settings_context(settings),
+        tenant_user(FLOWWEAVE_USER_ID),
         db_session_factory() as db,
         runtime_context(runtime),
     ):
@@ -5285,15 +5287,24 @@ def test_agent_workspace_activity_marks_background_unread_only_after_formal_fina
         assert binding is not None
         runtime.conversation_id = binding.openhands_conversation_id
 
-        conversations.conversation_activity(db, workspace.id)
+        missed_running_poll = completion_failure == "finished_between_polls"
+        if missed_running_poll:
+            assert binding.activity_was_running is False
+            sent = conversations.message(db, workspace.id, binding.id, "快速完成的消息")
+            assert sent["cursor"]
+            db.commit()
+            db.refresh(binding)
+        else:
+            conversations.conversation_activity(db, workspace.id)
         assert binding.activity_was_running is True
 
-        runtime.visible = False
+        runtime.status = "idle"
+        runtime.visible = missed_running_poll
         conversations.conversation_activity(db, workspace.id)
         assert binding.unread is False
         assert binding.terminal_reconciliation_pending is True
 
-        if completion_failure:
+        if completion_failure and not missed_running_poll:
             other = conversations.create_conversation(
                 db,
                 workspace.id,
@@ -5329,7 +5340,7 @@ def test_agent_workspace_activity_marks_background_unread_only_after_formal_fina
         assert binding.unread_origin == "MANUAL"
         assert binding.terminal_reconciliation_pending is False
         assert binding.last_notified_completion_event_id == "assistant-final"
-        assert len(activity["conversations"]) == (2 if completion_failure else 1)
+        assert len(activity["conversations"]) == (2 if runtime.active_id else 1)
         completed = next(
             item for item in activity["conversations"] if item["id"] == binding.id
         )

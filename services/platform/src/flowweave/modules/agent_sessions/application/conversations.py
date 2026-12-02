@@ -2439,6 +2439,7 @@ def _activate_bootstrapped_conversation(
     attachments: tuple[dict[str, str | int], ...] = (),
 ) -> dict[str, Any]:
     binding.initial_user_event_id = initial_event_id
+    binding.activity_was_running = True
     binding.display_title = normalized_first_sentence(first_message)
     binding.title_state = "PENDING"
     binding.lifecycle = "ACTIVE"
@@ -3712,6 +3713,7 @@ def finalize_running_message(
         )
     _observe_task_watchdogs_after_send(db, binding, prepared.handle)
     if result.cursor:
+        binding.activity_was_running = True
         _record_message_attachments(
             db, binding, result.cursor, prepared.content.strip(), prepared.attachments
         )
@@ -3987,6 +3989,7 @@ def message(
         raise
     _observe_task_watchdogs_after_send(db, binding, handle)
     if result.cursor:
+        binding.activity_was_running = True
         _record_message_attachments(db, binding, result.cursor, content.strip(), attachments)
         _record_model_change(db, binding, result.cursor)
     activity_at = now()
@@ -5873,6 +5876,7 @@ def rewrite_message(
         raise
     _observe_task_watchdogs_after_send(db, binding, handle)
     if result.cursor:
+        binding.activity_was_running = True
         _record_message_attachments(db, binding, result.cursor, content.strip(), attachments)
         _record_model_change(db, binding, result.cursor)
     activity_at = now()
