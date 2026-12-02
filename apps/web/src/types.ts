@@ -188,7 +188,7 @@ export interface WebsiteCredentialWrite {
   row_version?: number | null;
 }
 export interface AgentWorkspaceGitCredentialBinding {
-  id: string; repository_url: string; credential_id: string; token_username: string;
+  id: string; repository_url: string; has_token: boolean;
 }
 export interface AgentConversationCredentialSyncEntry extends WebsiteCredential {
   sync_state: 'CURRENT' | 'NEW' | 'MODIFIED' | 'UNRECORDED';

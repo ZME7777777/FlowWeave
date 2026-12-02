@@ -267,8 +267,7 @@ class AgentWorkspaceGitCredentialBinding(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
     workspace_id: Mapped[str] = mapped_column(String(36), index=True)
     repository_url: Mapped[str] = mapped_column(String(2048))
-    credential_id: Mapped[str] = mapped_column(String(36), index=True)
-    token_username: Mapped[str] = mapped_column(String(320), default="git")
+    encrypted_token: Mapped[bytes] = mapped_column(LargeBinary)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
 

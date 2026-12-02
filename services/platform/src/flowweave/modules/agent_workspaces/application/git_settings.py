@@ -19,7 +19,6 @@ from flowweave.modules.agent_workspaces.infrastructure.models import (
     AgentWorkspace,
     AgentWorkspaceGitCredentialBinding,
 )
-from flowweave.modules.credentials.application.service import resolve_credentials_for_agent
 from flowweave.modules.users.application.git_identity import profile_identity
 from flowweave.modules.users.application.security import (
     current_user_id,
@@ -27,6 +26,7 @@ from flowweave.modules.users.application.security import (
 )
 from flowweave.runtime.base import RuntimeHandle
 from flowweave.runtime.dependencies import get_runtime
+from flowweave.shared.credentials_crypto import decrypt_secret, encrypt_secret
 from flowweave.shared.errors import DomainError
 
 _logger = logging.getLogger(__name__)
@@ -35,8 +35,7 @@ _logger = logging.getLogger(__name__)
 @dataclass(frozen=True, slots=True)
 class GitCredentialBindingWrite:
     repository_url: str
-    credential_id: str
-    token_username: str = "git"
+    token: str
 
 
 def _workspace(db: Session, workspace_id: str) -> AgentWorkspace:
@@ -59,8 +58,7 @@ def list_git_credentials(db: Session, workspace_id: str) -> list[dict[str, str]]
         {
             "id": item.id,
             "repository_url": item.repository_url,
-            "credential_id": item.credential_id,
-            "token_username": item.token_username,
+            "has_token": True,
         }
         for item in db.scalars(
             select(AgentWorkspaceGitCredentialBinding)
@@ -78,28 +76,13 @@ def replace_git_credentials(
     urls: set[str] = set()
     for item in bindings:
         url = _normalized_repository_url(item.repository_url)
-        username = item.token_username.strip()
-        if not username or any(char.isspace() or char in username for char in ":@/\\"):
-            raise DomainError("AGENT_GIT_CREDENTIAL_USERNAME_INVALID", "Git 用户名无效", 422)
+        token = item.token.strip()
+        if not token or any(character in token for character in "\r\n\0"):
+            raise DomainError("AGENT_GIT_TOKEN_INVALID", "Git Token 无效", 422)
         if url in urls:
             raise DomainError("AGENT_GIT_CREDENTIAL_DUPLICATE", "同一 Git 地址只能绑定一次", 422)
         urls.add(url)
-        normalized.append(GitCredentialBindingWrite(url, item.credential_id, username))
-    credential_ids = [item.credential_id for item in normalized]
-    if credential_ids:
-        _values, _instructions, summaries = resolve_credentials_for_agent(db, credential_ids)
-        by_id = {str(item["id"]): item for item in summaries}
-        invalid = next(
-            (
-                item.credential_id
-                for item in normalized
-                if item.credential_id not in by_id
-                or by_id[item.credential_id]["auth_type"] not in {"TOKEN", "USERNAME_PASSWORD"}
-            ),
-            None,
-        )
-        if invalid is not None:
-            raise DomainError("AGENT_GIT_CREDENTIAL_INVALID", "请选择 Token 或用户名密码认证", 422)
+        normalized.append(GitCredentialBindingWrite(url, token))
     existing = db.scalars(
         select(AgentWorkspaceGitCredentialBinding)
         .where(AgentWorkspaceGitCredentialBinding.workspace_id == workspace_id)
@@ -113,8 +96,7 @@ def replace_git_credentials(
             AgentWorkspaceGitCredentialBinding(
                 workspace_id=workspace_id,
                 repository_url=item.repository_url,
-                credential_id=item.credential_id,
-                token_username=item.token_username,
+                encrypted_token=encrypt_secret(item.token),
             )
         )
     db.flush()
@@ -125,24 +107,13 @@ def replace_git_credentials(
 
 def synchronize_git_credentials(db: Session, workspace_id: str, handle: RuntimeHandle) -> None:
     bindings = list_git_credentials(db, workspace_id)
-    values, _instructions, summaries = resolve_credentials_for_agent(
-        db, [item["credential_id"] for item in bindings]
-    )
-    by_id = {str(item["id"]): item for item in summaries}
     entries: list[str] = []
     for binding in bindings:
-        credential = by_id.get(binding["credential_id"])
-        if credential is None:
+        record = db.get(AgentWorkspaceGitCredentialBinding, binding["id"])
+        if record is None:
             continue
-        environment = credential["environment_names"]
-        password_name = environment.get("token") or environment.get("password")
-        username_name = environment.get("username")
-        password = values.get(password_name) if isinstance(password_name, str) else None
-        username = (
-            values.get(username_name)
-            if isinstance(username_name, str) and username_name
-            else binding["token_username"]
-        )
+        password = decrypt_secret(record.encrypted_token)
+        username = "git"
         if (
             not password
             or not username

@@ -22,7 +22,7 @@ from fastapi import (
     WebSocketDisconnect,
 )
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from flowweave.bootstrap.container import Container
 from flowweave.modules.agent_sessions.application import history as conversation_history
@@ -124,8 +124,7 @@ class AgentWorkspaceSessionConfigurationWrite(_Write):
 
 class AgentWorkspaceGitCredentialBindingWrite(_Write):
     repository_url: str = Field(min_length=9, max_length=2048)
-    credential_id: str = Field(min_length=1, max_length=36)
-    token_username: str = Field(default="git", min_length=1, max_length=320)
+    token: SecretStr = Field(min_length=1, max_length=4096)
 
 
 class AgentWorkspaceGitCredentialBindingsWrite(_Write):
@@ -172,7 +171,7 @@ async def replace_agent_git_credentials(
             workspace_id,
             [
                 git_settings.GitCredentialBindingWrite(
-                    item.repository_url, item.credential_id, item.token_username
+                    item.repository_url, item.token.get_secret_value()
                 )
                 for item in payload.bindings
             ],

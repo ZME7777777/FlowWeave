@@ -180,13 +180,13 @@ if "author" in request or "profile" in request or "credential_file" in request:
         descriptor, temporary = tempfile.mkstemp(prefix=".flowweave-gitconfig-", dir=root)
         os.close(descriptor)
         try:
+            if config.exists():
+                Path(temporary).write_bytes(config.read_bytes())
             if "author" in request:
                 git("--file", temporary, "user.name", request["author"])
                 git("--file", temporary, "user.email", request["email"])
                 git("--file", temporary, "flowweave.identitySource",
                     "profile" if automatic else "manual")
-            elif config.exists():
-                Path(temporary).write_bytes(config.read_bytes())
             if "credential_file" in request:
                 credential_file = request["credential_file"]
                 if not isinstance(credential_file, str) or not credential_file.startswith(

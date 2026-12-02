@@ -389,7 +389,7 @@ export const api = {
   agentGitIdentity: (id: string) => request<AgentGitIdentity>(`/agent-workspaces/${encodeURIComponent(id)}/settings/git`),
   synchronizeAgentGitIdentity: (id: string) => request<AgentGitIdentity>(`/agent-workspaces/${encodeURIComponent(id)}/settings/git/synchronize`, json('POST')),
   agentGitCredentialBindings: (id: string) => request<import('../types').AgentWorkspaceGitCredentialBinding[]>(`/agent-workspaces/${encodeURIComponent(id)}/settings/git/credentials`),
-  replaceAgentGitCredentialBindings: (id: string, bindings: Array<{ repository_url: string; credential_id: string; token_username: string }>) =>
+  replaceAgentGitCredentialBindings: (id: string, bindings: Array<{ repository_url: string; token: string }>) =>
     request<import('../types').AgentWorkspaceGitCredentialBinding[]>(`/agent-workspaces/${encodeURIComponent(id)}/settings/git/credentials`, json('PUT', { bindings })),
   agentWorkDirectories: (id: string, includeArchived = false) =>
     request<AgentWorkDirectoryList>(`/agent-workspaces/${encodeURIComponent(id)}/work-directories${includeArchived ? '?include_archived=true' : ''}`),
