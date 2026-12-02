@@ -86,6 +86,7 @@ def create_sidebar_conversation(
     attachments: tuple[dict[str, str | int], ...],
     references: tuple[dict[str, str], ...],
     idempotency_key: str,
+    annotations: tuple[dict[str, Any], ...] = (),
 ) -> dict[str, Any]:
     source = _source_binding(db, workspace_id, source_binding_id)
     capability_version_ids = tuple(
@@ -111,6 +112,7 @@ def create_sidebar_conversation(
         content=content,
         attachments=attachments,
         references=references,
+        annotations=annotations,
         capability_version_ids=capability_version_ids,
         idempotency_key=idempotency_key,
         system_message_suffix_append=_source_context(source),

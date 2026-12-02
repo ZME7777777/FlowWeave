@@ -6,7 +6,7 @@ import { SideConversationSurface } from './SideConversationSurface';
 import { useSideConversationHydration } from './useSideConversationHydration';
 import { useSideConversationSubmission } from './useSideConversationSubmission';
 import { FileTypeIcon } from '../FileTypeIcon';
-import type { AgentAttachment, AgentConversationReference } from '../../types';
+import type { AgentAttachment, AgentConversationAnnotation, AgentConversationReference } from '../../types';
 import { AgentComposerInput, type ComposerSuggestion } from './AgentComposerInput';
 import { transferredFiles, type ComposerHandle } from './agentComposerInputUtils';
 import { ComposerModelMenu } from './ComposerModelMenu';
@@ -208,6 +208,18 @@ export function SidebarConversationPane({ workspaceId, sourceBindingId, sidebarB
     const message = composerInput.current?.value().trim() ?? content.trim();
     if ((!message && !attachments.length) || sending || pendingAttachments.length > 0 || !selectedModel || expired || Boolean(bindingId && (hydrationQuery.loading || !hydrationQuery.data))) return;
     const submissionId = randomId();
+    const annotations: AgentConversationAnnotation[] = reference?.selection ? [{
+      id: randomId(),
+      anchor_kind: 'CONVERSATION_TEXT',
+      anchor: {
+        source_binding_id: reference.source_binding_id,
+        event_id: reference.event_id,
+        quote: reference.content,
+        compact_start: reference.selection.compact_start,
+      },
+      comment: '',
+    }] : [];
+    const references = reference && !reference.selection ? [reference] : [];
     const currentSubmission = { id: submissionId, bindingId, message, attachments, reference, cancelled: false };
     pendingSubmission.current = currentSubmission;
     setSending(true);
@@ -217,11 +229,11 @@ export function SidebarConversationPane({ workspaceId, sourceBindingId, sidebarB
     setAttachments([]);
     setReference(undefined);
     persistDraft({ content: '', attachments: [] });
-    submission.begin(submissionScope, submissionId, { id: submissionId, event_type: 'MESSAGE', payload: { source: 'user', content: message, attachments, conversation_references: reference ? [reference] : [], _flowweave_submission_id: submissionId, _flowweave_projection_state: 'submitting' } });
+    submission.begin(submissionScope, submissionId, { id: submissionId, event_type: 'MESSAGE', payload: { source: 'user', content: message, attachments, conversation_references: references, collaboration_annotations: annotations, _flowweave_submission_id: submissionId, _flowweave_projection_state: 'submitting' } });
     try {
       if (!bindingId) {
         const result = await api.createAgentSidebarConversation(
-          workspaceId, sourceBindingId, draftConversationId, message, attachments, reference ? [reference] : [],
+          workspaceId, sourceBindingId, draftConversationId, message, attachments, references, annotations,
         );
         if (!mounted.current) return;
         submission.acknowledge(submissionScope, submissionId, result.cursor);
@@ -233,7 +245,7 @@ export function SidebarConversationPane({ workspaceId, sourceBindingId, sidebarB
         });
         await invalidate(result.conversation.id);
       } else {
-        const result = await api.sendAgentMessage(workspaceId, bindingId, message, attachments, reference ? [reference] : [], [], [], submissionId);
+        const result = await api.sendAgentMessage(workspaceId, bindingId, message, attachments, references, [], annotations, submissionId);
         submission.acknowledge(submissionScope, submissionId, result.cursor);
         await invalidate(bindingId);
       }
@@ -396,6 +408,16 @@ export function SidebarConversationPane({ workspaceId, sourceBindingId, sidebarB
       requestSubmitting: sending, condensationPending: condensing,
       onOpenAttachment: attachment => onPreviewAttachment(attachment, bindingId),
       onOpenConversationReference, taskControl: hydrationQuery.data?.events.task_control,
+      onLocateAnnotation: ({ anchor_kind, anchor }) => {
+        if (anchor_kind !== 'CONVERSATION_TEXT' || typeof anchor.event_id !== 'string' || typeof anchor.quote !== 'string' || anchor.source_binding_id !== sourceBindingId) return;
+        const compactStart = typeof anchor.compact_start === 'number' ? anchor.compact_start : undefined;
+        onOpenConversationReference({
+          source_binding_id: sourceBindingId,
+          event_id: anchor.event_id,
+          content: anchor.quote,
+          ...(compactStart === undefined ? {} : { selection: { compact_start: compactStart, compact_end: compactStart + anchor.quote.replace(/\s+/g, '').length } }),
+        });
+      },
       monitoring: hydrationQuery.data?.events.monitoring,
       connectionState: hydrationQuery.error ? 'unavailable' : 'connected',
     } : undefined}

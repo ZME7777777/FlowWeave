@@ -327,6 +327,7 @@ class AgentSidebarConversationWrite(_Write):
     references: list[AgentConversationReference] = Field(
         default_factory=_empty_conversation_references, max_length=10
     )
+    annotations: list[dict[str, Any]] = Field(default_factory=list, max_length=20)
 
 
 class AgentStreamingMigrationWrite(_Write):
@@ -1464,6 +1465,7 @@ async def create_agent_sidebar_conversation(
             content=payload.content,
             attachments=tuple(item.model_dump(exclude_none=True) for item in payload.attachments),
             references=tuple(item.model_dump(exclude_none=True) for item in payload.references),
+            annotations=tuple(payload.annotations),
             idempotency_key=idempotency_key,
         ),
     )

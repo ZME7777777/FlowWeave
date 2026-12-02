@@ -2896,12 +2896,13 @@ export const ConversationSurface = memo(function ConversationSurface({ events, i
     // FlowNode route's outer grid from becoming an accidental scroll target.
     const eventId = annotation.anchor.event_id;
     if (typeof eventId !== 'string' || !surface.current) return false;
+    if (typeof annotation.anchor.source_binding_id === 'string' && annotation.anchor.source_binding_id !== conversationScope) return false;
     const quote = typeof annotation.anchor.quote === 'string' ? annotation.anchor.quote.trim() : '';
     const compactStart = typeof annotation.anchor.compact_start === 'number' ? annotation.anchor.compact_start : undefined;
     stopFollowingLatest();
     highlightReferenceText({ eventId, quote, compactStart });
     return true;
-  }, [highlightReferenceText, stopFollowingLatest]);
+  }, [conversationScope, highlightReferenceText, stopFollowingLatest]);
   const locateAnnotation = useCallback((annotation: AgentConversationAnnotation) => {
     if (annotation.anchor_kind === 'CONVERSATION_TEXT' && locateTextAnnotation(annotation)) return;
     stopFollowingLatest();

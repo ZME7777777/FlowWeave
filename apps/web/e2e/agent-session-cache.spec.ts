@@ -2106,15 +2106,14 @@ test('Sidebar chat keeps a selected conversation reference on its first message'
   };
   const other = { ...source, id: 'sidebar-reference-other', display_title: '其他引用来源会话' };
   const sidebar = { ...source, id: 'sidebar-reference-draft', display_title: '侧边临时聊天' };
-  const selectedText = '这段文字应作为侧边提问的会话引用。';
+  const selectedText = 'SELECT id\nFROM example\nLIMIT 10;';
   const sourceHydration = {
     events: {
       events: [
-        { id: 'sidebar-reference-source-event', event_type: 'MESSAGE', payload: { source: 'agent', parent_id: '__root__', content: selectedText, timestamp: now } },
-        { id: 'sidebar-reference-followup', event_type: 'MESSAGE', payload: { source: 'user', parent_id: 'sidebar-reference-source-event', content: '继续展开', timestamp: now } },
-        { id: 'sidebar-reference-latest', event_type: 'MESSAGE', payload: { source: 'agent', parent_id: 'sidebar-reference-followup', content: Array.from({ length: 240 }, (_, index) => `后续内容 ${index}：这是一段足够长的正式回复，用来确保引用来源已经滚出可视区域。`).join('\n\n'), timestamp: now } },
+        { id: 'sidebar-reference-source-user', event_type: 'MESSAGE', payload: { source: 'user', parent_id: '__root__', content: '给出查询示例', timestamp: now } },
+        { id: 'sidebar-reference-source-event', event_type: 'MESSAGE', payload: { source: 'agent', parent_id: 'sidebar-reference-source-user', content: `\`\`\`sql\n${selectedText}\n\`\`\`\n\n${Array.from({ length: 240 }, (_, index) => `后续内容 ${index}：这是一段足够长的正式回复，用来确保引用来源已经滚出可视区域。`).join('\n\n')}`, timestamp: now } },
       ],
-      next_cursor: 'sidebar-reference-latest', history_cursor: null, result: { status: 'COMPLETED' },
+      next_cursor: 'sidebar-reference-source-event', history_cursor: null, result: { status: 'COMPLETED' },
     },
     context: { model_name: 'test-model', window_tokens: 128_000, used_tokens: 0, usage_current: true },
     readiness: { ready: true, execution_status: 'idle' },
@@ -2153,15 +2152,13 @@ test('Sidebar chat keeps a selected conversation reference on its first message'
   const sidebarPane = page.getByRole('region', { name: '侧边聊天' });
   await expect(sidebarPane).toBeVisible();
   await expect(sidebarPane.getByLabel('已添加的会话引用')).toHaveCount(0);
-  const sourceMessage = page.locator('[data-conversation-event-id="sidebar-reference-source-event"]');
+  const sourceMessage = page.locator('[data-conversation-event-id="sidebar-reference-source-event"] pre code');
   await expect(sourceMessage).toContainText(selectedText);
   await sourceMessage.scrollIntoViewIfNeeded();
   await sourceMessage.evaluate(element => {
-    const content = element.querySelector('p');
-    if (!content) throw new Error('Expected assistant message content');
     const selection = window.getSelection();
     const range = document.createRange();
-    range.selectNodeContents(content);
+    range.selectNodeContents(element);
     selection?.removeAllRanges();
     selection?.addRange(range);
     const surface = element.closest('.conversation-surface');
@@ -2191,12 +2188,13 @@ test('Sidebar chat keeps a selected conversation reference on its first message'
 
   await expect.poll(() => firstMessage).toMatchObject({
     content: '请解释这段内容',
-    references: [{ source_binding_id: source.id, source_event_id: 'sidebar-reference-source-event', selection: { compact_start: 0, compact_end: selectedText.replace(/\s+/g, '').length } }],
+    references: [],
+    annotations: [{ anchor_kind: 'CONVERSATION_TEXT', anchor: { source_binding_id: source.id, event_id: 'sidebar-reference-source-event', quote: selectedText }, comment: '' }],
   });
-  await expect(sidebarPane.locator('.conversation-message-reference')).toHaveCount(1);
+  await expect(sidebarPane.locator('.conversation-message-annotation')).toHaveCount(1);
   await mainSurface.evaluate(element => { element.scrollTop = element.scrollHeight; });
   await expect(sourceMessage).not.toBeInViewport();
-  await sidebarPane.locator('.conversation-message-reference').click();
+  await sidebarPane.locator('.conversation-message-annotation').click();
   await expect(sourceMessage).toBeInViewport();
   await expect(page.locator('.agent-workbench-main .conversation-reference-highlights i').first()).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`/agent/conversations/${source.id}$`));

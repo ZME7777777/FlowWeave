@@ -3142,6 +3142,17 @@ def test_sidebar_conversation_inherits_source_configuration_and_appends_context(
             source_version.state = source_version_state
         db.commit()
 
+        annotation = {
+            "id": str(uuid4()),
+            "anchor_kind": "CONVERSATION_TEXT",
+            "anchor": {
+                "source_binding_id": source["id"],
+                "event_id": "source-event",
+                "quote": "SELECT id\nFROM example;",
+                "compact_start": 0,
+            },
+            "comment": "",
+        }
         created = sidebar_conversations.create_sidebar_conversation(
             db,
             workspace.id,
@@ -3151,6 +3162,7 @@ def test_sidebar_conversation_inherits_source_configuration_and_appends_context(
             attachments=(),
             references=(),
             idempotency_key="sidebar-child",
+            annotations=(annotation,),
         )["conversation"]
         child = db.get(AgentConversationBinding, created["id"])
 
@@ -3175,7 +3187,11 @@ def test_sidebar_conversation_inherits_source_configuration_and_appends_context(
         assert recovered["source_binding_id"] == source["id"]
         assert recovered["expired"] is False
         assert len(runtime.requests) == 2
-        assert runtime.messages[-1] == "侧边追问"
+        _, _, encoded = runtime.messages[-1].partition("---FLOWWEAVE_MESSAGE_CONTEXT_V5---\n")
+        envelope = json.loads(encoded)
+        assert envelope["current_user_request"] == {"content": "侧边追问"}
+        assert envelope["collaboration_annotations"] == [annotation]
+        assert envelope["reference_materials"] == []
         assert prepared_history[0][2] == ()
         assert prepared_history[1][0:2] == (workspace.id, child.id)
         implicit_reference = prepared_history[1][2][0]
