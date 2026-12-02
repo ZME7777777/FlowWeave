@@ -202,7 +202,7 @@ if "author" in request or "profile" in request or "credential_file" in request:
                     "credential.helper",
                     "store --file=" + credential_file,
                 )
-                git("--file", temporary, "credential.useHttpPath", "true")
+                git("--file", temporary, "credential.useHttpPath", "false")
             if automatic:
                 pair = json.dumps([request["author"], request["email"]]).encode()
                 digest = hashlib.sha256(pair).hexdigest()

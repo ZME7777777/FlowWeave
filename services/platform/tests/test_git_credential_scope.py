@@ -39,6 +39,12 @@ def test_host_binding_requires_repository_path() -> None:
     assert not binding.allows(binding)
 
 
+def test_server_binding_allows_any_repository_on_same_origin() -> None:
+    binding = GitCredentialScope.parse("http://gitlab.inzwc.com")
+    assert binding.allows(GitCredentialScope.parse("http://gitlab.inzwc.com/group/repo.git"))
+    assert not binding.allows(GitCredentialScope.parse("https://gitlab.inzwc.com/group/repo.git"))
+
+
 def test_http_binding_never_matches_https_repository() -> None:
     binding = GitCredentialScope.parse("http://example.com/team/repo.git")
     assert binding.allows(GitCredentialScope.parse("http://example.com/team/repo.git"))

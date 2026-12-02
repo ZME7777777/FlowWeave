@@ -1,4 +1,4 @@
-"""Exact repository scope for managed Git HTTP(S) credentials."""
+"""Exact Git-server origin scope for managed Git HTTP(S) credentials."""
 
 from __future__ import annotations
 

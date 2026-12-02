@@ -41,10 +41,10 @@ export function AgentWorkspaceSettings({ workspaceId }: { workspaceId: string })
         <footer>{!actual && !query.isError && <button type="button" className="primary" disabled={busy} onClick={() => synchronize.mutate()}><GitBranch size={14}/>同步当前用户身份</button>}{synchronize.isSuccess && actual && <span role="status">已同步并从目录确认</span>}</footer>
         {synchronize.isError && <p role="alert">同步失败：{synchronize.error.message}</p>}
         <section className="agent-git-credential-settings" aria-labelledby="git-remote-auth-title">
-          <div><h4 id="git-remote-auth-title"><KeyRound size={14}/>远端认证</h4><p>为 Git HTTP(S) 地址保存 Token。保存后，Agent 可直接运行普通 Git 命令。</p></div>
+          <div><h4 id="git-remote-auth-title"><KeyRound size={14}/>远端认证</h4><p>为 Git 服务器地址保存 Token；同一服务器下的仓库自动使用该 Token。</p></div>
           {gitCredentialQuery.isError && <p role="alert">无法读取远端认证，请重试。</p>}
           {bindings.map((binding, index) => <div className="agent-git-credential-binding" key={`${binding.repository_url}-${index}`}>
-            <label>Git 地址<input value={binding.repository_url} onChange={event => setBinding(index, { repository_url: event.target.value })} placeholder="https://gitlab.example.com/group/repo.git" /></label>
+            <label>Git 服务器地址<input value={binding.repository_url} onChange={event => setBinding(index, { repository_url: event.target.value })} placeholder="http://gitlab.inzwc.com" /></label>
             <label>Token<input type="password" autoComplete="new-password" value={binding.token} onChange={event => setBinding(index, { token: event.target.value })} placeholder="粘贴 Access Token" /></label>
             <button type="button" className="ghost danger" aria-label="移除远端认证" onClick={() => removeBinding(index)} disabled={busy}><Trash2 size={14}/>移除</button>
           </div>)}
