@@ -3103,9 +3103,15 @@ test('assistant messages render inline and display LaTex formulas', async ({ pag
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   const copyButtons = answer.getByRole('button', { name: '复制公式' });
   await expect(copyButtons).toHaveCount(2);
+  for (const button of await copyButtons.all()) {
+    await expect(button).toBeVisible();
+    await expect(button).toHaveText('复制公式');
+    await expect(button).toHaveCSS('position', 'static');
+  }
   await copyButtons.nth(0).click();
+  await expect(answer.getByRole('button', { name: '公式已复制' })).toHaveText('已复制');
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('$E = mc^2$');
-  await copyButtons.nth(1).click();
+  await answer.locator('.conversation-formula[data-formula-display=true]').getByRole('button', { name: '复制公式' }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('$$\n\\frac{\\text{盘前最新价} - \\text{preClose}}{\\text{preClose}}\n$$');
 });
 

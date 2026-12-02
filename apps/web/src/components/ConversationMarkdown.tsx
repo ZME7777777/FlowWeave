@@ -146,6 +146,7 @@ function MarkdownSpan({ children, node: _node, 'data-formula-source': source, 'd
     {children}
     <button type="button" className={`conversation-formula-copy${copyState === 'failed' ? ' failed' : ''}`} aria-label={copied ? '公式已复制' : copyState === 'failed' ? '复制公式失败，请重试' : '复制公式'} title={copied ? '已复制' : copyState === 'failed' ? '复制失败，请重试' : '复制公式'} onClick={copySource}>
       {copied ? <Check size={14} strokeWidth={2.4} aria-hidden="true"/> : <Copy size={14} aria-hidden="true"/>}
+      {copied ? '已复制' : copyState === 'failed' ? '重试复制' : '复制公式'}
     </button>
   </span>;
 }
