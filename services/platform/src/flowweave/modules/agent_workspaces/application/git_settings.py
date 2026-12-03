@@ -52,7 +52,7 @@ def _normalized_repository_url(value: str) -> str:
     return f"{scope.scheme}://{authority}/{scope.path}"
 
 
-def list_git_credentials(db: Session, workspace_id: str) -> list[dict[str, str]]:
+def list_git_credentials(db: Session, workspace_id: str) -> list[dict[str, str | bool]]:
     _workspace(db, workspace_id)
     return [
         {
@@ -70,7 +70,7 @@ def list_git_credentials(db: Session, workspace_id: str) -> list[dict[str, str]]
 
 def replace_git_credentials(
     db: Session, workspace_id: str, bindings: Iterable[GitCredentialBindingWrite]
-) -> list[dict[str, str]]:
+) -> list[dict[str, str | bool]]:
     _workspace(db, workspace_id)
     normalized: list[GitCredentialBindingWrite] = []
     urls: set[str] = set()

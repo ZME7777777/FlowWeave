@@ -52,6 +52,19 @@ def test_managed_git_credentials_reject_symlink(tmp_path):
         git_settings._write_managed_file(credentials, "replacement")
 
 
+def test_git_credential_projection_marks_token_as_boolean(monkeypatch):
+    item = Mock(id="binding", repository_url="http://gitlab.example")
+    db = Mock()
+    db.scalars.return_value = [item]
+    monkeypatch.setattr(git_settings, "_workspace", lambda _db, _workspace_id: Mock())
+
+    credentials = git_settings.list_git_credentials(db, "workspace")
+
+    assert credentials == [
+        {"id": "binding", "repository_url": "http://gitlab.example", "has_token": True}
+    ]
+
+
 def test_apply_git_credentials_does_not_block_conversation(monkeypatch):
     monkeypatch.setattr(
         git_settings,

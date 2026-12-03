@@ -154,7 +154,7 @@ async def synchronize_agent_git_identity(
 @router.get("/agent-workspaces/{workspace_id}/settings/git/credentials")
 async def get_agent_git_credentials(
     workspace_id: str, container: ContainerDep
-) -> list[dict[str, str]]:
+) -> list[dict[str, str | bool]]:
     return await run_blocking_auxiliary(
         container, lambda db: git_settings.list_git_credentials(db, workspace_id)
     )
@@ -163,7 +163,7 @@ async def get_agent_git_credentials(
 @router.put("/agent-workspaces/{workspace_id}/settings/git/credentials")
 async def replace_agent_git_credentials(
     workspace_id: str, payload: AgentWorkspaceGitCredentialBindingsWrite, container: ContainerDep
-) -> list[dict[str, str]]:
+) -> list[dict[str, str | bool]]:
     return await run_blocking_mutation(
         container,
         lambda db: git_settings.replace_git_credentials(
