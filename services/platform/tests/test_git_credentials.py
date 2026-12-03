@@ -50,3 +50,13 @@ def test_managed_git_credentials_reject_symlink(tmp_path):
 
     with pytest.raises(DomainError, match="路径不安全"):
         git_settings._write_managed_file(credentials, "replacement")
+
+
+def test_apply_git_credentials_does_not_block_conversation(monkeypatch):
+    monkeypatch.setattr(
+        git_settings,
+        "synchronize_git_credentials",
+        Mock(side_effect=DomainError("AGENT_GIT_CREDENTIALS_UNAVAILABLE", "unavailable", 503)),
+    )
+
+    git_settings.apply_git_credentials(Mock(), "workspace", Mock(runtime_resource_name="runtime"))

@@ -139,6 +139,20 @@ def synchronize_git_credentials(db: Session, workspace_id: str, handle: RuntimeH
     get_runtime().workspace_git_identity(handle, credential_file=str(credentials))
 
 
+def apply_git_credentials(db: Session, workspace_id: str, handle: RuntimeHandle) -> None:
+    """Best-effort Git credential projection; never block a conversation bootstrap."""
+
+    try:
+        synchronize_git_credentials(db, workspace_id, handle)
+    except DomainError as exc:
+        _logger.warning(
+            "agent_workspace_git_credential_sync_unavailable workspace=%s runtime=%s code=%s",
+            workspace_id,
+            handle.runtime_resource_name,
+            exc.code,
+        )
+
+
 def _write_managed_file(path: Path, content: str) -> None:
     if path.is_symlink():
         raise DomainError("AGENT_GIT_CREDENTIALS_UNAVAILABLE", "工作区 Git 认证路径不安全", 409)
