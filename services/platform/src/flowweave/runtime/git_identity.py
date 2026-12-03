@@ -193,8 +193,7 @@ if "author" in request or "profile" in request or "credential_file" in request:
                     str(root) + "/"
                 ):
                     raise ValueError("Invalid managed Git credential file")
-                git("--file", temporary, "--unset-all", "credential.helper", missing=True)
-                git("--file", temporary, "credential.helper", "")
+                git("--file", temporary, "--replace-all", "credential.helper", "")
                 git(
                     "--file",
                     temporary,
@@ -202,7 +201,7 @@ if "author" in request or "profile" in request or "credential_file" in request:
                     "credential.helper",
                     "store --file=" + credential_file,
                 )
-                git("--file", temporary, "credential.useHttpPath", "false")
+                git("--file", temporary, "--replace-all", "credential.useHttpPath", "false")
             if automatic:
                 pair = json.dumps([request["author"], request["email"]]).encode()
                 digest = hashlib.sha256(pair).hexdigest()
