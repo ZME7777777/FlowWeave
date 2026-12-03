@@ -223,6 +223,20 @@ for (const host of ['workspace', 'node'] as const) {
     await expect(pane.locator('.agent-context-progress.events')).toBeVisible();
     const bounds = await pane.locator('.agent-composer').evaluate(element => ({ client: element.clientWidth, scroll: element.scrollWidth }));
     expect(bounds.scroll).toBeLessThanOrEqual(bounds.client);
+    const composerLayout = await pane.locator('.agent-composer').evaluate((element) => {
+      const footer = element.querySelector('footer')!;
+      const context = element.querySelector('.agent-composer-context')!;
+      const actions = element.querySelector('.agent-composer-actions')!;
+      const contextBounds = context.getBoundingClientRect();
+      const actionsBounds = actions.getBoundingClientRect();
+      return {
+        footerWrap: getComputedStyle(footer).flexWrap,
+        contextBottom: contextBounds.bottom,
+        actionsBottom: actionsBounds.bottom,
+      };
+    });
+    expect(composerLayout.footerWrap).toBe('nowrap');
+    expect(Math.abs(composerLayout.contextBottom - composerLayout.actionsBottom)).toBeLessThanOrEqual(4);
     await page.screenshot({ path: test.info().outputPath('child-context-usage.png') });
     await page.getByRole('navigation', { name: '工作区页签' }).getByRole('button', { name: children[0].display_title, exact: true }).click();
     await expect(pane.locator('.agent-context-progress.token')).toContainText('32,000 / 512,000');
