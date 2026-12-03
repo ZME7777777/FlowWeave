@@ -124,7 +124,7 @@ class AgentWorkspaceSessionConfigurationWrite(_Write):
 
 class AgentWorkspaceGitCredentialBindingWrite(_Write):
     repository_url: str = Field(min_length=9, max_length=2048)
-    token: SecretStr = Field(min_length=1, max_length=4096)
+    token: SecretStr = Field(default=SecretStr(""), max_length=4096)
 
 
 class AgentWorkspaceGitCredentialBindingsWrite(_Write):

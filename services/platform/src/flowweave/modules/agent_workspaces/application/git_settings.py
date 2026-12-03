@@ -79,12 +79,23 @@ def replace_git_credentials(
     db: Session, workspace_id: str, bindings: Iterable[GitCredentialBindingWrite]
 ) -> list[dict[str, str | bool]]:
     _workspace(db, workspace_id)
+    stored_tokens = {
+        item.repository_url: item.encrypted_token
+        for item in db.scalars(
+            select(AgentWorkspaceGitCredentialBinding).where(
+                AgentWorkspaceGitCredentialBinding.workspace_id == workspace_id
+            )
+        )
+    }
     normalized: list[GitCredentialBindingWrite] = []
     urls: set[str] = set()
     for item in bindings:
         url = _normalized_repository_url(item.repository_url)
         token = item.token.strip()
-        if not token or any(character in token for character in "\r\n\0"):
+        # An empty token keeps the already stored secret for the same server.
+        if not token and url not in stored_tokens:
+            raise DomainError("AGENT_GIT_TOKEN_INVALID", "Git Token 无效", 422)
+        if any(character in token for character in "\r\n\0"):
             raise DomainError("AGENT_GIT_TOKEN_INVALID", "Git Token 无效", 422)
         if url in urls:
             raise DomainError("AGENT_GIT_CREDENTIAL_DUPLICATE", "同一 Git 地址只能绑定一次", 422)
@@ -103,7 +114,9 @@ def replace_git_credentials(
             AgentWorkspaceGitCredentialBinding(
                 workspace_id=workspace_id,
                 repository_url=item.repository_url,
-                encrypted_token=encrypt_secret(item.token),
+                encrypted_token=encrypt_secret(item.token)
+                if item.token
+                else stored_tokens[item.repository_url],
             )
         )
     db.flush()
