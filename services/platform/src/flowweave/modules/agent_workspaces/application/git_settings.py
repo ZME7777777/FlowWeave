@@ -101,7 +101,7 @@ def replace_git_credentials(
         )
     db.flush()
     current = list_git_credentials(db, workspace_id)
-    synchronize_git_credentials(db, workspace_id, _workspace_handle(db, workspace_id))
+    apply_git_credentials(db, workspace_id, _workspace_handle(db, workspace_id))
     return current
 
 

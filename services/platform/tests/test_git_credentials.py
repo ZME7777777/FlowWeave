@@ -60,3 +60,23 @@ def test_apply_git_credentials_does_not_block_conversation(monkeypatch):
     )
 
     git_settings.apply_git_credentials(Mock(), "workspace", Mock(runtime_resource_name="runtime"))
+
+
+def test_replace_git_credentials_persists_before_best_effort_sync(monkeypatch):
+    workspace = Mock(id="workspace")
+    monkeypatch.setattr(git_settings, "_workspace", lambda _db, _workspace_id: workspace)
+    monkeypatch.setattr(git_settings, "_normalized_repository_url", lambda value: value)
+    monkeypatch.setattr(git_settings, "encrypt_secret", lambda value: value.encode())
+    monkeypatch.setattr(git_settings, "list_git_credentials", lambda _db, _workspace_id: [])
+    sync = Mock()
+    monkeypatch.setattr(git_settings, "apply_git_credentials", sync)
+    monkeypatch.setattr(git_settings, "_workspace_handle", lambda _db, _workspace_id: Mock())
+    db = Mock()
+    db.scalars.return_value.all.return_value = []
+
+    git_settings.replace_git_credentials(
+        db, "workspace", [git_settings.GitCredentialBindingWrite("http://gitlab.example", "token")]
+    )
+
+    assert db.add.called
+    sync.assert_called_once()
