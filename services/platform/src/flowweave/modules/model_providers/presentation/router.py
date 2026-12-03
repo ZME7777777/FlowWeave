@@ -33,6 +33,11 @@ async def providers(db: Db) -> list[dict[str, Any]]:
     return await run_sync(db, service.list_providers)
 
 
+@router.get("/model-providers/{provider_id}")
+async def provider(provider_id: str, db: Db) -> dict[str, Any]:
+    return await run_sync(db, lambda session: service.provider_details(session, provider_id))
+
+
 @router.post("/model-providers", status_code=201)
 async def create_provider(payload: ModelProviderWrite, db: Db) -> dict[str, Any]:
     return await run_sync(db, lambda session: service.save_provider(session, payload))

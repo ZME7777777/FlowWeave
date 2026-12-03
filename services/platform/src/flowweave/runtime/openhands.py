@@ -1486,11 +1486,13 @@ class OpenHandsRuntime:
     @staticmethod
     def _model_name(provider: RuntimeProvider) -> str:
         model = provider.model
-        if "/" in model:
-            return model
         if provider.api_protocol == "ANTHROPIC":
-            return f"anthropic/{model}"
-        return f"openai/{model}"
+            return model if model.startswith("anthropic/") else f"anthropic/{model}"
+        # FlowWeave model IDs may themselves contain slashes (for example,
+        # a gateway's provider/model name). Always make LiteLLM's transport
+        # provider explicit, while preserving the complete upstream ID after
+        # the OpenAI-compatible provider prefix.
+        return model if model.startswith("openai/") else f"openai/{model}"
 
     def _llm_payload(
         self,

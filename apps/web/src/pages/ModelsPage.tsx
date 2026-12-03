@@ -191,7 +191,9 @@ function ProviderEditor({ provider, onClose }: { provider?: ModelProvider; onClo
     event.preventDefault(); setBusy(true); setError('');
     try {
       const payload = { ...form, models: form.models.map(model => ({ ...model, protocol: model.protocol ?? null })), usage_query: usageQuery() };
-      const saved = provider ? await api.updateProvider(provider.id, payload) : await api.createProvider(payload);
+      const saved = provider
+        ? await api.updateProvider(provider.id, payload)
+        : await api.createProvider(payload);
       qc.setQueryData<ModelProvider[]>(['model-providers'], current => {
         const providers = current ?? [];
         const exists = providers.some(item => item.id === saved.id);
@@ -296,6 +298,7 @@ export function ModelsPage() {
   const qc = useQueryClient();
   const { data: providers = [], isLoading, error: loadError, refetch } = useQuery({ queryKey: ['model-providers'], queryFn: api.providers });
   const [editing, setEditing] = useState<ModelProvider | null | undefined>();
+  const [loadingEditor, setLoadingEditor] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -339,6 +342,21 @@ export function ModelsPage() {
   });
   const toggle = (id: string) => setSelectedIds(old => { const next = new Set(old); if (next.has(id)) next.delete(id); else next.add(id); return next; });
   const toggleAll = () => setSelectedIds(allSelected ? new Set() : new Set(providers.map(provider => provider.id)));
+  const editProvider = async (providerId: string) => {
+    setLoadingEditor(true);
+    setError('');
+    try {
+      const latest = await api.provider(providerId);
+      qc.setQueryData<ModelProvider[]>(['model-providers'], current =>
+        (current ?? []).map(item => item.id === latest.id ? latest : item),
+      );
+      setEditing(latest);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : '读取供应商最新版本失败');
+    } finally {
+      setLoadingEditor(false);
+    }
+  };
   const startCodexLogin = async (provider: ModelProvider) => {
     setError('');
     try {
@@ -398,7 +416,7 @@ export function ModelsPage() {
               : <button className="secondary" disabled={deleting || test.isPending} onClick={() => test.mutate(provider.id)}>{testing ? <LoaderCircle className="spin" size={14}/> : <CheckCircle2 size={14}/>} {testing ? '测试中…' : '测试连接'}</button>}
             {oauth && provider.oauth_connected && <button className="ghost" onClick={() => void disconnectCodex(provider)}><LogOut size={14}/>断开 Codex</button>}
             <button className="secondary" aria-pressed={provider.is_primary} aria-label={provider.is_primary ? `取消主要供应商 ${provider.name}` : `设为主要供应商 ${provider.name}`} disabled={deleting || setPrimary.isPending || (!provider.is_primary && !provider.available_for_nodes)} title={!provider.is_primary && !provider.available_for_nodes ? '需先连接成功并设置默认模型' : undefined} onClick={() => setPrimary.mutate({ id: provider.id, primary: !provider.is_primary })}><Star size={14} fill={provider.is_primary ? 'currentColor' : 'none'}/>{provider.is_primary ? '取消主要' : '设为主要'}</button>
-            <button className="secondary" aria-label={`编辑供应商 ${provider.name}`} onClick={() => setEditing(provider)}><Pencil size={14}/>编辑</button>
+            <button className="secondary" aria-label={`编辑供应商 ${provider.name}`} disabled={loadingEditor} onClick={() => void editProvider(provider.id)}><Pencil size={14}/>编辑</button>
             <button className="danger" disabled={deleting} aria-label={`删除供应商 ${provider.name}`} onClick={() => void removeMany([provider.id], `供应商“${provider.name}”`)}><Trash2 size={14}/>删除</button>
           </div>
         </header>

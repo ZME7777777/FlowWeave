@@ -2562,6 +2562,9 @@ def test_catalog_model_provider_and_optimistic_concurrency(client, skill_capabil
     assert provider["has_api_key"] is True
     assert provider["api_key_hint"] == "••••1234"
     assert "secret-value" not in str(provider)
+    detail = client.get(f"/api/v1/model-providers/{provider['id']}")
+    assert detail.status_code == 200
+    assert detail.json()["row_version"] == provider["row_version"]
 
 
 def test_models_frozen_by_agent_conversations_cannot_be_disabled(client, db_session_factory):
@@ -2570,12 +2573,19 @@ def test_models_frozen_by_agent_conversations_cannot_be_disabled(client, db_sess
         json={
             "name": "受控模型服务",
             "base_url": "https://models.example.test/v1",
+            "api_key": "secret-key",
             "models": [
                 {"model_name": "gpt-enabled", "enabled": True, "is_default": True},
                 {"model_name": "gpt-disabled", "enabled": False, "is_default": False},
             ],
         },
     ).json()
+    with db_session_factory() as db:
+        from flowweave.modules.model_providers.application import service as model_providers
+
+        model_providers.mark_provider_connection_state(db, provider["id"], "CONNECTED")
+        db.commit()
+    provider = client.get("/api/v1/model-providers").json()[0]
     assert provider["available_for_nodes"] is True
     assert provider["reference_node_count"] == 0
 
@@ -2611,7 +2621,9 @@ def test_models_frozen_by_agent_conversations_cannot_be_disabled(client, db_sess
     }
     conflict = client.put(f"/api/v1/model-providers/{provider['id']}", json=update)
     assert conflict.status_code == 409
-    assert conflict.json()["error"]["code"] == "VERSION_CONFLICT"
+    assert conflict.json()["error"]["code"] == "MODEL_PROVIDER_MODEL_IN_USE"
+    assert "FlowRun 节点会话或自动运行" in conflict.json()["error"]["message"]
+    assert "gpt-enabled" in conflict.json()["error"]["message"]
 
     with db_session_factory() as db:
         binding = db.get(AgentConversationBinding, binding_id)
@@ -2620,6 +2632,133 @@ def test_models_frozen_by_agent_conversations_cannot_be_disabled(client, db_sess
         db.commit()
     listed = client.get("/api/v1/model-providers").json()[0]
     assert listed["reference_node_count"] == 0
+
+
+def test_removed_provider_model_repoints_workspace_sessions_to_primary_default(
+    client, db_session_factory
+):
+    provider = client.post(
+        "/api/v1/model-providers",
+        json={
+            "name": "被清理的模型服务",
+            "base_url": "https://models.example.test/v1",
+            "api_key": "secret-key",
+            "models": [
+                {"model_name": "gpt-keep", "enabled": True, "is_default": True},
+                {"model_name": "gpt-remove", "enabled": True, "is_default": False},
+            ],
+        },
+    ).json()
+    replacement = client.post(
+        "/api/v1/model-providers",
+        json={
+            "name": "主要模型服务",
+            "base_url": "https://primary.example.test/v1",
+            "api_key": "secret-key",
+            "models": [{"model_name": "gpt-main", "enabled": True, "is_default": True}],
+        },
+    ).json()
+    with db_session_factory() as db:
+        from flowweave.modules.model_providers.application import service as model_providers
+
+        model_providers.mark_provider_connection_state(db, replacement["id"], "CONNECTED")
+        db.commit()
+    assert client.post(f"/api/v1/model-providers/{replacement['id']}/primary").status_code == 200
+
+    binding_id = str(uuid4())
+    with db_session_factory() as db:
+        db.add(
+            AgentConversationBinding(
+                id=binding_id,
+                runtime_session_id=str(uuid4()),
+                host_kind="AGENT_WORKSPACE",
+                host_id=str(uuid4()),
+                conversation_scope_id=str(uuid4()),
+                model_provider_id=provider["id"],
+                model_name="gpt-remove",
+                reasoning_effort="high",
+                fallback_models_json=[
+                    {"model_provider_id": provider["id"], "model_name": "gpt-remove"},
+                    {"model_provider_id": replacement["id"], "model_name": "gpt-main"},
+                ],
+                openhands_conversation_id=str(uuid4()),
+                display_title="引用被移除模型的会话",
+                create_idempotency_key=f"test-binding:{binding_id}",
+            )
+        )
+        db.commit()
+
+    update = {
+        "name": provider["name"],
+        "base_url": provider["base_url"],
+        "row_version": provider["row_version"],
+        "api_key": "secret-key",
+        "models": [{"model_name": "gpt-keep", "enabled": True, "is_default": True}],
+    }
+    saved = client.put(f"/api/v1/model-providers/{provider['id']}", json=update)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["session_reconfigured"] >= 1
+
+    with db_session_factory() as db:
+        binding = db.get(AgentConversationBinding, binding_id)
+        assert binding is not None
+        assert binding.model_provider_id == replacement["id"]
+        assert binding.model_name == "gpt-main"
+        assert binding.reasoning_effort is None
+        assert binding.fallback_models_json == [
+            {"model_provider_id": replacement["id"], "model_name": "gpt-main"}
+        ]
+
+
+def test_removed_provider_model_clears_workspace_sessions_without_replacement(
+    client, db_session_factory
+):
+    provider = client.post(
+        "/api/v1/model-providers",
+        json={
+            "name": "唯一模型服务",
+            "base_url": "https://models.example.test/v1",
+            "api_key": "secret-key",
+            "models": [
+                {"model_name": "gpt-keep", "enabled": True, "is_default": True},
+                {"model_name": "gpt-remove", "enabled": True, "is_default": False},
+            ],
+        },
+    ).json()
+    binding_id = str(uuid4())
+    with db_session_factory() as db:
+        db.add(
+            AgentConversationBinding(
+                id=binding_id,
+                runtime_session_id=str(uuid4()),
+                host_kind="AGENT_WORKSPACE",
+                host_id=str(uuid4()),
+                conversation_scope_id=str(uuid4()),
+                model_provider_id=provider["id"],
+                model_name="gpt-remove",
+                openhands_conversation_id=str(uuid4()),
+                display_title="无替代模型的会话",
+                create_idempotency_key=f"test-binding:{binding_id}",
+            )
+        )
+        db.commit()
+
+    update = {
+        "name": provider["name"],
+        "base_url": provider["base_url"],
+        "row_version": provider["row_version"],
+        "api_key": "secret-key",
+        "models": [{"model_name": "gpt-keep", "enabled": True, "is_default": True}],
+    }
+    saved = client.put(f"/api/v1/model-providers/{provider['id']}", json=update)
+    assert saved.status_code == 200, saved.text
+
+    with db_session_factory() as db:
+        binding = db.get(AgentConversationBinding, binding_id)
+        assert binding is not None
+        assert binding.model_provider_id is None
+        assert binding.model_name is None
+        assert binding.reasoning_effort is None
 
 
 def _create_model_provider(client, name: str) -> dict:

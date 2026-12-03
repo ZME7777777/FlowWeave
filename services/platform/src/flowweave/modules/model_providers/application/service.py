@@ -243,6 +243,12 @@ def provider_dict(db: Session, item: ModelProvider) -> dict[str, Any]:
     }
 
 
+def provider_details(db: Session, provider_id: str) -> dict[str, Any]:
+    """Read one provider with its current optimistic-lock version."""
+
+    return provider_dict(db, get_provider(db, provider_id))
+
+
 def list_providers(db: Session) -> list[dict[str, Any]]:
     return [
         provider_dict(db, x)
@@ -321,21 +327,33 @@ def require_codex_oauth_provider(db: Session, provider_id: str) -> None:
         raise conflict("device authorization requires a Codex OAuth provider")
 
 
-def _validate_referenced_models(
-    db: Session, provider_id: str, models: list[ProviderModelWrite]
+def _validate_frozen_flow_model_references(
+    db: Session, provider_id: str, removed_names: set[str]
 ) -> None:
-    enabled_names = {model.model_name for model in models if model.enabled}
+    """Block removing models still frozen into FlowRun records.
+
+    FlowRun node sessions and automatic run plans are run records: their
+    frozen model identity is audit evidence and cannot be repointed here, so
+    removing such a model stays blocked with an explicit reason.  Ordinary
+    Agent Workspace sessions are reconfigured instead of blocking.
+    """
+
     referenced_names: set[str] = {
         name
         for name in db.scalars(
             select(AgentConversationBinding.model_name).where(
                 AgentConversationBinding.model_provider_id == provider_id,
+                AgentConversationBinding.host_kind == "FLOW_NODE",
                 AgentConversationBinding.model_name.is_not(None),
             )
         )
         if name is not None
     }
-    for fallback_models in db.scalars(select(AgentConversationBinding.fallback_models_json)):
+    for fallback_models in db.scalars(
+        select(AgentConversationBinding.fallback_models_json).where(
+            AgentConversationBinding.host_kind == "FLOW_NODE"
+        )
+    ):
         if not isinstance(fallback_models, list):
             continue
         for fallback_value in fallback_models:
@@ -349,12 +367,86 @@ def _validate_referenced_models(
                 referenced_names.add(model_name)
     for run in db.scalars(select(FlowRun).where(FlowRun.run_mode == "AUTOMATIC")):
         referenced_names.update(_automatic_run_provider_models(run, provider_id))
-    unavailable = sorted(referenced_names - enabled_names)
+    unavailable = sorted(referenced_names & removed_names)
     if unavailable:
-        raise conflict(
-            "models frozen by Agent conversations cannot be disabled or removed",
-            models=unavailable,
+        raise DomainError(
+            "MODEL_PROVIDER_MODEL_IN_USE",
+            "以下模型仍被 FlowRun 节点会话或自动运行引用，请先在对应运行记录中调整模型配置，"
+            f"再停用或移除：{', '.join(unavailable)}",
+            409,
+            {"models": unavailable},
         )
+
+
+def _removed_enabled_model_names(
+    db: Session, provider_id: str, models: list[ProviderModelWrite]
+) -> set[str]:
+    enabled_names = {model.model_name for model in models if model.enabled}
+    previous_enabled = {
+        name
+        for name in db.scalars(
+            select(ProviderModel.model_name).where(
+                ProviderModel.provider_id == provider_id,
+                ProviderModel.enabled.is_(True),
+            )
+        )
+        if name is not None
+    }
+    return previous_enabled - enabled_names
+
+
+def _reconfigure_workspace_sessions_for_removed_models(
+    db: Session, provider_id: str, removed_names: set[str]
+) -> int:
+    """Repoint Agent Workspace sessions whose frozen model was removed.
+
+    Sessions must not block provider model hygiene: a removed or disabled
+    model would otherwise make every send fail with MODEL_UNAVAILABLE.  Each
+    affected session falls back to the primary provider's default model, or
+    to an unconfigured state when no connected provider offers one, mirroring
+    the provider-deletion contract.  FlowRun node sessions keep their frozen
+    identity and are guarded separately.
+    """
+
+    replacement = _deterministic_replacement_model(db, excluded_provider_ids=set())
+    reconfigured = 0
+    bindings = db.scalars(
+        select(AgentConversationBinding).where(
+            AgentConversationBinding.host_kind == "AGENT_WORKSPACE",
+            AgentConversationBinding.model_provider_id == provider_id,
+            AgentConversationBinding.model_name.in_(sorted(removed_names)),
+        )
+    ).all()
+    for binding in bindings:
+        if replacement is None:
+            binding.model_provider_id = None
+            binding.model_name = None
+        else:
+            binding.model_provider_id, binding.model_name = replacement
+        binding.reasoning_effort = None
+        reconfigured += 1
+    fallback_bindings = db.scalars(
+        select(AgentConversationBinding).where(
+            AgentConversationBinding.host_kind == "AGENT_WORKSPACE",
+            AgentConversationBinding.fallback_models_json.is_not(None),
+        )
+    ).all()
+    for binding in fallback_bindings:
+        fallbacks = cast(list[dict[str, object]] | None, binding.fallback_models_json)
+        if not fallbacks:
+            continue
+        kept: list[dict[str, object]] = [
+            entry
+            for entry in fallbacks
+            if not (
+                entry.get("model_provider_id") == provider_id
+                and entry.get("model_name") in removed_names
+            )
+        ]
+        if len(kept) != len(fallbacks):
+            binding.fallback_models_json = cast(list[dict[str, str | None]], kept)
+            reconfigured += 1
+    return reconfigured
 
 
 def delete_providers(db: Session, provider_ids: list[str]) -> dict[str, Any]:
@@ -471,13 +563,16 @@ def _replace_automatic_run_provider(
 def save_provider(
     db: Session, payload: ModelProviderWrite, provider_id: str | None = None
 ) -> dict[str, Any]:
+    removed_names: set[str] = set()
     if provider_id:
         item = get_provider(db, provider_id)
         if payload.row_version != item.row_version:
             raise conflict(
                 "model provider was modified", expected=payload.row_version, actual=item.row_version
             )
-        _validate_referenced_models(db, item.id, payload.models)
+        removed_names = _removed_enabled_model_names(db, item.id, payload.models)
+        if removed_names:
+            _validate_frozen_flow_model_references(db, item.id, removed_names)
         item.row_version += 1
     else:
         base_url = (
@@ -555,8 +650,15 @@ def save_provider(
                 ),
             )
         )
+    session_reconfigured = (
+        _reconfigure_workspace_sessions_for_removed_models(db, item.id, removed_names)
+        if provider_id and removed_names
+        else 0
+    )
     finish(db)
-    return provider_dict(db, item)
+    result = provider_dict(db, item)
+    result["session_reconfigured"] = session_reconfigured
+    return result
 
 
 @dataclass(frozen=True, slots=True)
