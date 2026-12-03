@@ -46,7 +46,14 @@ def _workspace(db: Session, workspace_id: str) -> AgentWorkspace:
 
 
 def _normalized_repository_url(value: str) -> str:
-    scope = GitCredentialScope.parse(value)
+    try:
+        scope = GitCredentialScope.parse(value.strip())
+    except ValueError as exc:
+        raise DomainError(
+            "AGENT_GIT_URL_INVALID",
+            "Git 服务器地址无效，请填写形如 http://gitlab.example.com 的地址",
+            422,
+        ) from exc
     default_port = 443 if scope.scheme == "https" else 80
     authority = scope.host if scope.port == default_port else f"{scope.host}:{scope.port}"
     return f"{scope.scheme}://{authority}/{scope.path}"
