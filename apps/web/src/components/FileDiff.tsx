@@ -1,4 +1,4 @@
-import { filePreviewLanguage, highlightedCode, splitDiffRows, diffChangeStartIndexes, gitDiffLines, type GitDiffLine, type SplitDiffRow, diffInlineRanges, type DiffTextRange, splitDiffMarks, type SplitDiffMark } from './fileDiffModel';
+import { filePreviewLanguage, highlightedCode, splitDiffRows, diffChangeStartIndexes, gitDiffLines, gitDiffIsLineEndingOnly, type GitDiffLine, type SplitDiffRow, diffInlineRanges, type DiffTextRange, splitDiffMarks, type SplitDiffMark } from './fileDiffModel';
 import { ArrowDown, ArrowUp } from 'lucide-react';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type WheelEvent as ReactWheelEvent } from 'react';
 import '../pages/agent-workbench.css';
@@ -246,6 +246,7 @@ export function FileDiff({ path, patch, unavailable = false }: { path: string; p
   const rootRef = useRef<HTMLElement>(null);
   const lines = useMemo(() => gitDiffLines(patch), [patch]);
   const rows = useMemo(() => splitDiffRows(lines, (previous, next) => previous.hunk !== next.hunk), [lines]);
+  const lineEndingOnly = useMemo(() => gitDiffIsLineEndingOnly(lines), [lines]);
   const marks = useMemo(() => splitDiffMarks(rows), [rows]);
   const inlineRanges = useMemo(() => diffInlineRanges(rows), [rows]);
   const changes = diffChangeStartIndexes(lines);
@@ -255,7 +256,7 @@ export function FileDiff({ path, patch, unavailable = false }: { path: string; p
     return <div key={index} className={`agent-diff-line ${entry.line.kind}`} data-diff-change-index={changes.includes(entry.index) ? entry.index : undefined}><i>{(side === 'before' ? entry.line.oldLine : entry.line.newLine) ?? ''}</i><HighlightedDiffCode path={path} value={entry.line.text || ' '} ranges={inlineRanges.get(entry.index)}/></div>;
   };
   return <section className="agent-git-file-diff-review capability-file-diff" ref={rootRef}>
-    <header><span>上一版本 → 当前版本</span><div className="agent-changes-diff-actions"><DiffChangeNavigation rootRef={rootRef} resetKey={resetKey} changeIndexes={changes}/><div className="agent-diff-mode"><button type="button" className={mode === 'unified' ? 'active' : ''} onClick={() => setMode('unified')}>统一</button><button type="button" className={mode === 'split' ? 'active' : ''} onClick={() => setMode('split')}>并排</button></div></div></header>
+    <header><span>上一版本 → 当前版本{lineEndingOnly && <small>仅行尾格式变化（CRLF/LF）</small>}</span><div className="agent-changes-diff-actions"><DiffChangeNavigation rootRef={rootRef} resetKey={resetKey} changeIndexes={changes}/><div className="agent-diff-mode"><button type="button" className={mode === 'unified' ? 'active' : ''} onClick={() => setMode('unified')}>统一</button><button type="button" className={mode === 'split' ? 'active' : ''} onClick={() => setMode('split')}>并排</button></div></div></header>
     {unavailable ? <div className="capability-package-empty">二进制或大文件不支持行级对比，可下载两版查看。</div> : !lines.length ? <div className="capability-package-empty">文件内容相同</div> : mode === 'unified'
       ? <pre className="agent-diff-unified" key={resetKey}>{lines.map((line, index) => <div key={index} className={`agent-diff-line ${line.kind}`} data-diff-change-index={changes.includes(index) ? index : undefined}><i>{line.oldLine ?? line.newLine ?? ''}</i><strong>{line.kind === 'addition' ? '+' : line.kind === 'deletion' ? '-' : ' '}</strong><HighlightedDiffCode path={path} value={line.text || ' '} ranges={inlineRanges.get(index)}/></div>)}<div className="agent-diff-scroll-end-spacer" aria-hidden="true"/></pre>
       : <SharedSplitDiff resetKey={resetKey} marks={marks} before={rows.map((row, index) => render(row.before, 'before', index))} after={rows.map((row, index) => render(row.after, 'after', index))}/>}

@@ -178,6 +178,26 @@ export function diffChangeStartIndexes<T extends { kind: 'context' | 'addition' 
 
 export type GitDiffLine = { oldLine?: number; newLine?: number; kind: 'context' | 'addition' | 'deletion'; text: string; hunk: number };
 
+/**
+ * Git represents CRLF ↔ LF normalization as a removal and an addition for
+ * every affected line. Keep the carriage return in parsed source text so the
+ * renderer can both display the real patch and identify this otherwise
+ * invisible, non-content-only change.
+ */
+export function gitDiffIsLineEndingOnly(lines: GitDiffLine[]): boolean {
+  const rows = splitDiffRows(lines, (previous, next) => previous.hunk !== next.hunk);
+  let replacements = 0;
+  for (const row of rows) {
+    if (!row.before && !row.after) continue;
+    if (row.before?.line.kind !== 'deletion' || row.after?.line.kind !== 'addition') return false;
+    const before = row.before.line.text;
+    const after = row.after.line.text;
+    if (before.replace(/\r$/u, '') !== after.replace(/\r$/u, '') || before.endsWith('\r') === after.endsWith('\r')) return false;
+    replacements += 1;
+  }
+  return replacements > 0;
+}
+
 export function gitDiffLines(value: string): GitDiffLine[] {
   const lines: GitDiffLine[] = [];
   let oldLine = 0;

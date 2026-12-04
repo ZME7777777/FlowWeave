@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { diffInlineRanges, gitDiffLines, intralineDiff, splitDiffRows } from '../src/components/fileDiffModel';
+import { diffInlineRanges, gitDiffIsLineEndingOnly, gitDiffLines, intralineDiff, splitDiffRows } from '../src/components/fileDiffModel';
 
 const changedText = (before: string, after: string) => {
   const ranges = intralineDiff(before, after);
@@ -29,4 +29,12 @@ test('intraline alignment excludes context, unpaired lines and separate Git hunk
   expect([...ranges.keys()]).toEqual([1, 2]);
   expect(ranges.get(1)).toEqual([{ start: 0, end: 3 }]);
   expect(ranges.get(2)).toEqual([{ start: 0, end: 3 }]);
+});
+
+test('identifies a full-file CRLF/LF normalization without hiding real edits', () => {
+  const lineEndingOnly = gitDiffLines('@@ -1,2 +1,2 @@\n-one\r\n-two\r\n+one\n+two\n');
+  expect(gitDiffIsLineEndingOnly(lineEndingOnly)).toBe(true);
+
+  const withContentEdit = gitDiffLines('@@ -1,2 +1,2 @@\n-one\r\n-two\r\n+one\n+changed\n');
+  expect(gitDiffIsLineEndingOnly(withContentEdit)).toBe(false);
 });
