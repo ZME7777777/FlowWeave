@@ -172,7 +172,7 @@ def synchronize_credentials(
     """Send selected values first, then persist their versions on success only."""
 
     values, _prompt, summaries = resolve_credentials_for_agent(db, _normalized_ids(credential_ids))
-    git_settings.synchronize_git_credentials(db, binding.workspace_id, handle)
+    git_settings.apply_git_credentials(db, binding.workspace_id, handle)
     runtime.update_conversation_secrets(
         handle, values, descriptions=credential_secret_descriptions(summaries)
     )

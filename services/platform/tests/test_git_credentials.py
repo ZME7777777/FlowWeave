@@ -85,7 +85,9 @@ def test_replace_git_credentials_persists_before_best_effort_sync(monkeypatch):
     monkeypatch.setattr(git_settings, "apply_git_credentials", sync)
     monkeypatch.setattr(git_settings, "_workspace_handle", lambda _db, _workspace_id: Mock())
     db = Mock()
-    db.scalars.return_value.all.return_value = []
+    existing = Mock()
+    existing.all.return_value = []
+    db.scalars.side_effect = [[], existing]
 
     git_settings.replace_git_credentials(
         db, "workspace", [git_settings.GitCredentialBindingWrite("http://gitlab.example", "token")]
@@ -93,3 +95,30 @@ def test_replace_git_credentials_persists_before_best_effort_sync(monkeypatch):
 
     assert db.add.called
     sync.assert_called_once()
+
+
+def test_conversation_credential_sync_survives_git_projection_failure(monkeypatch):
+    from flowweave.modules.agent_sessions.application import credential_sync
+
+    values = {"AUTH_TOKEN": "value"}
+    summaries = [{"id": "credential", "environment_names": {"token": "AUTH_TOKEN"}}]
+    monkeypatch.setattr(
+        credential_sync,
+        "resolve_credentials_for_agent",
+        lambda _db, _ids: (values, "", summaries),
+    )
+    monkeypatch.setattr(credential_sync.git_settings, "apply_git_credentials", Mock())
+    monkeypatch.setattr(credential_sync, "credential_secret_descriptions", lambda _summaries: {})
+    monkeypatch.setattr(credential_sync, "_record_versions", Mock())
+    monkeypatch.setattr(credential_sync, "list_credential_sync_state", lambda _db, _binding: {})
+    runtime = Mock()
+    binding = Mock(workspace_id="workspace")
+    handle = Mock()
+    db = Mock()
+
+    credential_sync.synchronize_credentials(db, binding, handle, runtime, ("credential",))
+
+    runtime.update_conversation_secrets.assert_called_once_with(handle, values, descriptions={})
+    credential_sync.git_settings.apply_git_credentials.assert_called_once_with(
+        db, "workspace", handle
+    )
