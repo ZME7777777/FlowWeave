@@ -15,6 +15,12 @@ request = json.loads(sys.argv[1])
 root = Path(request["root"])
 if not (root.is_absolute() and root.resolve(strict=True) == root and root.is_dir()):
     raise ValueError("Invalid user project root")
+runtime_home_value = os.environ.get("HOME", "")
+runtime_home = Path(runtime_home_value) if runtime_home_value else Path()
+if not runtime_home_value or not runtime_home.is_absolute() or not runtime_home.is_dir():
+    raise ValueError("Runtime Git home is unavailable")
+os.environ["HOME"] = str(runtime_home)
+os.environ["GIT_CONFIG_GLOBAL"] = str(runtime_home / ".gitconfig")
 config = root / ".flowweave-gitconfig"
 # ``/.path`` is a Git config condition marker; Git treats the preceding
 # directory as the include scope. It is also compatible with existing roots.
@@ -150,6 +156,9 @@ if "author" in request or "profile" in request or "credential_file" in request:
         fcntl.flock(handle, fcntl.LOCK_EX)
         plain(config)
         automatic = "profile" in request
+        credential_registration = "credential_file" in request
+        if credential_registration and not isinstance(request["credential_file"], str):
+            raise ValueError("Invalid managed Git credential file")
         if automatic and "credential_file" not in request and config.exists():
             source = git("--file", str(config), "--get", "flowweave.identitySource", missing=True)
             if source != "profile":
@@ -191,7 +200,7 @@ if "author" in request or "profile" in request or "credential_file" in request:
                 git("--file", temporary, "user.email", request["email"])
                 git("--file", temporary, "flowweave.identitySource",
                     "profile" if automatic else "manual")
-            if "credential_file" in request:
+            if credential_registration:
                 credential_file = request["credential_file"]
                 if not isinstance(credential_file, str) or not credential_file.startswith(
                     str(root) + "/"
@@ -211,7 +220,7 @@ if "author" in request or "profile" in request or "credential_file" in request:
                 digest = hashlib.sha256(pair).hexdigest()
                 git("--file", temporary, "flowweave.profileIdentityDigest", digest)
             os.replace(temporary, config)
-            registry_lock = Path.home() / ".flowweave-git-registry.lock"
+            registry_lock = runtime_home / ".flowweave-git-registry.lock"
             plain(registry_lock)
             registry_fd = os.open(registry_lock, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
             with os.fdopen(registry_fd, "w") as registry:
@@ -219,10 +228,14 @@ if "author" in request or "profile" in request or "credential_file" in request:
                 if info.st_nlink != 1 or not stat.S_ISREG(info.st_mode):
                     raise ValueError("Invalid Git registry lock")
                 fcntl.flock(registry, fcntl.LOCK_EX)
-                git("--global", "--unset-all", legacy_key, missing=True)
-                if str(config) not in git("--global", "--get-all", key, missing=True).splitlines():
-                    git("--global", "--add", key, str(config))
-            if "credential_file" in request and "author" not in request:
+                global_config = runtime_home / ".gitconfig"
+                git("--file", str(global_config), "--unset-all", legacy_key, missing=True)
+                if str(config) not in git(
+                    "--file", str(global_config), "--get-all", key, missing=True
+                ).splitlines():
+                    git("--file", str(global_config), "--add", key, str(config))
+            credential_only = credential_registration and "author" not in request
+            if credential_only:
                 # Credential registration must not depend on identity probing or
                 # legacy repository repair. Both are unrelated to Git's helper
                 # lookup and can fail on an otherwise usable user workspace.
@@ -230,24 +243,38 @@ if "author" in request or "profile" in request or "credential_file" in request:
                 expected_helper = "store --file=" + credential_file
                 if expected_helper not in helpers.splitlines():
                     raise ValueError("Managed Git credential helper was not registered")
-                if str(config) not in git("--global", "--get-all", key, missing=True).splitlines():
+                if str(config) not in git(
+                    "--file", str(runtime_home / ".gitconfig"), "--get-all", key, missing=True
+                ).splitlines():
                     raise ValueError("Managed Git include was not registered")
-                print(json.dumps({"author": "", "email": "", "configured": False,
-                                  "credential_configured": True}))
-                sys.exit(0)
-            result = read_defaults()
-            if "author" in request and result != dict(
-                author=request["author"], email=request["email"], configured=True
-            ):
-                raise ValueError("Git configuration was not confirmed")
-            reconcile_legacy_identity()
-            if not automatic and (root / ".git").exists():
-                # Saving this directory explicitly replaces its own override;
-                # custom identities in descendant repositories remain intact.
-                for filename in ("config", "config.worktree"):
-                    path = repository_config(root, filename)
-                    if path is not None:
-                        clear_repository_identity(path, legacy_only=False)
+                print(
+                    json.dumps(
+                        {
+                            "author": "",
+                            "email": "",
+                            "configured": False,
+                            "credential_configured": True,
+                            "credential_registration_requested": credential_registration,
+                            "credential_helper": expected_helper,
+                            "include_key": key,
+                            "include_path": str(config),
+                        }
+                    )
+                )
+            if not credential_only:
+                result = read_defaults()
+                if "author" in request and result != dict(
+                    author=request["author"], email=request["email"], configured=True
+                ):
+                    raise ValueError("Git configuration was not confirmed")
+                reconcile_legacy_identity()
+                if not automatic and (root / ".git").exists():
+                    # Saving this directory explicitly replaces its own override;
+                    # custom identities in descendant repositories remain intact.
+                    for filename in ("config", "config.worktree"):
+                        path = repository_config(root, filename)
+                        if path is not None:
+                            clear_repository_identity(path, legacy_only=False)
         except BaseException:
             if previous is None:
                 config.unlink(missing_ok=True)
@@ -258,7 +285,8 @@ if "author" in request or "profile" in request or "credential_file" in request:
             raise
         finally:
             Path(temporary).unlink(missing_ok=True)
-        display()
+        if not credential_only:
+            display()
 else:
     lock = root / ".flowweave-git-settings.lock"
     plain(lock)

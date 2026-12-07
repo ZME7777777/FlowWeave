@@ -1641,6 +1641,70 @@ def test_openhands_classifies_explicit_mcp_initialization_timeout(openhands_sett
     assert raised.value.details == {"error_kind": "timeout"}
 
 
+def test_openhands_rejects_invalid_llm_tool_name_with_safe_index_diagnostic(
+    openhands_settings, monkeypatch, caplog
+):
+    runtime = OpenHandsRuntime(openhands_settings)
+    response = openhands_module.httpx.Response(
+        400,
+        text=(
+            '{"error":{"message":"Invalid \'tools[35].name\': string does not match '
+            'pattern. Expected ^[a-zA-Z0-9_\\\\.-]+$.","param":"tools[35].name"}}'
+        ),
+        request=openhands_module.httpx.Request("POST", "http://runtime:8000/api/conversations"),
+    )
+
+    class FakeClient:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def request(self, *_args, **_kwargs):
+            return response
+
+    monkeypatch.setattr(openhands_module.httpx, "Client", lambda **_kwargs: FakeClient())
+    with pytest.raises(DomainError) as raised:
+        runtime._request(
+            "POST",
+            "/api/conversations",
+            base_url="http://runtime:8000",
+            session_api_key="session-key",
+            json={"agent": {"llm": {"model": "gpt-5.6-terra"}}},
+        )
+
+    assert raised.value.code == "LLM_TOOL_NAME_INCOMPATIBLE"
+    assert raised.value.details == {"tool_index": 35}
+    assert "tool_index=35" in caplog.text
+    assert "gpt-5.6-terra" in caplog.text
+    assert "tools[35].name" not in caplog.text
+    assert "pattern" not in caplog.text
+
+
+def test_openhands_mcp_probe_reports_provider_invalid_tool_names(openhands_settings, monkeypatch):
+    runtime = OpenHandsRuntime(openhands_settings)
+    monkeypatch.setattr(
+        runtime,
+        "_request",
+        lambda *_args, **_kwargs: {
+            "ok": True,
+            "tools": ["query_option_gex", "查询行情", "bad tool", "valid-name.v1"],
+        },
+    )
+
+    result = runtime.probe_mcp(
+        RuntimeMCPProbeRequest(
+            server=RuntimeMCP(name="market", config={"url": "https://mcp.example.test"}),
+            base_url="http://fw-sbx-probe:8000",
+            runtime_resource_name="fw-sbx-probe",
+        )
+    )
+
+    assert result.tools == ("query_option_gex", "查询行情", "bad tool", "valid-name.v1")
+    assert result.invalid_tool_names == ((1, "查询行情"), (2, "bad tool"))
+
+
 def test_openhands_accepts_non_strict_control_characters_from_managed_event_history(
     openhands_settings, monkeypatch
 ):
@@ -6698,6 +6762,15 @@ def test_openhands_logs_one_redacted_native_terminal_error_diagnostic(
         assert private_value not in message
 
 
+def test_openhands_terminal_diagnostic_extracts_tool_name_rejection_index():
+    item = {
+        "kind": "ConversationErrorEvent",
+        "detail": "Azure rejected Invalid 'tools[35].name': private provider details",
+    }
+
+    assert OpenHandsRuntime._terminal_error_signature(item) == "llm_tool_name_rejected_35"
+
+
 @pytest.mark.parametrize(
     ("detail_suffix", "expected"),
     [
@@ -7762,11 +7835,72 @@ def test_git_identity_uses_native_bash_without_conversation_or_user_message(
         "root": handle.workspace_root,
         "profile": ["Profile Name", "profile@example.test"],
     }
-    credential_requests = []
 
-    def credential_request(*args, **kwargs):
-        credential_requests.append((args, kwargs))
-        return {
+
+def test_git_credential_registration_accepts_unconfigured_identity(openhands_settings, monkeypatch):
+    import base64
+    import os
+    import subprocess
+    import tempfile
+
+    from flowweave.runtime.git_identity import GIT_IDENTITY_SCRIPT
+
+    with tempfile.TemporaryDirectory() as runtime_home, tempfile.TemporaryDirectory() as wrong_home:
+        runtime_root = Path(runtime_home) / "runtime" / "workspace" / "project" / "users" / "user-a"
+        runtime_root.mkdir(parents=True)
+        (Path(runtime_home) / "runtime" / "workspace").mkdir(parents=True, exist_ok=True)
+        runtime_root = runtime_root.resolve()
+        (Path(runtime_home) / ".gitconfig").write_text("")
+        credential_file = runtime_root / ".flowweave-git-credentials"
+        credential_file.write_text("http://git:masked@gitlab.example.test\n")
+        identity_config = runtime_root / ".flowweave-gitconfig"
+        identity_config.write_text("")
+        request_payload = {
+            "root": str(runtime_root),
+            "credential_file": str(credential_file),
+        }
+        encoded = base64.b64encode(json.dumps(request_payload).encode()).decode()
+        source = GIT_IDENTITY_SCRIPT.replace(
+            "request = json.loads(sys.argv[1])",
+            'request = json.loads(__import__("base64").b64decode(sys.argv[1]))',
+        )
+        script_path = Path(runtime_root) / "probe.py"
+        script_path.write_text(source)
+        environment = dict(os.environ, HOME=runtime_home)
+        monkeypatch.setenv("HOME", wrong_home)
+
+        result = subprocess.run(
+            ["python3", str(script_path), encoded],
+            cwd=runtime_root,
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+
+        git_config = Path(runtime_home) / ".gitconfig"
+        include_key = "includeIf.gitdir:" + str(runtime_root) + "/.path"
+        assert (
+            str(identity_config)
+            in subprocess.run(
+                ["git", "config", "--file", str(git_config), "--get-all", include_key],
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout
+        )
+        response = json.loads(result.stdout)
+        assert response["credential_configured"] is True
+        assert response["credential_registration_requested"] is True
+        configured_identity = (runtime_root / ".flowweave-gitconfig").read_text()
+        assert f"store --file={credential_file}" in configured_identity
+        assert not (Path(wrong_home) / ".gitconfig").exists()
+
+    runtime = OpenHandsRuntime(openhands_settings)
+    monkeypatch.setattr(
+        runtime,
+        "_request",
+        lambda *_args, **_kwargs: {
             "exit_code": 0,
             "stdout": json.dumps(
                 {
@@ -7776,27 +7910,6 @@ def test_git_identity_uses_native_bash_without_conversation_or_user_message(
                     "credential_configured": True,
                 }
             ),
-        }
-
-    monkeypatch.setattr(runtime, "_request", credential_request)
-    runtime.workspace_git_identity(
-        handle, credential_file=f"{handle.workspace_root}/.flowweave-git-credentials"
-    )
-    payload = json.loads(shlex.split(credential_requests[-1][1]["json"]["command"])[3])
-    assert payload == {
-        "root": handle.workspace_root,
-        "credential_file": f"{handle.workspace_root}/.flowweave-git-credentials",
-    }
-
-
-def test_git_credential_registration_accepts_unconfigured_identity(openhands_settings, monkeypatch):
-    runtime = OpenHandsRuntime(openhands_settings)
-    monkeypatch.setattr(
-        runtime,
-        "_request",
-        lambda *_args, **_kwargs: {
-            "exit_code": 0,
-            "stdout": json.dumps({"author": "", "email": "", "configured": False}),
         },
     )
     handle = RuntimeHandle(
