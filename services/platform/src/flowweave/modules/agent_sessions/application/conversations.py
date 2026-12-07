@@ -902,6 +902,12 @@ def probe_workspace_mcp_readiness(
         "error_kind": None if result.ok else (result.error_kind or "unknown"),
         "reason": None if result.ok else f"MCP_{(result.error_kind or 'unknown').upper()}",
         "tools": list(result.tools) if result.ok else [],
+        "invalid_tools": (
+            [{"index": index, "name": name} for index, name in result.invalid_tool_names]
+            if result.ok
+            else []
+        ),
+        "tool_name_pattern": "^[a-zA-Z0-9_.-]+$",
         "checked_at": now().isoformat(),
         **({"read_only_tool_call": invocation} if invocation is not None else {}),
     }

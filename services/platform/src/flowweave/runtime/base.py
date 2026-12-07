@@ -241,6 +241,7 @@ class RuntimeMCPProbeRequest:
 class RuntimeMCPProbeResult:
     ok: bool
     tools: tuple[str, ...] = ()
+    invalid_tool_names: tuple[tuple[int, str], ...] = ()
     error_kind: Literal["timeout", "connection", "unknown"] | None = None
     tool_call_is_error: bool | None = None
     tool_call_text: str | None = field(default=None, repr=False)

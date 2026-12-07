@@ -964,6 +964,7 @@ export interface AgentConversationCapabilityRegistration {
 
 export interface AgentSessionMcpReadiness {
   read_only_tool_call?: { name: string; is_error: boolean | null; business_code: number | null };
+  invalid_tools?: Array<{ index: number; name: string }>;
   state: 'READY' | 'UNAVAILABLE';
   error_kind: 'timeout' | 'connection' | 'unknown' | null;
   checked_at: string;

@@ -148,6 +148,10 @@ _CONVERSATION_EVENT_BY_ID_PATH = re.compile(r"^/api/conversations/[^/]+/events/[
 _DIAGNOSTIC_EVENT_CACHE_LIMIT = 2_048
 _SAFE_DIAGNOSTIC_TOKEN = re.compile(r"^[A-Za-z0-9_.:-]{1,200}$")
 _SAFE_DIAGNOSTIC_MODEL = re.compile(r"^[A-Za-z0-9_.:/-]{1,200}$")
+_LLM_TOOL_NAME_PATTERN = re.compile(r"^[a-zA-Z0-9_.-]+$")
+_LLM_TOOL_NAME_ERROR = re.compile(
+    r"Invalid ['\"]tools\[(?P<index>\d+)\]\.name['\"]", re.IGNORECASE
+)
 _SAFE_ERROR_CODE = re.compile(r"^(?:[A-Z][A-Za-z0-9]*(?:Error|Exception)|[A-Z][A-Z0-9_]{2,80})$")
 _EMPTY_RESPONSE_CORRECTIVE_NUDGE = (
     "Your last response did not include a function call or a message. "
@@ -467,6 +471,9 @@ class OpenHandsRuntime:
             return "responses_missing_completed_event"
         if "Unexpected completed event" in detail:
             return "responses_unexpected_terminal_event"
+        match = _LLM_TOOL_NAME_ERROR.search(detail[:8_192])
+        if match is not None:
+            return f"llm_tool_name_rejected_{int(match.group('index'))}"
         return "unclassified"
 
     @classmethod
@@ -896,6 +903,40 @@ class OpenHandsRuntime:
                         503,
                         {"error_kind": "connection"},
                     ) from exc
+            if path == "/api/conversations" and exc.response.status_code == 400:
+                # Azure/OpenAI rejects an invalid function name before the
+                # first model turn. Keep only the tool index and a name that
+                # matches the provider's accepted character set; never retain
+                # or log the upstream response body, which can contain URLs or
+                # other request details.
+                match = _LLM_TOOL_NAME_ERROR.search(exc.response.text[:8_192])
+                if match is not None:
+                    tool_index = int(match.group("index"))
+                    raw_request_body = kwargs.get("json")
+                    request_body = (
+                        cast(dict[str, Any], raw_request_body)
+                        if isinstance(raw_request_body, dict)
+                        else {}
+                    )
+                    raw_agent = request_body.get("agent")
+                    agent = cast(dict[str, Any], raw_agent) if isinstance(raw_agent, dict) else {}
+                    raw_llm = agent.get("llm")
+                    llm = cast(dict[str, Any], raw_llm) if isinstance(raw_llm, dict) else {}
+                    model_name = llm.get("model")
+                    logger.warning(
+                        "llm_tool_name_rejected runtime=%s tool_index=%d model=%s",
+                        self._diagnostic_fingerprint(urlparse(base_url).hostname),
+                        tool_index,
+                        self._safe_diagnostic_model(model_name),
+                    )
+                    raise DomainError(
+                        "LLM_TOOL_NAME_INCOMPATIBLE",
+                        "当前会话中的工具名称不符合模型网关要求；请检查已启用的 MCP 工具目录。",
+                        422,
+                        {
+                            "tool_index": tool_index,
+                        },
+                    ) from exc
             if path.endswith("/load_plugin") and exc.response.status_code in {400, 404}:
                 # The native loader also uses 404 for missing marketplaces and
                 # plugins. Confirm the Conversation before classifying that 404.
@@ -1206,6 +1247,7 @@ class OpenHandsRuntime:
                 502,
             )
         tool_names: list[str] = []
+        invalid_tool_names: list[tuple[int, str]] = []
         for raw_tool in cast(list[object], raw_tools):
             if not isinstance(raw_tool, str):
                 raise DomainError(
@@ -1213,7 +1255,10 @@ class OpenHandsRuntime:
                     "OpenHands MCP probe omitted the Tool catalog",
                     502,
                 )
+            tool_index = len(tool_names)
             tool_names.append(raw_tool)
+            if not raw_tool or not _LLM_TOOL_NAME_PATTERN.fullmatch(raw_tool):
+                invalid_tool_names.append((tool_index, raw_tool))
         tool_result: object = response.get("tool_result")
         tool_call_is_error: bool | None = None
         tool_call_text: str | None = None
@@ -1238,6 +1283,7 @@ class OpenHandsRuntime:
         return RuntimeMCPProbeResult(
             ok=True,
             tools=tuple(dict.fromkeys(tool_names)),
+            invalid_tool_names=tuple(invalid_tool_names),
             tool_call_is_error=tool_call_is_error,
             tool_call_text=tool_call_text,
             oauth_state=(
@@ -6239,6 +6285,8 @@ class OpenHandsRuntime:
                 or not isinstance(configured, bool)
             ):
                 raise ValueError("Invalid Git identity")
+            if credential_file is not None and data.get("credential_configured") is not True:
+                raise ValueError("Managed credential registration was not confirmed")
             if identity is not None and (not configured or (author, email) != identity):
                 raise ValueError("Git write was not confirmed")
             return {
