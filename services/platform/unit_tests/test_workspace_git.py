@@ -13,6 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from flowweave.bootstrap.settings import Settings
 from flowweave.modules.agent_workspaces.application import workspace
 from flowweave.runtime.base import RuntimeHandle
 from flowweave.runtime.dependencies import runtime_context
@@ -20,6 +21,7 @@ from flowweave.runtime.openhands import OpenHandsRuntime
 from flowweave.runtime.workspace_git import WORKSPACE_GIT_SCRIPT
 from flowweave.shared.errors import DomainError
 from flowweave.shared.schemas import WorkspaceGitSwitchWrite
+from flowweave.shared.settings import settings_context
 
 
 def git(repository, *args):
@@ -65,6 +67,54 @@ def operation(repository, action="switch", **values):
         check=True,
     )
     return json.loads(result.stdout)
+
+
+def test_git_commit_diff_streams_bounded_pages_with_signed_cursors(tmp_path, monkeypatch):
+    user_id = "00000000-0000-0000-0000-000000000001"
+    user_root = tmp_path / "users" / user_id
+    repository = user_root / "repo"
+    repository.mkdir(parents=True)
+    git(repository, "init", "--initial-branch=main")
+    git(repository, "config", "user.name", "FlowWeave Test")
+    git(repository, "config", "user.email", "test@example.invalid")
+    (repository / "large.txt").write_text("base\n")
+    git(repository, "add", ".")
+    git(repository, "commit", "-m", "base")
+    (repository / "large.txt").write_text("first\n" + "same\n" * 12_000 + "last\n")
+    git(repository, "commit", "-am", "large change")
+    commit = git(repository, "rev-parse", "HEAD")
+    repository_path = "/runtime/workspace/project/users/test/repo"
+    monkeypatch.setattr(
+        workspace,
+        "_authorized_repository",
+        lambda *_args: (repository, repository_path),
+    )
+
+    with settings_context(Settings(credentials_master_key="test-git-diff-cursor-key-0123456789")):
+        pages = [workspace.git_file_diff(
+            user_root, "/runtime/workspace/project/users/test", (repository_path,),
+            repository_path, commit, "large.txt", page_size=12 * 1024,
+        )]
+        while pages[-1]["next_cursor"]:
+            pages.append(workspace.git_file_diff(
+                user_root, "/runtime/workspace/project/users/test", (repository_path,),
+                repository_path, commit, "large.txt", pages[-1]["next_cursor"], 12 * 1024,
+            ))
+        combined = "".join(page["diff"] for page in pages)
+        assert len(pages) > 1
+        assert pages[-1]["next_cursor"] is None
+        assert combined.count("+same") == 12_000
+        assert "+last" in combined
+        assert max(len(page["diff"].encode()) for page in pages) <= 512 * 1024
+
+        cursor = pages[0]["next_cursor"]
+        assert cursor
+        corrupted = cursor[:-1] + ("A" if cursor[-1] != "A" else "B")
+        with pytest.raises(DomainError, match="分页标识"):
+            workspace.git_file_diff(
+                user_root, "/runtime/workspace/project/users/test", (repository_path,),
+                repository_path, commit, "large.txt", corrupted, 12 * 1024,
+            )
 
 
 def test_unmerged_path_has_one_working_entry_and_a_two_way_diff(repository):

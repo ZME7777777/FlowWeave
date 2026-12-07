@@ -203,17 +203,23 @@ export function gitDiffLines(value: string): GitDiffLine[] {
   let oldLine = 0;
   let newLine = 0;
   let hunkNumber = 0;
+  let previousHunkHadLines = false;
   let inHunk = false;
   for (const sourceLine of value.split('\n')) {
     const hunkMatch = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(sourceLine);
     if (hunkMatch) {
+      if (previousHunkHadLines && lines.length && lines.at(-1)?.hunk !== hunkNumber + 1) {
+        lines.push({ kind: 'context', text: '⋯', hunk: hunkNumber + 1 });
+      }
       oldLine = Number(hunkMatch[1]);
       newLine = Number(hunkMatch[2]);
       hunkNumber += 1;
+      previousHunkHadLines = true;
       inHunk = true;
       continue;
     }
-    if (!inHunk || sourceLine === '\\ No newline at end of file') continue;
+    if (!inHunk || sourceLine === '\\ No newline at end of file' || sourceLine.startsWith('\\')) continue;
+    if (sourceLine.startsWith('---') || sourceLine.startsWith('+++')) continue;
     if (sourceLine.startsWith('+')) {
       lines.push({ kind: 'addition', newLine, text: sourceLine.slice(1), hunk: hunkNumber });
       newLine += 1;

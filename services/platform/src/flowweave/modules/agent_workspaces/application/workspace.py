@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hmac
+import json
 import mimetypes
 import os
 import re
+import selectors
 import shutil
 import stat
 import subprocess
@@ -48,6 +51,8 @@ _GIT_TIMEOUT_SECONDS = 2
 _GIT_SYNC_TIMEOUT_SECONDS = 10
 _GIT_LOG_LIMIT = 80
 _GIT_DIFF_LIMIT = 512 * 1024
+_GIT_DIFF_PAGE_BYTES = 256 * 1024
+_GIT_DIFF_MAX_SINGLE_LINE_BYTES = 2 * 1024 * 1024
 _GIT_OBJECT_ID = re.compile(r"^[0-9a-fA-F]{7,64}$")
 
 
@@ -640,6 +645,270 @@ def _git_commit(repository: Path, commit: str) -> str:
     return resolved.decode("ascii", errors="ignore").strip()
 
 
+def _diff_cursor_key() -> bytes:
+    from flowweave.shared.settings import get_settings
+
+    configured = get_settings().credentials_master_key
+    if not configured:
+        raise DomainError("GIT_DIFF_PAGINATION_UNAVAILABLE", "Diff 分页暂不可用", 503)
+    return sha256(f"flowweave:git-diff-cursor:{configured}".encode()).digest()
+
+
+def _encode_git_diff_cursor(
+    repository: Path,
+    object_id: str,
+    path: str,
+    next_line: int,
+    old_line: int,
+    new_line: int,
+    continued_hunk: bool,
+) -> str:
+    payload = json.dumps(
+        {
+            "repo": sha256(str(repository.resolve()).encode()).hexdigest(),
+            "commit": object_id,
+            "path": path,
+            "next_line": next_line,
+            "old_line": old_line,
+            "new_line": new_line,
+            "continued_hunk": continued_hunk,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode()
+    signature = hmac.new(_diff_cursor_key(), payload, "sha256").digest()
+    return base64.urlsafe_b64encode(payload + signature).decode("ascii").rstrip("=")
+
+
+def _decode_git_diff_cursor(
+    cursor: str, repository: Path, object_id: str, path: str
+) -> tuple[int, int, int, bool]:
+    try:
+        raw = base64.urlsafe_b64decode(cursor.encode("ascii") + b"=" * (-len(cursor) % 4))
+        if base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=") != cursor:
+            raise ValueError
+        if len(raw) <= 32:
+            raise ValueError
+        payload, signature = raw[:-32], raw[-32:]
+        expected = hmac.new(_diff_cursor_key(), payload, "sha256").digest()
+        value = json.loads(payload)
+        if not hmac.compare_digest(signature, expected):
+            raise ValueError
+        if (
+            value.get("repo") != sha256(str(repository.resolve()).encode()).hexdigest()
+            or value.get("commit") != object_id
+            or value.get("path") != path
+            or any(type(value.get(key)) is not int for key in ("next_line", "old_line", "new_line"))
+            or value["next_line"] < 0
+            or value["old_line"] < 0
+            or value["new_line"] < 0
+            or type(value.get("continued_hunk")) is not bool
+        ):
+            raise ValueError
+        return (
+            value["next_line"], value["old_line"], value["new_line"],
+            value["continued_hunk"],
+        )
+    except (
+        binascii.Error,
+        UnicodeDecodeError,
+        UnicodeEncodeError,
+        ValueError,
+        TypeError,
+        json.JSONDecodeError,
+    ):
+        raise DomainError(
+            "AGENT_WORKSPACE_GIT_DIFF_CURSOR_INVALID",
+            "Diff 分页标识无效或已失效",
+            422,
+        ) from None
+
+
+def _stream_git_diff_page(
+    repository: Path,
+    object_id: str,
+    path: str,
+    *,
+    start: int,
+    old_line: int,
+    new_line: int,
+    continued_hunk: bool,
+    first_page: bool,
+    page_size: int,
+) -> tuple[bytes, int, int, int, bool, bool]:
+    command = [
+        "git", "-C", str(repository), "show", "--format=", "--no-ext-diff", "--no-renames",
+        object_id, "--", path,
+    ]
+    try:
+        process = subprocess.Popen(
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env={"PATH": os.defpath},
+            bufsize=0,
+        )
+    except OSError as exc:
+        raise DomainError("AGENT_WORKSPACE_GIT_DIFF_FAILED", "无法读取 Git Diff", 502) from exc
+    assert process.stdout is not None
+    descriptor = process.stdout.fileno()
+    os.set_blocking(descriptor, False)
+    selector = selectors.DefaultSelector()
+    selector.register(descriptor, selectors.EVENT_READ)
+    buffer = bytearray()
+    selected = bytearray()
+    line_index = 0
+    old_position = old_line
+    new_position = new_line
+    resume_hunk = continued_hunk
+    in_hunk = resume_hunk
+    continued_hunk = False
+    size = 0
+    has_more = False
+    starting_old_line = old_line
+    starting_new_line = new_line
+    page_old_count = 0
+    page_new_count = 0
+    selected_continued_hunk = resume_hunk
+    deadline = time.monotonic() + _GIT_TIMEOUT_SECONDS
+    try:
+        eof = False
+        while not eof:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0 or not selector.select(remaining):
+                process.kill()
+                raise DomainError("AGENT_WORKSPACE_GIT_TIMEOUT", "读取 Git Diff 超时", 504)
+            chunk = os.read(descriptor, 64 * 1024)
+            if not chunk:
+                eof = True
+            else:
+                buffer.extend(chunk)
+                if len(buffer) > _GIT_DIFF_MAX_SINGLE_LINE_BYTES and b"\n" not in buffer:
+                    process.kill()
+                    raise DomainError(
+                        "AGENT_WORKSPACE_GIT_DIFF_LINE_TOO_LARGE",
+                        "Diff 单行超过安全上限，请通过查看源文件检查",
+                        413,
+                    )
+            while True:
+                newline = buffer.find(b"\n")
+                if newline < 0:
+                    break
+                line = bytes(buffer[: newline + 1])
+                del buffer[: newline + 1]
+                if len(line) > _GIT_DIFF_MAX_SINGLE_LINE_BYTES:
+                    process.kill()
+                    raise DomainError(
+                        "AGENT_WORKSPACE_GIT_DIFF_LINE_TOO_LARGE",
+                        "Diff 单行超过安全上限，请通过查看源文件检查",
+                        413,
+                    )
+                if line_index < start:
+                    if line.startswith(b"@@ "):
+                        match = re.match(rb"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@", line)
+                        if match:
+                            old_position = int(match.group(1))
+                            new_position = int(match.group(2))
+                        in_hunk = True
+                    if in_hunk:
+                        if line.startswith(b"-") and not line.startswith(b"---"):
+                            old_position += 1
+                        elif line.startswith(b"+") and not line.startswith(b"+++"):
+                            new_position += 1
+                        elif line.startswith(b" "):
+                            old_position += 1
+                            new_position += 1
+                    line_index += 1
+                    continue
+                if size >= page_size:
+                    continued_hunk = in_hunk and not line.startswith(b"@@ ")
+                    has_more = True
+                    eof = True
+                    break
+                if resume_hunk and line_index == start:
+                    if line.startswith(b"@@ "):
+                        selected_continued_hunk = False
+                    else:
+                        selected_continued_hunk = True
+                if line_index >= start and not in_hunk and not line.startswith(b"@@ "):
+                    if first_page:
+                        selected.extend(line)
+                        size += len(line)
+                    line_index += 1
+                    continue
+                if line.startswith(b"@@ "):
+                    match = re.match(rb"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@", line)
+                    if match:
+                        old_position = int(match.group(1))
+                        new_position = int(match.group(2))
+                    in_hunk = True
+                if selected and size + len(line) > min(page_size, _GIT_DIFF_LIMIT):
+                    continued_hunk = in_hunk and not line.startswith(b"@@ ")
+                    has_more = True
+                    eof = True
+                    break
+                if not selected and size + len(line) > _GIT_DIFF_LIMIT:
+                    process.kill()
+                    raise DomainError(
+                        "AGENT_WORKSPACE_GIT_DIFF_LINE_TOO_LARGE",
+                        "Diff 行超过单页上限，请通过查看源文件检查",
+                        413,
+                    )
+                selected.extend(line)
+                size += len(line)
+                if line.startswith(b"-") and not line.startswith(b"---"):
+                    old_position += 1
+                    page_old_count += 1
+                elif line.startswith(b"+") and not line.startswith(b"+++"):
+                    new_position += 1
+                    page_new_count += 1
+                elif line.startswith(b" "):
+                    old_position += 1
+                    new_position += 1
+                    page_old_count += 1
+                    page_new_count += 1
+                line_index += 1
+            if eof:
+                break
+        if buffer and not continued_hunk:
+            if line_index < start:
+                line_index += 1
+            else:
+                if len(buffer) > _GIT_DIFF_MAX_SINGLE_LINE_BYTES:
+                    raise DomainError(
+                        "AGENT_WORKSPACE_GIT_DIFF_LINE_TOO_LARGE",
+                        "Diff 单行超过安全上限，请通过查看源文件检查",
+                        413,
+                    )
+                selected.extend(buffer)
+                line_index += 1
+        if has_more and process.poll() is None:
+            process.kill()
+        status = process.wait(timeout=max(0.1, deadline - time.monotonic()))
+        if status not in (0, -9, -15):
+            raise DomainError("AGENT_WORKSPACE_GIT_DIFF_FAILED", "读取 Git Diff 失败", 502)
+        prefix = b""
+        if not first_page and selected_continued_hunk:
+            prefix = (
+                f"@@ -{starting_old_line},{page_old_count} "
+                f"+{starting_new_line},{page_new_count} @@\n"
+            ).encode()
+        return (
+            prefix + bytes(selected),
+            line_index,
+            old_position,
+            new_position,
+            has_more,
+            continued_hunk,
+        )
+    finally:
+        selector.close()
+        process.stdout.close()
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+
+
 def git_sync(
     project_root: Path, runtime_root: str, file_roots: tuple[str, ...], repository_path: str
 ) -> dict[str, Any]:
@@ -909,6 +1178,8 @@ def git_file_diff(
     repository_path: str,
     commit: str,
     path: str,
+    cursor: str | None = None,
+    page_size: int = _GIT_DIFF_PAGE_BYTES,
 ) -> dict[str, Any]:
     repository, _ = _authorized_repository(project_root, runtime_root, file_roots, repository_path)
     object_id = _git_commit(repository, commit)
@@ -934,16 +1205,44 @@ def git_file_diff(
     )
     if path not in changed.decode("utf-8", errors="replace").split("\0"):
         raise DomainError("AGENT_WORKSPACE_GIT_PATH_INVALID", "文件不属于该 Git 提交", 422)
-    output = (
-        _git_run(
-            repository, "show", "--format=", "--no-ext-diff", "--no-renames", object_id, "--", path
+    start, old_line, new_line, continued_hunk = (
+        _decode_git_diff_cursor(cursor, repository, object_id, path)
+        if cursor
+        else (0, 0, 0, False)
+    )
+    page, index, old_position, new_position, has_more, next_continued_hunk = (
+        _stream_git_diff_page(
+            repository,
+            object_id,
+            path,
+            start=start,
+            old_line=old_line,
+            new_line=new_line,
+            continued_hunk=continued_hunk,
+            first_page=cursor is None,
+            page_size=page_size,
         )
-        or b""
+    )
+    next_cursor = (
+        _encode_git_diff_cursor(
+            repository,
+            object_id,
+            path,
+            index,
+            old_position,
+            new_position,
+            next_continued_hunk,
+        )
+        if has_more
+        else None
     )
     return {
         "path": path,
-        "diff": output[:_GIT_DIFF_LIMIT].decode("utf-8", errors="replace"),
-        "truncated": len(output) > _GIT_DIFF_LIMIT,
+        "diff": page.decode("utf-8", errors="replace"),
+        "truncated": next_cursor is not None,
+        "next_cursor": next_cursor,
+        "hunk_too_large": False,
+        "continued_hunk": continued_hunk,
     }
 
 
@@ -1702,11 +2001,15 @@ def git_commit_file_diff(
     path: str,
     binding_id: str | None = None,
     work_directory_id: str | None = None,
+    cursor: str | None = None,
+    page_size: int = _GIT_DIFF_PAGE_BYTES,
 ) -> dict[str, Any]:
     project_root, runtime_root, file_roots = _git_scope(
         db, workspace_id, work_directory_id, binding_id
     )
-    return git_file_diff(project_root, runtime_root, file_roots, repository_path, commit, path)
+    return git_file_diff(
+        project_root, runtime_root, file_roots, repository_path, commit, path, cursor, page_size
+    )
 
 
 def git_changes(

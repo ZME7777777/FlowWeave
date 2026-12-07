@@ -991,13 +991,16 @@ async def agent_workspace_git_diff(
     repository_path: str = Query(...),
     commit: str = Query(...),
     path: str = Query(...),
+    cursor: str | None = Query(default=None, max_length=4096),
+    page_size: int = Query(default=256 * 1024, ge=16 * 1024, le=512 * 1024),
     binding_id: str | None = Query(default=None),
     work_directory_id: str | None = Query(default=None),
 ) -> dict[str, Any]:
     return await run_blocking_auxiliary(
         container,
         lambda session: workspace.git_commit_file_diff(
-            session, workspace_id, repository_path, commit, path, binding_id, work_directory_id
+            session, workspace_id, repository_path, commit, path, binding_id, work_directory_id,
+            cursor, page_size,
         ),
     )
 

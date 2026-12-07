@@ -133,7 +133,7 @@ export interface AgentSessionApi {
   readonly gitChanges: (hostId: AgentSessionHostId, repositoryPath: string, options?: Omit<AgentSessionFileOptions, 'download'>) => Promise<WorkspaceGitChanges>;
   readonly gitWorkingDiff: (hostId: AgentSessionHostId, repositoryPath: string, kind: WorkspaceGitChangeKind, path: string, options?: Omit<AgentSessionFileOptions, 'download'>) => Promise<WorkspaceGitFileDiff>;
   readonly gitCommit: (hostId: AgentSessionHostId, repositoryPath: string, commit: string, options?: Omit<AgentSessionFileOptions, 'download'>) => Promise<WorkspaceGitCommitDetails>;
-  readonly gitDiff: (hostId: AgentSessionHostId, repositoryPath: string, commit: string, path: string, options?: Omit<AgentSessionFileOptions, 'download'>) => Promise<WorkspaceGitFileDiff>;
+  readonly gitDiff: (hostId: AgentSessionHostId, repositoryPath: string, commit: string, path: string, options?: Omit<AgentSessionFileOptions, 'download'> & { cursor?: string; signal?: AbortSignal }) => Promise<WorkspaceGitFileDiff>;
   readonly createWorkDirectory: (hostId: AgentSessionHostId, displayName: string, selectedPaths: string[]) => Promise<AgentSessionWorkDirectory>;
   readonly updateWorkDirectory?: (hostId: AgentSessionHostId, workDirectoryId: AgentSessionWorkDirectoryId, displayName: string) => Promise<AgentSessionWorkDirectory>;
   readonly archiveWorkDirectory?: (hostId: AgentSessionHostId, workDirectoryId: AgentSessionWorkDirectoryId) => Promise<AgentSessionWorkDirectory>;
@@ -357,7 +357,7 @@ export function flowNodeSessionGateway(
       gitCommit: (_hostId, repositoryPath, commit, options) =>
         nodeSessionApi.gitCommit(flowRunId, attemptId, repositoryPath, commit, options?.bindingId, options?.workDirectoryId),
       gitDiff: (_hostId, repositoryPath, commit, path, options) =>
-        nodeSessionApi.gitDiff(flowRunId, attemptId, repositoryPath, commit, path, options?.bindingId, options?.workDirectoryId),
+        nodeSessionApi.gitDiff(flowRunId, attemptId, repositoryPath, commit, path, options?.bindingId, options?.workDirectoryId, options?.cursor, options?.signal),
       deleteFile: (_hostId, path, options) =>
         nodeSessionApi.deleteWorkspaceFile(flowRunId, attemptId, path, options),
       createFile: (_hostId, parentPath, name, kind, options) =>

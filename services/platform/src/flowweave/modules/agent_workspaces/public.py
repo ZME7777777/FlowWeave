@@ -370,11 +370,13 @@ def git_file_diff(
     repository_path: str,
     commit: str,
     path: str,
+    cursor: str | None = None,
+    page_size: int = 256 * 1024,
 ) -> dict[str, Any]:
     from flowweave.modules.agent_workspaces.application import workspace
 
     return workspace.git_file_diff(
-        project_root, runtime_root, file_roots, repository_path, commit, path
+        project_root, runtime_root, file_roots, repository_path, commit, path, cursor, page_size
     )
 
 

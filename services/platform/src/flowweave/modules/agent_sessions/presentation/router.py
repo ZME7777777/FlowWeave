@@ -806,6 +806,8 @@ async def node_session_workspace_git_diff(
     repository_path: str = Query(...),
     commit: str = Query(...),
     path: str = Query(...),
+    cursor: str | None = Query(default=None, max_length=4096),
+    page_size: int = Query(default=256 * 1024, ge=16 * 1024, le=512 * 1024),
     binding_id: str | None = Query(default=None),
     work_directory_id: str | None = Query(default=None),
 ) -> dict[str, Any]:
@@ -820,6 +822,8 @@ async def node_session_workspace_git_diff(
             path=path,
             binding_id=binding_id,
             work_directory_id=work_directory_id,
+            cursor=cursor,
+            page_size=page_size,
         ),
     )
 

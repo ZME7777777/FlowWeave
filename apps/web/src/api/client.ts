@@ -468,11 +468,12 @@ export const api = {
     if (options.workDirectoryId) query.set('work_directory_id', options.workDirectoryId);
     return request<import('../types').WorkspaceGitCommitDetails>(`/agent-workspaces/${encodeURIComponent(id)}/workspace/git/commit?${query}`);
   },
-  agentWorkspaceGitDiff: (id: string, repositoryPath: string, commit: string, path: string, options: { bindingId?: string; workDirectoryId?: string } = {}) => {
+  agentWorkspaceGitDiff: (id: string, repositoryPath: string, commit: string, path: string, options: { bindingId?: string; workDirectoryId?: string; cursor?: string; signal?: AbortSignal } = {}) => {
     const query = new URLSearchParams({ repository_path: repositoryPath, commit, path });
     if (options.bindingId) query.set('binding_id', options.bindingId);
     if (options.workDirectoryId) query.set('work_directory_id', options.workDirectoryId);
-    return request<import('../types').WorkspaceGitFileDiff>(`/agent-workspaces/${encodeURIComponent(id)}/workspace/git/diff?${query}`);
+    if (options.cursor) query.set('cursor', options.cursor);
+    return request<import('../types').WorkspaceGitFileDiff>(`/agent-workspaces/${encodeURIComponent(id)}/workspace/git/diff?${query}`, { signal: options.signal });
   },
   agentWorkspaceFilePreview: async (id: string, path: string, options: { bindingId?: string; workDirectoryId?: string; draftAttachmentOwnerId?: string; includeHidden?: boolean } = {}, offset = 0, signal?: AbortSignal) => {
     const query = new URLSearchParams({ path });
@@ -1489,11 +1490,12 @@ export const nodeSessionApi = {
     if (workDirectoryId) query.set('work_directory_id', workDirectoryId);
     return request<import('../types').WorkspaceGitCommitDetails>(`${nodeSessionBase(flowRunId, attemptId)}/workspace/git/commit?${query}`);
   },
-  gitDiff: (flowRunId: string, attemptId: string, repositoryPath: string, commit: string, path: string, bindingId?: string, workDirectoryId?: string) => {
+  gitDiff: (flowRunId: string, attemptId: string, repositoryPath: string, commit: string, path: string, bindingId?: string, workDirectoryId?: string, cursor?: string, signal?: AbortSignal) => {
     const query = new URLSearchParams({ repository_path: repositoryPath, commit, path });
     if (bindingId) query.set('binding_id', bindingId);
     if (workDirectoryId) query.set('work_directory_id', workDirectoryId);
-    return request<import('../types').WorkspaceGitFileDiff>(`${nodeSessionBase(flowRunId, attemptId)}/workspace/git/diff?${query}`);
+    if (cursor) query.set('cursor', cursor);
+    return request<import('../types').WorkspaceGitFileDiff>(`${nodeSessionBase(flowRunId, attemptId)}/workspace/git/diff?${query}`, { signal });
   },
   deleteWorkspaceFile: (flowRunId: string, attemptId: string, path: string, options: { bindingId?: string; workDirectoryId?: string } = {}) => {
     const query = new URLSearchParams();

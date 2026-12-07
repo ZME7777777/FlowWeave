@@ -17,6 +17,7 @@ import pytest
 from sqlalchemy import select
 
 from flowweave.bootstrap.runtime_provider import RuntimeProviderResourceWrite
+from flowweave.bootstrap.settings import Settings
 from flowweave.modules.agent_sessions.application import (
     history_integration,
     resumable_attachments,
@@ -181,6 +182,74 @@ def test_git_history_returns_reusable_object_ids_for_every_log_record(tmp_path):
             details["files"][0]["path"],
         )
         assert diff["path"] == "history.txt"
+
+
+def test_git_commit_diff_streams_pages_and_rejects_cursor_reuse(tmp_path, monkeypatch):
+    repository = tmp_path / "project"
+    repository.mkdir()
+
+    def git(*arguments: str) -> str:
+        result = subprocess.run(
+            ["git", "-C", str(repository), *arguments],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        return result.stdout.strip()
+
+    git("init")
+    git("config", "user.name", "FlowWeave Test")
+    git("config", "user.email", "test@example.invalid")
+    (repository / "large.txt").write_text("base\n")
+    git("add", "large.txt")
+    git("commit", "-m", "base")
+    (repository / "large.txt").write_text("first\n" + "unchanged\n" * 40_000 + "last\n")
+    git("add", "large.txt")
+    git("commit", "-m", "large change")
+    commit = git("rev-parse", "HEAD")
+    monkeypatch.setattr(workspace, "_authorized_repository", lambda *_args: (repository, "repo"))
+
+    with settings_context(Settings(credentials_master_key="test-git-diff-cursor-key-0123456789")):
+        first = workspace.git_file_diff(
+            tmp_path, "/runtime/workspace/project", ("/runtime/workspace/project",),
+            "repo", commit, "large.txt", page_size=16 * 1024,
+        )
+        assert first["truncated"] is True
+        assert first["next_cursor"]
+        assert first["diff"].endswith("\n")
+        pages = [first]
+        while pages[-1]["next_cursor"]:
+            pages.append(
+                workspace.git_file_diff(
+                    tmp_path,
+                    "/runtime/workspace/project",
+                    ("/runtime/workspace/project",),
+                    "repo",
+                    commit,
+                    "large.txt",
+                    pages[-1]["next_cursor"],
+                    16 * 1024,
+                )
+            )
+        assert pages[-1]["next_cursor"] is None
+        patch = "".join(page["diff"] for page in pages)
+        assert "+last" in patch
+        assert patch.count("+unchanged") == 40_000
+        assert sum(map(lambda page: len(page["diff"].encode()), pages)) < 512 * 1024
+        tampered = first["next_cursor"][:-1] + (
+            "A" if first["next_cursor"][-1] != "A" else "B"
+        )
+        with pytest.raises(DomainError, match="分页标识"):
+            workspace.git_file_diff(
+                tmp_path,
+                "/runtime/workspace/project",
+                ("/runtime/workspace/project",),
+                "repo",
+                commit,
+                "large.txt",
+                tampered,
+                16 * 1024,
+            )
 
 
 def test_git_history_marks_commits_ahead_of_the_upstream_branch(tmp_path):

@@ -3,7 +3,7 @@ export { CapabilityManager } from './CapabilityManager';
 import { AgentSessionGatewayContext, AgentSessionHostContext, useAgentSessionGateway, useAgentSessionHost } from './agent-session-context';
 import './session-configuration-layout.css';
 import { ViewportPopover } from '../ViewportPopover';
-import { HighlightedDiffCode, SharedSplitDiff, DiffChangeNavigation } from '../FileDiff';
+import { HighlightedDiffCode, SharedSplitDiff, DiffChangeNavigation, VirtualUnifiedDiff } from '../FileDiff';
 import { filePreviewLanguage, highlightedCode, splitDiffRows, diffChangeStartIndexes, gitDiffLines, gitDiffIsLineEndingOnly, type GitDiffLine, type SplitDiffRow, diffInlineRanges, splitDiffMarks } from '../fileDiffModel';
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal as XTerm } from '@xterm/xterm';
@@ -2381,8 +2381,8 @@ function WorkspaceChangesReview({ changes, selectedId, onSelect, onOpenSource, w
       {selected.contentUnavailable
         ? <div className="agent-changes-empty"><b>未捕获行级差异</b><span>该文件由已成功的终端命令明确指定；为避免猜测，未根据工作区状态补全内容。</span></div>
         : mode === 'unified'
-          ? <pre className="agent-diff-unified" onWheelCapture={stopDiffOverscroll}>{selected.lines.map((line, index) => <div className={`agent-diff-line ${line.kind}`} data-diff-change-index={changeIndexes.includes(index) ? index : undefined} key={`${line.oldLine ?? ''}:${line.newLine ?? ''}:${line.text}`} title={`双击打开源文件第 ${sourceLineForDiffLine(selected.lines, index)} 行`} onDoubleClick={() => onOpenSource(selected, sourceLineForDiffLine(selected.lines, index))}><i>{line.oldLine ?? line.newLine ?? ''}</i><strong>{line.kind === 'addition' ? '+' : line.kind === 'deletion' ? '-' : ' '}</strong><HighlightedDiffCode path={selected.path} value={line.text || ' '} ranges={inlineRanges.get(index)}/></div>)}<div className="agent-diff-scroll-end-spacer" aria-hidden="true"/></pre>
-          : <SharedSplitDiff resetKey={selected.id} marks={marks} before={splitLines.map((row, index) => renderSplitLine(row.before, 'before', index))} after={splitLines.map((row, index) => renderSplitLine(row.after, 'after', index))}/>
+          ? <VirtualUnifiedDiff lines={selected.lines} path={selected.path} inlineRanges={inlineRanges} changeIndexes={changeIndexes} resetKey={selected.id} rootRef={diffRootRef} onWheelCapture={stopDiffOverscroll} onDoubleClick={line => onOpenSource(selected, sourceLineForDiffLine(selected.lines, line))}/>
+          : <SharedSplitDiff rootRef={diffRootRef} resetKey={selected.id} marks={marks} before={splitLines.map((row, index) => renderSplitLine(row.before, 'before', index))} after={splitLines.map((row, index) => renderSplitLine(row.after, 'after', index))}/>
       }
     </article>
   </section>;
@@ -3310,10 +3310,22 @@ function WorkspaceGitCommitSidebarDetail({ details, loading, error, selectedPath
   </section>;
 }
 
-function WorkspaceGitFileDiffReview({ details, diff, onOpenSource }: { details: WorkspaceGitCommitDetails; diff: WorkspaceGitFileDiff; onOpenSource: (path: string, line: number) => void }) {
+function WorkspaceGitFileDiffReview({ details, diff, diffPages, onOpenSource, onLoadMore }: { details: WorkspaceGitCommitDetails; diff: WorkspaceGitFileDiff; diffPages?: WorkspaceGitFileDiff[]; onOpenSource: (path: string, line: number) => void; onLoadMore?: () => void }) {
   const [mode, setMode] = useState<'unified' | 'split'>('split');
   const diffRootRef = useRef<HTMLElement>(null);
-  const lines = useMemo(() => gitDiffLines(diff.diff), [diff.diff]);
+  const lines = useMemo(() => {
+    let hunkOffset = 0;
+    return (diffPages ?? [diff]).flatMap((page, pageIndex) => {
+      const parsed = gitDiffLines(page.diff);
+      const continued = pageIndex > 0 && diffPages?.[pageIndex - 1]?.continued_hunk;
+      const linesInPage = parsed.map(line => ({ ...line, hunk: line.hunk + hunkOffset }));
+      if (pageIndex > 0 && !continued && linesInPage.length) {
+        linesInPage.unshift({ kind: 'context' as const, text: '⋯', hunk: hunkOffset + 1 });
+      }
+      hunkOffset += Math.max(1, parsed.at(-1)?.hunk ?? 0);
+      return linesInPage;
+    });
+  }, [diff, diffPages]);
   const splitLines = useMemo(() => splitDiffRows(lines, (previous, next) => previous.hunk !== next.hunk), [lines]);
   const lineEndingOnly = useMemo(() => gitDiffIsLineEndingOnly(lines), [lines]);
   const marks = useMemo(() => splitDiffMarks(splitLines, diff.conflicted), [splitLines, diff.conflicted]);
@@ -3346,10 +3358,10 @@ function WorkspaceGitFileDiffReview({ details, diff, onOpenSource }: { details: 
     return <div className={`agent-diff-line ${line.kind}`} data-diff-change-index={changeIndexes.includes(index) ? index : undefined} key={`${side}:${rowIndex}:${line.oldLine ?? ''}:${line.newLine ?? ''}:${line.text}`} title={`双击打开源文件第 ${sourceLineForGitDiffLine(lines, index)} 行`} onDoubleClick={() => onOpenSource(sourcePath, sourceLineForGitDiffLine(lines, index))}><i>{number ?? ''}</i><HighlightedDiffCode path={diff.path} value={line.text || ' '} ranges={inlineRanges.get(index)}/></div>;
   };
   return <section ref={diffRootRef} className="agent-git-file-diff-review">
-    <header><div><b title={diff.path}>{diff.path}</b><small><code>{details.commit.short_id}</code><span title={details.commit.subject}>{details.commit.subject || '（无提交说明）'}</span>{lineEndingOnly && <em>仅行尾格式变化（CRLF/LF）</em>}{diff.truncated && <em>已截断</em>}</small></div><div className="agent-changes-diff-actions"><DiffChangeNavigation rootRef={diffRootRef} resetKey={`${details.commit.id}:${diff.path}`} changeIndexes={changeIndexes}/><button type="button" className="agent-open-source-file" onClick={() => onOpenSource(sourcePath, sourceLineForGitDiffLine(lines, lines.findIndex(line => line.kind !== 'deletion')))}><FileCode2 size={12}/>查看源文件</button>{lines.length > 0 && <div className="agent-diff-mode"><button type="button" className={mode === 'unified' ? 'active' : ''} onClick={() => setMode('unified')}>统一</button><button type="button" className={mode === 'split' ? 'active' : ''} onClick={() => setMode('split')}>并排</button></div>}</div></header>
+    <header><div><b title={diff.path}>{diff.path}</b><small><code>{details.commit.short_id}</code><span title={details.commit.subject}>{details.commit.subject || '（无提交说明）'}</span>{lineEndingOnly && <em>仅行尾格式变化（CRLF/LF）</em>}{diff.truncated && <em>还有后续内容</em>}</small></div><div className="agent-changes-diff-actions"><DiffChangeNavigation rootRef={diffRootRef} resetKey={`${details.commit.id}:${diff.path}`} changeIndexes={changeIndexes}/><button type="button" className="agent-open-source-file" onClick={() => onOpenSource(sourcePath, sourceLineForGitDiffLine(lines, lines.findIndex(line => line.kind !== 'deletion')))}><FileCode2 size={12}/>查看源文件</button>{lines.length > 0 && <div className="agent-diff-mode"><button type="button" className={mode === 'unified' ? 'active' : ''} onClick={() => setMode('unified')}>统一</button><button type="button" className={mode === 'split' ? 'active' : ''} onClick={() => setMode('split')}>并排</button></div>}</div></header>
     {!lines.length ? <p className="agent-git-file-diff-empty">{diff.diff ? '该文件没有可展示的文本行级 Diff。' : '该文件没有可显示的文本 Diff。'}</p> : mode === 'unified'
-      ? <pre className="agent-diff-unified" onWheelCapture={stopDiffOverscroll}>{lines.map((line, index) => <div className={`agent-diff-line ${line.kind}`} data-diff-change-index={changeIndexes.includes(index) ? index : undefined} key={`${line.oldLine ?? ''}:${line.newLine ?? ''}:${line.text}`} title={`双击打开源文件第 ${sourceLineForGitDiffLine(lines, index)} 行`} onDoubleClick={() => onOpenSource(sourcePath, sourceLineForGitDiffLine(lines, index))}><i>{line.oldLine ?? line.newLine ?? ''}</i><strong>{line.kind === 'addition' ? '+' : line.kind === 'deletion' ? '-' : ' '}</strong><HighlightedDiffCode path={diff.path} value={line.text || ' '} ranges={inlineRanges.get(index)}/></div>)}<div className="agent-diff-scroll-end-spacer" aria-hidden="true"/></pre>
-      : <SharedSplitDiff resetKey={`${details.commit.id}:${diff.path}`} marks={marks} before={splitLines.map((row, index) => renderSplitLine(row.before, 'before', index))} after={splitLines.map((row, index) => renderSplitLine(row.after, 'after', index))}/>
+      ? <VirtualUnifiedDiff lines={lines} path={diff.path} inlineRanges={inlineRanges} changeIndexes={changeIndexes} resetKey={`${details.commit.id}:${diff.path}`} rootRef={diffRootRef} onWheelCapture={stopDiffOverscroll} onDoubleClick={line => onOpenSource(sourcePath, sourceLineForGitDiffLine(lines, line))} onReachEnd={onLoadMore}/>
+      : <SharedSplitDiff rootRef={diffRootRef} resetKey={`${details.commit.id}:${diff.path}`} marks={marks} before={splitLines.map((row, index) => renderSplitLine(row.before, 'before', index))} after={splitLines.map((row, index) => renderSplitLine(row.after, 'after', index))} onReachEnd={onLoadMore}/>
     }
   </section>;
 }
@@ -3357,7 +3369,7 @@ function WorkspaceGitFileDiffReview({ details, diff, onOpenSource }: { details: 
 function WorkspaceGitCommitReview({ details, initialDiff, loadDiff, onOpenSource }: {
   details: WorkspaceGitCommitDetails;
   initialDiff: WorkspaceGitFileDiff;
-  loadDiff: (path: string) => Promise<WorkspaceGitFileDiff>;
+  loadDiff: (path: string, cursor?: string) => Promise<WorkspaceGitFileDiff>;
   onOpenSource: (path: string, line: number) => void;
 }) {
   const [selectedPath, setSelectedPath] = useState(initialDiff.path);
@@ -3365,16 +3377,43 @@ function WorkspaceGitCommitReview({ details, initialDiff, loadDiff, onOpenSource
     queryKey: ['workspace-git-commit-review-diff', details.repository.path, details.commit.id, selectedPath],
     queryFn: () => selectedPath === initialDiff.path ? Promise.resolve(initialDiff) : loadDiff(selectedPath),
   });
+  const [pages, setPages] = useState<Array<WorkspaceGitFileDiff & { request_cursor?: string }>>([initialDiff]);
+  const [loadingPage, setLoadingPage] = useState(false);
+  const [pageError, setPageError] = useState<string | undefined>();
+  const loadedCursors = useRef(new Set<string>());
+  const activeDiff = diffQuery.data;
+  useEffect(() => {
+    setPages(current => activeDiff ? [activeDiff, ...current.filter(page => page.request_cursor)] : []);
+    setPageError(undefined);
+    loadedCursors.current = new Set();
+  }, [activeDiff]);
+  const nextPage = pages.at(-1)?.next_cursor;
+  const loadNextPage = useCallback(async () => {
+    if (!nextPage || loadingPage || !activeDiff || loadedCursors.current.has(nextPage)) return;
+    const requestedCursor = nextPage;
+    loadedCursors.current.add(requestedCursor);
+    setLoadingPage(true);
+    setPageError(undefined);
+    try {
+      const page = await loadDiff(selectedPath, requestedCursor);
+      setPages(current => current.some(item => item.request_cursor === requestedCursor) ? current : [...current, { ...page, request_cursor: requestedCursor }]);
+    } catch {
+      loadedCursors.current.delete(requestedCursor);
+      setPageError('后续 Diff 加载失败，可重试。');
+    } finally {
+      setLoadingPage(false);
+    }
+  }, [activeDiff, loadDiff, loadingPage, nextPage, selectedPath]);
   return <section className="agent-git-commit-review">
     <ChangedFilesTree
       title="提交文件"
       empty="这个提交没有可展示的文件。"
       items={details.files.map(file => ({ path: file.path, value: file }))}
       selectedPath={selectedPath}
-      onSelect={file => setSelectedPath(file.path)}
+      onSelect={file => { setSelectedPath(file.path); setPages([]); loadedCursors.current = new Set(); }}
       renderMeta={file => <em>{file.status}</em>}
     />
-    {diffQuery.isLoading ? <div className="agent-changes-empty"><span>正在读取文件 Diff…</span></div> : diffQuery.isError || !diffQuery.data ? <div className="agent-changes-empty"><b>文件 Diff 读取失败</b><span>请重新选择文件后重试。</span></div> : <WorkspaceGitFileDiffReview details={details} diff={diffQuery.data} onOpenSource={onOpenSource}/>}
+    {diffQuery.isLoading ? <div className="agent-changes-empty"><span>正在读取文件 Diff…</span></div> : diffQuery.isError || !activeDiff ? <div className="agent-changes-empty"><b>文件 Diff 读取失败</b><span>请重新选择文件后重试。</span></div> : <div className="agent-git-paged-diff"><WorkspaceGitFileDiffReview details={details} diff={{ ...activeDiff, truncated: Boolean(nextPage), next_cursor: nextPage }} diffPages={pages} onLoadMore={nextPage && !loadingPage ? () => void loadNextPage() : undefined} onOpenSource={onOpenSource}/>{pageError && <p role="alert">{pageError}<button type="button" onClick={() => void loadNextPage()}>重试</button></p>}{nextPage && <button type="button" className="agent-git-load-more-diff" disabled={loadingPage} onClick={() => void loadNextPage()}>{loadingPage ? '正在加载后续 Diff…' : '加载后续 Diff'}</button>}</div>}
   </section>;
 }
 function WorkspaceGitWorkingDiffReview({ tab, onOpenSource, onSelectFile }: {
@@ -5027,7 +5066,7 @@ function WorkspaceDrawer({
           {scopeState.tabs.some(tab => tab.kind === 'changes') && <div className={`agent-changes-tab-panel ${scopeState.activeTabId === 'changes' ? 'active' : ''}`}><WorkspaceChangesReview changes={reviewChanges} selectedId={scopeState.selectedChangeId} onSelect={selectedChangeId => updateScope(current => ({ ...current, selectedChangeId }))} onOpenSource={openSourceFile} workspaceRoot={details.working_directory}/></div>}
           {scopeState.tabs.some(tab => tab.kind === 'children') && <div className={`agent-changes-tab-panel ${scopeState.activeTabId === 'children' ? 'active' : ''}`}><section className="agent-child-details-panel" aria-label="全部子会话"><ChildConversationList children={children} activity={visibleChildActivity.filter(child => child.parent_binding_id === bindingId)} onSelect={openChild}/></section></div>}
           {scopeState.tabs.some(tab => tab.kind === 'sources') && <div className={`agent-changes-tab-panel ${scopeState.activeTabId === 'sources' ? 'active' : ''}`}><ConversationSourcesReview sources={sources} onOpenAttachment={attachment => { setCandidatePreview(undefined); selectFile(attachment.path); }} onOpenWorkspaceOutput={source => { if (!source.workspacePath) return; setCandidatePreview(undefined); selectFile(source.workspacePath); }}/></div>}
-          {scopeState.tabs.filter((tab): tab is Extract<WorkspaceToolTab, { kind: 'git' }> => tab.kind === 'git').map(tab => <div key={tab.id} className={`agent-changes-tab-panel agent-git-commit-tab ${scopeState.activeTabId === tab.id ? 'active' : ''}`}><WorkspaceGitCommitReview key={`${tab.details.commit.id}:${tab.diff.path}`} details={tab.details} initialDiff={tab.diff} loadDiff={path => api.gitDiff(workspaceId, tab.details.repository.path, tab.details.commit.id, path, gitOptions)} onOpenSource={openSourcePath}/></div>)}
+          {scopeState.tabs.filter((tab): tab is Extract<WorkspaceToolTab, { kind: 'git' }> => tab.kind === 'git').map(tab => <div key={tab.id} className={`agent-changes-tab-panel agent-git-commit-tab ${scopeState.activeTabId === tab.id ? 'active' : ''}`}><WorkspaceGitCommitReview key={`${tab.details.commit.id}:${tab.diff.path}`} details={tab.details} initialDiff={tab.diff} loadDiff={(path, cursor) => api.gitDiff(workspaceId, tab.details.repository.path, tab.details.commit.id, path, { ...gitOptions, cursor })} onOpenSource={openSourcePath}/></div>)}
           {scopeState.tabs.filter((tab): tab is Extract<WorkspaceToolTab, { kind: 'git-working' }> => tab.kind === 'git-working').map(tab => <div key={tab.id} className={`agent-changes-tab-panel agent-git-commit-tab ${scopeState.activeTabId === tab.id ? 'active' : ''}`}><WorkspaceGitWorkingDiffReview tab={tab} onOpenSource={openSourcePath} onSelectFile={(kind, file) => openGitWorkingDiff(tab.repository, kind, file, tab.changes)}/></div>)}
           {scopeState.tabs.some(tab => tab.kind === 'subagents') && <div className={`agent-subagent-tab-panel ${scopeState.activeTabId === 'subagents' ? 'active' : ''}`}><RuntimeTaskTab tasks={runtimeTasks} definitions={agentDefinitions} selectedTaskId={scopeState.selectedRuntimeTaskId} onSelect={taskId => updateScope(current => ({ ...current, selectedRuntimeTaskId: taskId }))} sessionStopped={sessionStopped}/></div>}
           {sidebarQuestion && scopeState.tabs.some(tab => tab.kind === 'sidebar-chat') && <div className={`agent-sidebar-chat-tab-panel ${scopeState.activeTabId === 'sidebar-chat' ? 'active' : ''}`}><SidebarConversationPane key={sidebarQuestion.sourceBindingId} workspaceId={workspaceId} sourceBindingId={sidebarQuestion.sourceBindingId} sidebarBindingId={sidebarQuestion.sidebarBindingId} initialReference={sidebarQuestion.reference} draft={sidebarQuestion.draft} onDraftChange={draft => onSidebarDraftChange(sidebarQuestion.sourceBindingId, draft)} onOpenConversationReference={reference => { setFullScreen(false); setFullScreenView('conversation'); onOpenConversationReference({ ...reference, source_binding_id: reference.source_binding_id ?? sidebarQuestion.sourceBindingId }); }} onBindingCreated={sidebarBindingId => onSidebarBindingCreated(sidebarQuestion.sourceBindingId, sidebarBindingId)} onPreviewAttachment={onPreviewAttachment}/></div>}
