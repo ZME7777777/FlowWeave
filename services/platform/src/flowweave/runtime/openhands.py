@@ -6213,6 +6213,16 @@ class OpenHandsRuntime:
         )
         try:
             if result.get("exit_code") != 0:
+                stderr = redact_secret_text(str(result.get("stderr") or ""))[:240]
+                stdout = redact_secret_text(str(result.get("stdout") or ""))[:240]
+                logger.warning(
+                    "workspace_git_identity_command_failed runtime=%s exit_code=%s "
+                    "stderr=%r stdout=%r",
+                    self._diagnostic_fingerprint(handle.runtime_resource_name),
+                    result.get("exit_code"),
+                    stderr,
+                    stdout,
+                )
                 raise ValueError("Git operation failed")
             raw = json.loads(str(result.get("stdout") or ""))
             if not isinstance(raw, dict):
