@@ -16,11 +16,10 @@ root = Path(request["root"])
 if not (root.is_absolute() and root.resolve(strict=True) == root and root.is_dir()):
     raise ValueError("Invalid user project root")
 config = root / ".flowweave-gitconfig"
-# Git interprets a trailing slash as a directory-prefix match.  The former
-# ``/.path`` suffix was treated as a literal Git directory and never matched
-# repositories under the user workspace.
-key = "includeIf.gitdir:" + str(root) + "/"
-legacy_key = "includeIf.gitdir:" + str(root) + "/.path"
+# ``/.path`` is a Git config condition marker; Git treats the preceding
+# directory as the include scope. It is also compatible with existing roots.
+key = "includeIf.gitdir:" + str(root) + "/.path"
+legacy_key = "includeIf.gitdir:" + str(root) + "/"
 
 def plain(path):
     if path.is_symlink():
@@ -226,7 +225,14 @@ if "author" in request or "profile" in request or "credential_file" in request:
                 # Credential registration must not depend on identity probing or
                 # legacy repository repair. Both are unrelated to Git's helper
                 # lookup and can fail on an otherwise usable user workspace.
-                print(json.dumps({"author": "", "email": "", "configured": False}))
+                helpers = git("--file", str(config), "--get-all", "credential.helper", missing=True)
+                expected_helper = "store --file=" + credential_file
+                if expected_helper not in helpers.splitlines():
+                    raise ValueError("Managed Git credential helper was not registered")
+                if str(config) not in git("--global", "--get-all", key, missing=True).splitlines():
+                    raise ValueError("Managed Git include was not registered")
+                print(json.dumps({"author": "", "email": "", "configured": False,
+                                  "credential_configured": True}))
                 sys.exit(0)
             result = read_defaults()
             if "author" in request and result != dict(
