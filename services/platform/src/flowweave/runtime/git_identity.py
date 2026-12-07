@@ -16,7 +16,11 @@ root = Path(request["root"])
 if not (root.is_absolute() and root.resolve(strict=True) == root and root.is_dir()):
     raise ValueError("Invalid user project root")
 config = root / ".flowweave-gitconfig"
-key = "includeIf.gitdir:" + str(root) + "/.path"
+# Git interprets a trailing slash as a directory-prefix match.  The former
+# ``/.path`` suffix was treated as a literal Git directory and never matched
+# repositories under the user workspace.
+key = "includeIf.gitdir:" + str(root) + "/"
+legacy_key = "includeIf.gitdir:" + str(root) + "/.path"
 
 def plain(path):
     if path.is_symlink():
@@ -215,6 +219,7 @@ if "author" in request or "profile" in request or "credential_file" in request:
                 if info.st_nlink != 1 or not stat.S_ISREG(info.st_mode):
                     raise ValueError("Invalid Git registry lock")
                 fcntl.flock(registry, fcntl.LOCK_EX)
+                git("--global", "--unset-all", legacy_key, missing=True)
                 if str(config) not in git("--global", "--get-all", key, missing=True).splitlines():
                     git("--global", "--add", key, str(config))
             if "credential_file" in request and "author" not in request:
