@@ -150,7 +150,7 @@ if "author" in request or "profile" in request or "credential_file" in request:
         fcntl.flock(handle, fcntl.LOCK_EX)
         plain(config)
         automatic = "profile" in request
-        if automatic and config.exists():
+        if automatic and "credential_file" not in request and config.exists():
             source = git("--file", str(config), "--get", "flowweave.identitySource", missing=True)
             if source != "profile":
                 if read_defaults()["configured"]:
