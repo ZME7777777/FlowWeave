@@ -7762,10 +7762,27 @@ def test_git_identity_uses_native_bash_without_conversation_or_user_message(
         "root": handle.workspace_root,
         "profile": ["Profile Name", "profile@example.test"],
     }
+    credential_requests = []
+
+    def credential_request(*args, **kwargs):
+        credential_requests.append((args, kwargs))
+        return {
+            "exit_code": 0,
+            "stdout": json.dumps(
+                {
+                    "author": "",
+                    "email": "",
+                    "configured": False,
+                    "credential_configured": True,
+                }
+            ),
+        }
+
+    monkeypatch.setattr(runtime, "_request", credential_request)
     runtime.workspace_git_identity(
         handle, credential_file=f"{handle.workspace_root}/.flowweave-git-credentials"
     )
-    payload = json.loads(shlex.split(calls[-1][2]["json"]["command"])[3])
+    payload = json.loads(shlex.split(credential_requests[-1][1]["json"]["command"])[3])
     assert payload == {
         "root": handle.workspace_root,
         "credential_file": f"{handle.workspace_root}/.flowweave-git-credentials",
