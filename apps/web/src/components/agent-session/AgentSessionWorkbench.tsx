@@ -401,8 +401,10 @@ interface ScopedConversationEvent {
 interface ConversationSource {
   id: string;
   kind: 'url' | 'file' | 'image';
+  origin: 'input' | 'output';
   label: string;
   url?: string;
+  workspacePath?: string;
   attachment?: AgentAttachment;
   pending?: boolean;
 }
@@ -1688,15 +1690,45 @@ function userProvidedSources(events: OpenHandsConversationEvent[]): Conversation
     if (!isUserMessage) continue;
     for (const attachment of event.payload.attachments ?? []) {
       const kind = attachment.mime_type.startsWith('image/') ? 'image' : 'file';
-      sources.set(`attachment:${attachment.path}`, { id: `attachment:${attachment.path}`, kind, label: attachment.filename, attachment });
+      sources.set(`attachment:${attachment.path}`, { id: `attachment:${attachment.path}`, kind, origin: 'input', label: attachment.filename, attachment });
     }
     for (const match of String(event.payload.content ?? '').matchAll(USER_SOURCE_URL_PATTERN)) {
       const url = sourceUrl(match[0]);
       if (!url || sources.has(`url:${url}`)) continue;
-      sources.set(`url:${url}`, { id: `url:${url}`, kind: 'url', label: url.replace(/^https?:\/\//i, ''), url });
+      sources.set(`url:${url}`, { id: `url:${url}`, kind: 'url', origin: 'input', label: url.replace(/^https?:\/\//i, ''), url });
     }
   }
   return [...sources.values()];
+}
+
+const MARKDOWN_RESOURCE_PATTERN = /(!?)\[([^\]]*)\]\(([^\s)]+)(?:\s+['"][^'"]*['"])?\)/g;
+
+function agentOutputSources(events: OpenHandsConversationEvent[], workspaceRoot?: string): ConversationSource[] {
+  const outputs = new Map<string, ConversationSource>();
+  const add = (value: string, label: string, image: boolean) => {
+    const externalUrl = sourceUrl(value);
+    const workspacePath = externalUrl ? undefined : workspaceMarkdownLinkPath(value, workspaceRoot);
+    if (!externalUrl && !workspacePath) return;
+    const id = externalUrl ? `output:url:${externalUrl}` : `output:file:${workspacePath}`;
+    if (outputs.has(id)) return;
+    outputs.set(id, {
+      id,
+      kind: image ? 'image' : externalUrl ? 'url' : 'file',
+      origin: 'output',
+      label: label || (externalUrl ?? workspacePath ?? value).split('/').filter(Boolean).at(-1) || value,
+      ...(externalUrl ? { url: externalUrl } : { workspacePath }),
+    });
+  };
+  for (const event of orderOpenHandsConversationEvents(events)) {
+    if (!isOpenHandsAgentReply(event)) continue;
+    const content = String(event.payload.content ?? '');
+    for (const match of content.matchAll(MARKDOWN_RESOURCE_PATTERN)) add(match[3], match[2], match[1] === '!');
+    for (const match of content.matchAll(USER_SOURCE_URL_PATTERN)) {
+      const url = sourceUrl(match[0]);
+      if (url) add(url, url.replace(/^https?:\/\//i, ''), /\.(?:apng|avif|gif|jpe?g|png|svg|webp)(?:$|[?#])/i.test(url));
+    }
+  }
+  return [...outputs.values()];
 }
 
 function hasFinishedTurn(events: OpenHandsConversationEvent[], userEventId: string): boolean {
@@ -2368,14 +2400,15 @@ function ConversationSourceGlyph({ source, size = 18 }: { source: ConversationSo
   return source.kind === 'image' ? <ImageIcon size={size}/> : <FileText size={size}/>;
 }
 
-function ConversationSourcesReview({ sources, onOpenAttachment }: { sources: ConversationSource[]; onOpenAttachment: (attachment: AgentAttachment) => void }) {
-  if (!sources.length) return <div className="agent-changes-empty"><b>暂无来源</b><span>用户输入的链接、文件和图片会显示在这里。</span></div>;
+function ConversationSourcesReview({ sources, onOpenAttachment, onOpenWorkspaceOutput }: { sources: ConversationSource[]; onOpenAttachment: (attachment: AgentAttachment) => void; onOpenWorkspaceOutput: (source: ConversationSource) => void }) {
+  if (!sources.length) return <div className="agent-changes-empty"><b>暂无资源</b><span>用户输入的来源和 Agent 回复中的输出会显示在这里。</span></div>;
   return <section className="agent-sources-review" aria-label="全部会话来源">
     {sources.map(source => {
-      const content = <><span className="agent-source-icon"><ConversationSourceGlyph source={source}/></span><span><b title={source.label}>{source.label}</b><code title={source.url ?? source.attachment?.path}>{source.url ?? source.attachment?.path ?? '未提供来源路径'}</code><em>{source.pending ? '待随下一条消息发送' : '已附加到对话'}</em></span></>;
-      return source.kind === 'url' && source.url
+      const location = source.url ?? source.workspacePath ?? source.attachment?.path;
+      const content = <><span className="agent-source-icon"><ConversationSourceGlyph source={source}/></span><span><b title={source.label}>{source.label}</b><code title={location}>{location ?? '未提供资源路径'}</code><em>{source.origin === 'output' ? `Agent 输出 · ${conversationSourceKind(source)}` : source.pending ? '待随下一条消息发送' : '用户输入 · 已附加到对话'}</em></span></>;
+      return source.url
         ? <a key={source.id} href={source.url} target="_blank" rel="noopener noreferrer" title={`打开链接：${source.label}`}>{content}<ChevronRight size={15}/></a>
-        : <button type="button" key={source.id} title={`在工作区查看：${source.label}`} disabled={!source.attachment} onClick={() => { if (source.attachment) onOpenAttachment(source.attachment); }}>{content}<ChevronRight size={15}/></button>;
+        : <button type="button" key={source.id} title={`在工作区查看：${source.label}`} disabled={!source.attachment && !source.workspacePath} onClick={() => { if (source.attachment) onOpenAttachment(source.attachment); else onOpenWorkspaceOutput(source); }}>{content}<ChevronRight size={15}/></button>;
     })}
   </section>;
 }
@@ -4897,7 +4930,10 @@ function WorkspaceDrawer({
   const sessionChangeAdditions = sessionChanges.reduce((total, change) => total + change.additions, 0);
   const sessionChangeDeletions = sessionChanges.reduce((total, change) => total + change.deletions, 0);
   const workspaceGitChangeCounts = gitChangeCounts(workspaceGitChangesQuery.data);
-  const visibleSources = sources.slice(0, 2);
+  const inputSources = sources.filter(source => source.origin === 'input');
+  const outputSources = sources.filter(source => source.origin === 'output');
+  const visibleSources = inputSources.slice(0, 2);
+  const visibleOutputs = outputSources.slice(0, 2);
   const workspaceTabLabel = (tab: WorkspaceToolTab) => tab.kind === 'launcher' ? tab.title || '新标签页' : tab.kind === 'browser' ? tab.title || (() => { try { return tab.url ? new URL(tab.url).hostname : 'HTML 页面'; } catch { return '浏览器'; } })() : tab.kind === 'files' ? '文件' : tab.kind === 'changes' ? `审查${reviewChanges.length ? ` · ${reviewChanges.length}` : ''}` : tab.kind === 'sources' ? `来源${sources.length ? ` · ${sources.length}` : ''}` : tab.kind === 'children' ? '子会话' : tab.kind === 'git' ? `提交 · ${tab.details.commit.short_id}` : tab.kind === 'git-working' ? `${tab.changeKind === 'STAGED' ? '暂存' : '本地'} · ${tab.file.path.split('/').at(-1)}` : tab.kind === 'subagents' ? '子智能体' : tab.kind === 'sidebar-chat' ? '侧边聊天' : tab.kind === 'child' ? children.find(child => child.id === tab.childId)?.display_title || tab.title : details?.runtime.container_id || (details?.runtime.write_available ? '终端' : '连接中…');
   const workspaceTabIcon = (tab: WorkspaceToolTab) => tab.kind === 'files' ? <FileCode2 size={13}/> : tab.kind === 'browser' || tab.kind === 'launcher' ? <Globe2 size={13}/> : tab.kind === 'terminal' ? <SquareTerminal size={13}/> : tab.kind === 'sidebar-chat' ? <MessageCirclePlus size={13}/> : tab.kind === 'child' ? <ChildConversationIndicator child={children.find(child => child.id === tab.childId) ?? { id: tab.childId, parent_binding_id: bindingId!, lifecycle: 'ACTIVE', unread: false, created_at: '' }} activity={visibleChildActivity.find(child => child.id === tab.childId)}/> : tab.kind === 'sources' ? <Link2 size={13}/> : tab.kind === 'children' ? <MessagesSquare size={13}/> : tab.kind === 'changes' ? <FileText size={13}/> : tab.kind === 'git' || tab.kind === 'git-working' ? <GitBranch size={13}/> : tab.kind === 'subagents' ? <Bot size={13}/> : <Plus size={13}/>;
   const conversationTabLabel = conversation ? conversationName(conversation) : '新会话';
@@ -4939,7 +4975,7 @@ function WorkspaceDrawer({
       后续直接恢复。相关 SSH 状态和说明弹窗仍可复用，不影响工作区功能。
       <article className="agent-workspace-ide"><MonitorCog size={16}/><div><small>IDEA / Gateway</small><button type="button" className="agent-ssh-access-trigger" disabled={!sshRemoteReady} onClick={() => setSshAccessOpen(true)}>SSH 接入说明<ChevronRight size={13}/></button></div></article>
     */}
-    <article className="agent-workspace-sources"><Link2 size={16}/><div><small>来源</small>{sources.length ? <><div className="agent-workspace-source-list">{visibleSources.map(source => <button type="button" key={source.id} title={`查看来源详情：${source.label}`} onClick={openSources}><span className="agent-workspace-source-glyph"><ConversationSourceGlyph source={source} size={12}/></span><span><b>{source.label}</b><em>{conversationSourceKind(source)}</em></span></button>)}</div>{sources.length > visibleSources.length && <button type="button" className="agent-workspace-view-all-sources" onClick={openSources}><Link2 size={12}/><span>查看全部</span></button>}</> : <p>用户输入的链接、文件和图片会集中显示在这里。</p>}</div></article>
+    <article className="agent-workspace-sources"><Link2 size={16}/><div><small>来源</small>{inputSources.length ? <><div className="agent-workspace-source-list">{visibleSources.map(source => <button type="button" key={source.id} title={`查看来源详情：${source.label}`} onClick={openSources}><span className="agent-workspace-source-glyph"><ConversationSourceGlyph source={source} size={12}/></span><span><b>{source.label}</b><em>{conversationSourceKind(source)}</em></span></button>)}</div>{inputSources.length > visibleSources.length && <button type="button" className="agent-workspace-view-all-sources" onClick={openSources}><Link2 size={12}/><span>查看全部</span></button>}</> : <p>用户输入的链接、文件和图片会集中显示在这里。</p>}<small className="agent-workspace-output-heading">输出</small>{outputSources.length ? <><div className="agent-workspace-source-list">{visibleOutputs.map(source => <button type="button" key={source.id} title={`查看 Agent 输出：${source.label}`} onClick={openSources}><span className="agent-workspace-source-glyph"><ConversationSourceGlyph source={source} size={12}/></span><span><b>{source.label}</b><em>{conversationSourceKind(source)}</em></span></button>)}</div>{outputSources.length > visibleOutputs.length && <button type="button" className="agent-workspace-view-all-sources" onClick={openSources}><Link2 size={12}/><span>查看全部</span></button>}</> : <p>回复中的图片、链接和工作区文件会显示在这里。</p>}</div></article>
   </section>;
       return <><aside ref={drawerRef} className={`agent-workspace-drawer ${drawerToolsOpen ? 'tools-open' : 'summary-open'}${drawerFullScreen ? ' fullscreen' : ''}${fullScreenConversationActive ? ' conversation-active' : ''}${environmentOpen ? ' environment-open' : ' environment-hidden'}`} style={{ width: drawerFullScreen ? undefined : panelWidth, '--agent-workspace-tool-width': `${panelWidth}px` } as CSSProperties} aria-label={drawerFullScreen ? '全屏工作区工具' : undefined}>
     {open && !fullScreen && <div className="agent-workspace-resizer" role="separator" aria-label="调整工作区工具宽度" aria-orientation="vertical" onPointerDown={startResize}/>}
@@ -4990,7 +5026,7 @@ function WorkspaceDrawer({
           </section>}
           {scopeState.tabs.some(tab => tab.kind === 'changes') && <div className={`agent-changes-tab-panel ${scopeState.activeTabId === 'changes' ? 'active' : ''}`}><WorkspaceChangesReview changes={reviewChanges} selectedId={scopeState.selectedChangeId} onSelect={selectedChangeId => updateScope(current => ({ ...current, selectedChangeId }))} onOpenSource={openSourceFile} workspaceRoot={details.working_directory}/></div>}
           {scopeState.tabs.some(tab => tab.kind === 'children') && <div className={`agent-changes-tab-panel ${scopeState.activeTabId === 'children' ? 'active' : ''}`}><section className="agent-child-details-panel" aria-label="全部子会话"><ChildConversationList children={children} activity={visibleChildActivity.filter(child => child.parent_binding_id === bindingId)} onSelect={openChild}/></section></div>}
-          {scopeState.tabs.some(tab => tab.kind === 'sources') && <div className={`agent-changes-tab-panel ${scopeState.activeTabId === 'sources' ? 'active' : ''}`}><ConversationSourcesReview sources={sources} onOpenAttachment={attachment => { setCandidatePreview(undefined); selectFile(attachment.path); }}/></div>}
+          {scopeState.tabs.some(tab => tab.kind === 'sources') && <div className={`agent-changes-tab-panel ${scopeState.activeTabId === 'sources' ? 'active' : ''}`}><ConversationSourcesReview sources={sources} onOpenAttachment={attachment => { setCandidatePreview(undefined); selectFile(attachment.path); }} onOpenWorkspaceOutput={source => { if (!source.workspacePath) return; setCandidatePreview(undefined); selectFile(source.workspacePath); }}/></div>}
           {scopeState.tabs.filter((tab): tab is Extract<WorkspaceToolTab, { kind: 'git' }> => tab.kind === 'git').map(tab => <div key={tab.id} className={`agent-changes-tab-panel agent-git-commit-tab ${scopeState.activeTabId === tab.id ? 'active' : ''}`}><WorkspaceGitCommitReview key={`${tab.details.commit.id}:${tab.diff.path}`} details={tab.details} initialDiff={tab.diff} loadDiff={path => api.gitDiff(workspaceId, tab.details.repository.path, tab.details.commit.id, path, gitOptions)} onOpenSource={openSourcePath}/></div>)}
           {scopeState.tabs.filter((tab): tab is Extract<WorkspaceToolTab, { kind: 'git-working' }> => tab.kind === 'git-working').map(tab => <div key={tab.id} className={`agent-changes-tab-panel agent-git-commit-tab ${scopeState.activeTabId === tab.id ? 'active' : ''}`}><WorkspaceGitWorkingDiffReview tab={tab} onOpenSource={openSourcePath} onSelectFile={(kind, file) => openGitWorkingDiff(tab.repository, kind, file, tab.changes)}/></div>)}
           {scopeState.tabs.some(tab => tab.kind === 'subagents') && <div className={`agent-subagent-tab-panel ${scopeState.activeTabId === 'subagents' ? 'active' : ''}`}><RuntimeTaskTab tasks={runtimeTasks} definitions={agentDefinitions} selectedTaskId={scopeState.selectedRuntimeTaskId} onSelect={taskId => updateScope(current => ({ ...current, selectedRuntimeTaskId: taskId }))} sessionStopped={sessionStopped}/></div>}
@@ -8115,21 +8151,31 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     for (const attachment of attachments) byPath.set(attachment.path, attachment);
     return [...byPath.values()];
   }, [attachments, sessionAttachments]);
+  const drawerWorkspaceRoot = selected?.working_directory
+    ?? (selected?.work_directory_id
+      ? workDirectories.find(directory => directory.id === selected.work_directory_id)?.current_version.working_directory
+      : undefined)
+    ?? (conversationDraft?.workDirectoryId
+      ? workDirectories.find(directory => directory.id === conversationDraft.workDirectoryId)?.current_version.working_directory
+      : undefined)
+    ?? workDirectoriesQuery.data?.root.working_directory;
   const drawerSources = useMemo(() => {
     const byId = new Map(userProvidedSources(displayedEvents).map(source => [source.id, source]));
+    for (const source of agentOutputSources(displayedEvents, drawerWorkspaceRoot)) byId.set(source.id, source);
     for (const attachment of attachments) {
       const id = `attachment:${attachment.path}`;
       if (byId.has(id)) continue;
       byId.set(id, {
         id,
         kind: attachment.mime_type.startsWith('image/') ? 'image' : 'file',
+        origin: 'input',
         label: attachment.filename,
         attachment,
         pending: true,
       });
     }
     return [...byId.values()];
-  }, [attachments, displayedEvents]);
+  }, [attachments, displayedEvents, drawerWorkspaceRoot]);
   // Every image already shown in this conversation, in order, so the preview can step through them.
   const previewGallery = useMemo<ConversationFilePreviewRequest[]>(() => {
     const items: ConversationFilePreviewRequest[] = [];

@@ -4839,6 +4839,23 @@ test('workspace source summary shows two items and keeps all sources discoverabl
   await expect(sources).toContainText('example.test/source');
 });
 
+test('workspace source summary separates formal Agent output resources', async ({ page }) => {
+  await openWorkspace(page, [
+    { id: 'output-user', event_type: 'MESSAGE', payload: { source: 'user', parent_id: '__root__', content: '生成产物', timestamp: now } },
+    { id: 'output-reply', event_type: 'MESSAGE', payload: { source: 'agent', parent_id: 'output-user', final_reply: true, timestamp: now, content: '下载 [日报](reports/daily.md)，并查看 ![图表](https://example.test/chart.png) 和 https://example.test/result' } },
+  ]);
+  await page.getByRole('button', { name: '日报会话', exact: true }).click();
+  const card = page.locator('.agent-workspace-summary-card');
+  await expect(card.getByText('输出', { exact: true })).toBeVisible();
+  await expect(card.locator('.agent-workspace-source-list').last().locator('button b')).toHaveText(['日报', '图表']);
+  await page.getByRole('button', { name: '查看全部', exact: true }).last().click();
+  const sources = page.getByRole('region', { name: '全部会话来源' });
+  await expect(sources).toContainText('Agent 输出 · 文件');
+  await expect(sources).toContainText('Agent 输出 · 图片');
+  await expect(sources).toContainText('Agent 输出 · 链接');
+  await expect(sources.getByRole('link', { name: /图表/ })).toHaveAttribute('href', 'https://example.test/chart.png');
+});
+
 
 test('conversation search highlights all occurrences and navigates one active match with Enter', async ({ page }) => {
   await openWorkspace(page, [
