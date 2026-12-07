@@ -156,7 +156,9 @@ def synchronize_git_credentials(db: Session, workspace_id: str, handle: RuntimeH
     credentials = root / ".flowweave-git-credentials"
     _write_managed_file(credentials, "\n".join(entries) + ("\n" if entries else ""))
     # The existing managed includeIf registration loads this secret-free setting.
-    get_runtime().workspace_git_identity(handle, credential_file=str(credentials))
+    get_runtime().workspace_git_identity(
+        handle, credential_file=f"{handle.workspace_root}/.flowweave-git-credentials"
+    )
 
 
 def apply_git_credentials(db: Session, workspace_id: str, handle: RuntimeHandle) -> None:

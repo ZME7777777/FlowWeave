@@ -32,14 +32,15 @@ def test_synchronize_git_credentials_writes_only_current_user_workspace(monkeypa
     monkeypatch.setattr(git_settings, "get_runtime", lambda: runtime)
     db = Mock()
     db.get.return_value = record
-    handle = Mock()
+    handle = Mock(workspace_root="/runtime/workspace/project/users/current-user")
 
     git_settings.synchronize_git_credentials(db, "workspace", handle)
 
     credentials = user_root / ".flowweave-git-credentials"
     assert credentials.read_text() == "https://git:secret@gitlab.example.com/team/repo.git\n"
     assert credentials.stat().st_mode & 0o777 == 0o600
-    runtime.workspace_git_identity.assert_called_once_with(handle, credential_file=str(credentials))
+    runtime_path = "/runtime/workspace/project/users/current-user/.flowweave-git-credentials"
+    runtime.workspace_git_identity.assert_called_once_with(handle, credential_file=runtime_path)
 
 
 def test_managed_git_credentials_reject_symlink(tmp_path):
