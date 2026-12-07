@@ -217,6 +217,12 @@ if "author" in request or "profile" in request or "credential_file" in request:
                 fcntl.flock(registry, fcntl.LOCK_EX)
                 if str(config) not in git("--global", "--get-all", key, missing=True).splitlines():
                     git("--global", "--add", key, str(config))
+            if "credential_file" in request and "author" not in request:
+                # Credential registration must not depend on identity probing or
+                # legacy repository repair. Both are unrelated to Git's helper
+                # lookup and can fail on an otherwise usable user workspace.
+                print(json.dumps({"author": "", "email": "", "configured": False}))
+                sys.exit(0)
             result = read_defaults()
             if "author" in request and result != dict(
                 author=request["author"], email=request["email"], configured=True

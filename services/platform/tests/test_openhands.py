@@ -7772,6 +7772,28 @@ def test_git_identity_uses_native_bash_without_conversation_or_user_message(
     }
 
 
+def test_git_credential_registration_accepts_unconfigured_identity(openhands_settings, monkeypatch):
+    runtime = OpenHandsRuntime(openhands_settings)
+    monkeypatch.setattr(
+        runtime,
+        "_request",
+        lambda *_args, **_kwargs: {
+            "exit_code": 0,
+            "stdout": json.dumps({"author": "", "email": "", "configured": False}),
+        },
+    )
+    handle = RuntimeHandle(
+        job_id="env-exec:owned-runtime",
+        conversation_id="",
+        runtime_resource_name="owned-runtime",
+        workspace_root="/runtime/workspace/project/users/user-a",
+    )
+
+    assert runtime.workspace_git_identity(
+        handle, credential_file=f"{handle.workspace_root}/.flowweave-git-credentials"
+    ) == {"author": "", "email": "", "configured": False}
+
+
 @pytest.mark.parametrize("response", [{"exit_code": 1}, {"exit_code": 0, "stdout": "not JSON"}])
 def test_git_identity_does_not_claim_success_after_native_failure(
     openhands_settings, monkeypatch, response
