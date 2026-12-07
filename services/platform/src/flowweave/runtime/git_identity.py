@@ -172,7 +172,8 @@ if "author" in request or "profile" in request or "credential_file" in request:
                 display()
                 sys.exit(0)
             current = read_defaults()
-            if (current["configured"]
+            if ("credential_file" not in request
+                    and current["configured"]
                     and [current["author"], current["email"]] == request["profile"]):
                 reconcile_legacy_identity()
                 display()
