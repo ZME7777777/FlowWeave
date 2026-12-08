@@ -4422,12 +4422,14 @@ function WorkspaceDrawer({
     onOpen();
   }, [onOpen, reviewChanges, updateScope]);
   const openResources = useCallback((origin: ConversationSource['origin']) => {
-    const id = origin === 'input' ? 'inputs' : 'outputs';
+    const tab: Extract<WorkspaceToolTab, { kind: 'inputs' | 'outputs' }> = origin === 'input'
+      ? { id: 'inputs', kind: 'inputs' }
+      : { id: 'outputs', kind: 'outputs' };
     if (!sources.some(source => source.origin === origin)) return;
     updateScope(current => ({
       ...current,
-      tabs: current.tabs.some(tab => tab.kind === id) ? current.tabs : [...current.tabs, { id, kind: id }],
-      activeTabId: id,
+      tabs: current.tabs.some(candidate => candidate.kind === tab.kind) ? current.tabs : [...current.tabs, tab],
+      activeTabId: tab.id,
     }));
     onOpen();
   }, [onOpen, sources, updateScope]);
