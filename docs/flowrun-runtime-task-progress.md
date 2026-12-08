@@ -385,6 +385,10 @@ Web typecheck 通过，独立 Native conversation search 浏览器用例 1 passe
 amd64 sha256:493f9977a2418cedb94c14c69cb0ab70a76b9feac2282c8c6f90ef92403dbea1。
 用户隔离额外回归在无关删除响应旧预期（缺 pending_ids）失败，搜索用例通过；未记矩阵通过。
 尚未完成正式线上发布/replacement，SEARCH-10 继续 READY，用户连续推进授权仍有效。
+e1f3638 新增搜索 locator 的跨用户读取 404 断言，隔离 PostgreSQL 搜索测试通过；
+最终 Web 正式搜索命中/跳转/高亮定向复跑 1 passed（9.7s）。本地实现已具备候选版本，
+仍未完成线上 generation replacement/原会话恢复及并发交互压力全矩阵，保持 SEARCH-10
+未完成。发布必须先按部署规范取得当前目标的正式预检和活跃会话门禁，不自动改线上。
 
 ### FR-738 Fork 按源会话防重与独立会话并发 — DONE
 
