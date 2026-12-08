@@ -3,7 +3,7 @@
 > 创建日期：2026-08-21
 > 状态：`FORK LOCAL VERIFIED`
 > 当前执行切片：`NONE`
-> 下一可执行切片：`SEARCH-05B`
+> 下一可执行切片：`SEARCH-05D`
 > 架构设计：`docs/flowrun-openhands-runtime-design.md`
 > Agent 工作台设计：`docs/agent-workbench-technical-design.md`
 > 子会话设计：`docs/agent-child-conversations-design.md`
@@ -280,10 +280,44 @@ after 复合键，按 timestamp/conversation/event 全序续页，拒绝范围�
 两路径无重复遗漏、范围注入拒绝与删除锚点续页；搜索定向套件 **64 passed**，
 Ruff/diff 通过。尚无公开路由/capability，source lock/镜像/线上未变。
 
-### SEARCH-05B 授权查询快照与正式事件复验 — READY
+### SEARCH-05B 授权查询快照与正式事件复验 — DONE
 
 依赖 SEARCH-05A DONE。实现调用主体/范围绑定、完整候选快照、revision、过期/容量、
 认证 cursor、snippet/原文偏移及正式 EventLog 复验；05C 依赖本片。
+
+2026-12-08 连续推进获用户明确授权，覆盖本任务每提交停止规则。SDK 独立提交
+`43a77bf`（owner/scope/revision HMAC cursor 与 TTL/容量），`1322335`（SQLite 事务
+候选快照和 EventLog/hash 复验），`8fa61e8`（查询服务和五秒 SQL progress deadline）。
+候选只保存定位；页面重读正式事件并检查当前显式范围，失效项跳过且完整性降级。
+短期 snapshot 重启失效，不伪装为持久会话事实。查询容量超限显式失败，不静默截断。
+
+### SEARCH-05C 原生 HTTP 与 typed client 初步接入 — DONE
+
+SDK `e910313` 接入现有 Session header 认证、查询 single-flight（实际线程完成才释放）；
+`96262bc`/`8ff4130` 为真实 Uvicorn TCP 认证/范围拒绝及正式事件返回测试；
+`565de20`/`ba678c5` 为 TypeScript 客户端与独立搜索 OpenAPI 生成类型，避免混入整个
+baseline 相对发布 schema 的无关漂移。`6f67550` 登记 F36 路由归属并通过 map check/run
+的范围拒绝配方；正向完整 CLI 配方仍未验收。`13624cb`/`eea5908` 添加显式 refresh：
+新搜索 locator/revision 产生独立快照，旧 cursor 继续读取旧快照。
+
+搜索/普通会话合计 **209 passed**，受影响 Ruff 通过，TypeScript build 通过；真实 TCP
+定向 1 passed。verify-agent-server doctor 首次被本机 SOCKS proxy 阻断，NO_PROXY=* 后
+通过，F36 配方 1 passed，已停止隔离服务且确认端口关闭。不声明 capability：发布前
+仍须完成 05D，不能将上述测试视为完整原生搜索能力完成。
+
+### SEARCH-05D 查询进度、完整性与发布契约收口 — READY
+
+依赖 05B/05C DONE。补齐首次索引 pending 的任务追赶状态、零消息会话完整性、查询
+总预算（包括 EventLog 复验/覆盖检查）、页读取失效完整性计数、真实正向 CLI 配方及
+认证/资源边界复核；验证后才动态声明 capability。05 的旧表格依赖由本片收口，
+SEARCH-06/07 不得越过此门禁。当前 API 处于未声明能力的开发状态。
+
+### SEARCH-06 固定镜像门禁环境记录 — PENDING
+
+本机 OrbStack/default/desktop-linux 三个 Docker context 均无法连接 daemon。
+verify-agent-server capabilities 同样报告 docker=false。实际 arm64/amd64 镜像构建与
+contract probe 未执行，不更新 source lock 或线上 Runtime。缺少 DeepSeek key，模型
+依赖的技能配方未运行；只读搜索已有本地正式 EventLog/TCP 验证不替代完整技能验收。
 
 ### FR-738 Fork 按源会话防重与独立会话并发 — DONE
 
