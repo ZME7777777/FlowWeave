@@ -368,6 +368,13 @@ Web typecheck 通过，独立 Native conversation search 浏览器用例 1 passe
 线上独立 Agent Workspace Runtime replacement 尚未执行，所有部署服务仍未更改。
 不得将 SEARCH-10 或整个优化标记 COMPLETE；用户授权连续推进仍有效。
 
+后续 9213c83 为 Web 迟到创建响应增加用户/宿主/工作区 scope 校验，typecheck 通过。
+24031c1 将结果页改为授权 locator prepare、提交释放 DB 事务、外部批量读取、重新
+复核 lifecycle/RuntimeHandle 后投影，隔离 PostgreSQL 搜索用例通过。ab78cca 新增批量
+事件 identity drift/缺失项拒绝测试，连同批量 capability/scope 定向合计 5 passed。
+上述两项不再作为未实现项，但尚缺跨用户/删除竞态/长历史压力的完整矩阵验证。
+现有 576 会话探针仅覆盖每会话一条消息，不能替代长历史及前台交互压力门禁。
+
 ### FR-738 Fork 按源会话防重与独立会话并发 — DONE
 
 依赖 FR-735 DONE。用户确认 Fork 记录属于左侧原工作区会话列表，不属于受管子会话列表。
