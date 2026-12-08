@@ -837,6 +837,7 @@ class OpenHandsRuntime:
         background: bool = False,
         control: bool = False,
         native_child: bool = False,
+        wrap_event_list: bool = False,
         base_url: str,
         session_api_key: str,
         **kwargs: Any,
@@ -871,6 +872,9 @@ class OpenHandsRuntime:
             # output with literal control characters. Accept that JSON lexical
             # compatibility; event pages still undergo identity validation.
             value = cast(object, json.loads(response.content, strict=False))
+            if wrap_event_list and isinstance(value, list):
+                outcome = "ok"
+                return {"items": value}
             if not isinstance(value, dict):
                 raise ValueError("OpenHands response must be an object")
             outcome = "ok"
@@ -5272,6 +5276,40 @@ class OpenHandsRuntime:
                 background=True,
                 timeout=self.settings.runtime_background_search_page_timeout_seconds,
             )
+
+    def read_search_events(
+        self, handle: RuntimeHandle, event_ids: tuple[str, ...]
+    ) -> dict[str, RuntimeEvent]:
+        if not event_ids:
+            return {}
+        if len(event_ids) > 100:
+            raise DomainError("RUNTIME_SEARCH_BATCH_TOO_LARGE", "搜索结果页过大", 422)
+        with self._background_search_bulkhead(handle):
+            page = self._request(
+                "GET",
+                f"/api/conversations/{handle.conversation_id}/events",
+                json=list(event_ids),
+                background=True,
+                wrap_event_list=True,
+                base_url=self._base_url_for_handle(handle),
+                session_api_key=self._session_key_for_handle(handle),
+                timeout=10.0,
+            )
+        items = page.get("items")
+        if not isinstance(items, list) or len(items) != len(event_ids):
+            raise DomainError("RUNTIME_SEARCH_PROTOCOL_DRIFT", "搜索事件批次无效", 502)
+        results = {}
+        for event_id, item in zip(event_ids, items, strict=True):
+            if item is None:
+                continue
+            if not isinstance(item, dict) or self._event_identity(item)[0] != event_id:
+                raise DomainError("RUNTIME_SEARCH_PROTOCOL_DRIFT", "搜索事件身份不匹配", 502)
+            results[event_id] = RuntimeEvent(
+                cursor=event_id,
+                event_type=self._event_type(item),
+                payload=self._event_payload(item),
+            )
+        return results
 
     def search_conversations(
         self, handles: tuple[RuntimeHandle, ...], query: str

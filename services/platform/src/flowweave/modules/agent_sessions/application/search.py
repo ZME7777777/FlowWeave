@@ -267,6 +267,7 @@ def _hits(
     has_more = len(rows) > limit
     rows = rows[:limit]
     results: list[dict[str, Any]] = []
+    page_events: dict[str, dict[str, Any]] = {}
     for row in rows:
         binding = db.scalar(
             select(AgentConversationBinding).where(
@@ -282,12 +283,14 @@ def _hits(
             # Rendering durable search hits must remain on the same
             # deliberately low-priority Runtime path as the scan itself. It
             # must never spend an interactive hydration read slot.
-            event = get_runtime().read_search_event(
-                conversations._handle(
-                    db, conversations._workspace(db, search.workspace_id), binding
-                ),
-                row.event_id,
-            )
+            if binding.id not in page_events:
+                page_events[binding.id] = get_runtime().read_search_events(
+                    conversations._handle(
+                        db, conversations._workspace(db, search.workspace_id), binding
+                    ),
+                    tuple(item.event_id for item in rows if item.binding_id == binding.id),
+                )
+            event = page_events[binding.id].get(row.event_id)
         except Exception:
             continue
         if event is None:

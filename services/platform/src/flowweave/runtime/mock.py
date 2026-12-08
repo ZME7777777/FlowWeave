@@ -384,6 +384,15 @@ class MockRuntime:
     def read_search_event(self, handle: RuntimeHandle, event_id: str) -> RuntimeEvent | None:
         return self.read_event(handle, event_id)
 
+    def read_search_events(
+        self, handle: RuntimeHandle, event_ids: tuple[str, ...]
+    ) -> dict[str, RuntimeEvent]:
+        return {
+            identity: event
+            for identity in event_ids
+            if (event := self.read_search_event(handle, identity)) is not None
+        }
+
     def search_conversations(
         self, handles: tuple[RuntimeHandle, ...], query: str
     ) -> dict[str, Any]:
