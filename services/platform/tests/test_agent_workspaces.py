@@ -1571,6 +1571,11 @@ def test_conversation_search_scopes_to_selected_work_directories_and_serializes_
         assert result["state"] == "SUCCEEDED"
         assert result["is_partial"] is False
         assert {hit["binding_id"] for hit in result["hits"]} == {selected_conversation["id"]}
+        db.commit()
+        with tenant_user(str(uuid4())), db_session_factory() as other_db:
+            with pytest.raises(DomainError) as hidden_search:
+                conversation_search.status(other_db, item.id, started["id"])
+            assert hidden_search.value.status == 404
 
         with pytest.raises(DomainError) as invalid_scope:
             conversation_search.start(
