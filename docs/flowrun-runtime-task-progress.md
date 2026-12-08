@@ -3,7 +3,7 @@
 > 创建日期：2026-08-21
 > 状态：`FORK LOCAL VERIFIED`
 > 当前执行切片：`NONE`
-> 下一可执行切片：`SEARCH-04C`
+> 下一可执行切片：`SEARCH-04C2`
 > 架构设计：`docs/flowrun-openhands-runtime-design.md`
 > Agent 工作台设计：`docs/agent-workbench-technical-design.md`
 > 子会话设计：`docs/agent-child-conversations-design.md`
@@ -201,10 +201,25 @@ catalog 项由同一对账发现。删除操作在移除原生日志前经同一
 断言未创建会话目录。本片尚无公开搜索 API，未推进 source lock/镜像/线上；
 在线恢复、多 owner 防护和真实崩溃预算门禁留待 SEARCH-04C。
 
-### SEARCH-04C 索引在线恢复与所有权验收 — READY
+### SEARCH-04C 索引在线恢复与所有权验收 — PENDING
 
 依赖 SEARCH-04B2 DONE。补齐在线索引世代恢复、多 owner 隔离、崩溃重启与资源预算验收；
 不得将当前启动失败降级状态当作已可恢复能力。
+拆分 04C1 独占 owner 和 04C2 恢复验收；SEARCH-05 等待 04C2。
+
+### SEARCH-04C1 索引独占 owner 与关闭释放 — DONE
+
+SDK commit `cd5a626967b6f3b4c7975b030b9be6e561a2dd7d` 为 SearchIndexLifecycle
+增加非阻塞 FileLock，覆盖同一持久目录的整个 worker 生命周期；只有实际线程/SQLite 关闭
+后才释放。索引启动失败释放 owner，worker 清除已关闭 executor 引用；非法周期拒绝。
+新增真实文件锁竞争/关闭交接、版本错误启动失败后重新获得 owner 两项测试。
+搜索及 ConversationService 回归合计 **195 passed**，Ruff/diff 检查通过。
+仍未完成在线恢复、跨进程 kill/restart 和预算压力门禁，留待 04C2；未更改 source lock/线上。
+
+### SEARCH-04C2 索引世代恢复与崩溃门禁 — READY
+
+依赖 SEARCH-04C1 DONE。持有独占 owner 后实施损坏/版本不符恢复、旧索引保留和在线世代
+切换，验证实际进程崩溃后的锁回收与重启恢复及资源预算。尚不可宣称索引自动恢复可用。
 
 ### FR-738 Fork 按源会话防重与独立会话并发 — DONE
 
