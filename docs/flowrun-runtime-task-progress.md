@@ -3,7 +3,7 @@
 > 创建日期：2026-08-21
 > 状态：`FORK LOCAL VERIFIED`
 > 当前执行切片：`NONE`
-> 下一可执行切片：`SEARCH-04B`
+> 下一可执行切片：`SEARCH-04B2`
 > 架构设计：`docs/flowrun-openhands-runtime-design.md`
 > Agent 工作台设计：`docs/agent-workbench-technical-design.md`
 > 子会话设计：`docs/agent-child-conversations-design.md`
@@ -165,10 +165,29 @@ diff 检查通过。仅完成存储模块：生命周期调度、在线世代替
 测试发现并修正 join 在续跑登记前提前返回的竞态。不声称完成原生崩溃恢复或在线索引替换。
 未推进 source lock、镜像或线上服务；下一可执行 SEARCH-04B。
 
-### SEARCH-04B 原生生命周期接线与补偿回填 — READY
+### SEARCH-04B 原生生命周期接线与补偿回填 — PENDING
 
 依赖 SEARCH-04A DONE。实现原生持久 EventLog 分块 processor、目录定期对账与 append/fork/
 delete/startup/shutdown 接线。04C 在线恢复依赖本片；验收见搜索实施契约。
+拆为 04B1 持久日志 processor 和 04B2 生命周期接线，父任务等待两片完成。
+
+### SEARCH-04B1 持久 EventLog 分块追赶 — DONE
+
+SDK commit `6194e786f65c137a764b355867b190c7085f3d93` 新增 PersistedLogBackfill，
+只从持久 EventLog 读消息，每批默认 100 个事件，检查协作取消且取消不提交部分批次。
+首正式 event ID 为身份锚点，续写校验 checkpoint 正式 ID，漂移后重置派生索引；
+坏事件计入 gaps，已有 tombstone 禁止回填。真实测试发现原生 Event 默认无时区，按
+原生 event_router 的服务器本地时区语义解释再转 UTC；跨服务器时区迁移的历史时间歧义仍存在。
+
+新增真实 EventLog 文件测试 2 项通过，覆盖分批、续写、追加、预先取消与 tombstone；
+搜索定向套件合计 **52 passed**，Ruff 和 diff 检查通过。仅完成 processor，尚未接入
+服务启停、append 通知、删除事务或周期对账，不声称已完成在线追赶和崩溃恢复。
+未推进 source lock/镜像/线上；下一可执行 SEARCH-04B2。
+
+### SEARCH-04B2 原生服务接线与周期对账 — READY
+
+依赖 SEARCH-04B1 DONE。集成 ConversationService owner、生命周期通知及持久目录对账，
+保证删除先围栏、关闭实际 worker 后再释放所有权；04C 依赖本片。
 
 ### FR-738 Fork 按源会话防重与独立会话并发 — DONE
 
