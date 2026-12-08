@@ -864,6 +864,9 @@ class OpenHandsRuntime:
             if missing_ok and response.status_code == 404:
                 return {"_flowweave_missing": True}
             response.raise_for_status()
+            if response.status_code == 204:
+                outcome = "ok"
+                return {}
             # OpenHands event history can contain persisted terminal or tool
             # output with literal control characters. Accept that JSON lexical
             # compatibility; event pages still undergo identity validation.
@@ -5307,6 +5310,7 @@ class OpenHandsRuntime:
             seen: set[tuple[str, str]] = set()
             cursor: str | None = None
             seen_cursors: set[str] = set()
+            deadline = time.monotonic() + 30.0
             try:
                 while True:
                     params: dict[str, Any] = {"limit": 100}
@@ -5336,6 +5340,22 @@ class OpenHandsRuntime:
                             )
                     cursor = page.get("next_cursor")
                     if not cursor:
+                        if page.get("state") == "RUNNING" and time.monotonic() < deadline:
+                            time.sleep(0.5)
+                            refreshed = self._request("POST", f"{path}/refresh", json={}, **options)
+                            previous_path = path
+                            search_id = str(UUID(refreshed["id"]))
+                            path = f"/api/conversation-searches/{search_id}"
+                            try:
+                                self._request("DELETE", previous_path, **options)
+                            except Exception:
+                                logger.warning("native_search_cleanup_failed")
+                            # Each revision is a separate snapshot, never merge
+                            # old candidate order into a fresh result set.
+                            hits.clear()
+                            seen.clear()
+                            seen_cursors.clear()
+                            continue
                         return {"hits": hits, "is_partial": page.get("completeness") != "COMPLETE"}
                     if not isinstance(cursor, str) or cursor in seen_cursors:
                         raise DomainError("RUNTIME_SEARCH_PROTOCOL_DRIFT", "搜索分页无效", 502)
