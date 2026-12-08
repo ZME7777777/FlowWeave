@@ -3,7 +3,7 @@
 > 创建日期：2026-08-21
 > 状态：`FORK LOCAL VERIFIED`
 > 当前执行切片：`NONE`
-> 下一可执行切片：`SEARCH-04C2B`
+> 下一可执行切片：`SEARCH-04C2B2`
 > 架构设计：`docs/flowrun-openhands-runtime-design.md`
 > Agent 工作台设计：`docs/agent-workbench-technical-design.md`
 > 子会话设计：`docs/agent-child-conversations-design.md`
@@ -233,10 +233,27 @@ Ruff/diff 检查通过。该进程退出测试不等价于索引事务中途 kil
 运行中损坏处理、全量回填完整性、tombstone 跨重建及资源预算压力留待 04C2B。
 未推进 source lock/镜像/线上，下一可执行 SEARCH-04C2B。
 
-### SEARCH-04C2B 运行中世代恢复与预算门禁 — READY
+### SEARCH-04C2B 运行中世代恢复与预算门禁 — PENDING
 
 依赖 SEARCH-04C2A DONE。补齐运行中索引损坏/版本切换后的安全世代与完整性，
 保留删除围栏、正式 checkpoint 对账及实际资源预算验收，不得直接开始 SEARCH-05。
+
+### SEARCH-04C2B1 删除围栏跨重建与损坏恢复路径 — DONE
+
+SDK commit `985bb6188bf1421daebe691fecde9617ab7401b3` 在受保护原生目录用现有
+atomic_write_text 持久记录 UUID 删除围栏，先写 marker 再 tombstone；每次索引打开/重建
+重放 marker，残留会话目录不能被重新索引。仅 SQLite CORRUPT/NOTADB 触发同一 writer
+关闭旧连接、保留 invalid 文件、创建新连接，其他数据库错误不触发破坏性重建。
+新连接由周期 catalog 追赶重填，未实现并发读者的无缝 snapshot 切换。
+
+新增删除围栏跨版本重建及注入 SQLite 损坏码后的连接替换两项测试；搜索和普通会话合计
+**198 passed**，Ruff/diff 通过。损坏码注入不是实际事务中途破坏验证，不宣称资源预算
+和在线世代完整性门禁通过；这些保留在 04C2B2。未更改 source lock/镜像/线上。
+
+### SEARCH-04C2B2 恢复完整性与资源预算验收 — READY
+
+依赖 SEARCH-04C2B1 DONE。验证实际事务异常、重建后全 catalog 追赶、删除 marker
+兼容/缺失边界及读者世代切换，实测日志扫描与取消预算；SEARCH-05 等待本片完成。
 
 ### FR-738 Fork 按源会话防重与独立会话并发 — DONE
 
