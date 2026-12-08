@@ -3,7 +3,7 @@
 > 创建日期：2026-08-21
 > 状态：`FORK LOCAL VERIFIED`
 > 当前执行切片：`NONE`
-> 下一可执行切片：`SEARCH-04`
+> 下一可执行切片：`SEARCH-04B`
 > 架构设计：`docs/flowrun-openhands-runtime-design.md`
 > Agent 工作台设计：`docs/agent-workbench-technical-design.md`
 > 子会话设计：`docs/agent-child-conversations-design.md`
@@ -145,10 +145,30 @@ diff 检查通过。仅完成存储模块：生命周期调度、在线世代替
 完整分页仍分别属于 SEARCH-04/05，不将候选查询作为公开搜索 API 或可发布能力。
 未更新 source lock、镜像、平台和线上；下一可执行 SEARCH-04。
 
-### SEARCH-04 原生索引生命周期与后台补偿 — READY
+### SEARCH-04 原生索引生命周期与后台补偿 — PENDING
 
 依赖 SEARCH-03 DONE。接线 append/fork/delete/startup/shutdown、低优先级有界调度、
 补偿回填、在线索引世代恢复及取消预算；真实崩溃/重启和资源释放验证见实施契约。
+恢复核对发现该边界包含调度所有权、原生生命周期接线和在线世代恢复，拆为 04A/04B/04C。
+本父条目仅记录拆分，不代表完成；05 依赖 04C 完成。
+
+### SEARCH-04A 有界索引后台任务所有者 — DONE
+
+依赖 SEARCH-03 DONE。SDK commit `9d0576dcadb49f8cf09f22899021c51288e9079e`
+新增 SearchIndexWorker：单线程创建/使用/关闭 SQLite 连接，有限队列、同会话 dirty 合并、
+批次续跑、失败隔离及仅错误类型日志。队列满返回拒绝，由后续目录对账补偿；关闭停止
+接收并设置协作取消信号，等实际批次返回后才关闭连接，调用方取消不提前释放线程。
+批次必须有界并检查 stop；目录扫描、EventLog processor 与生命周期接线留待 04B。
+
+验收新增 4 项真实线程/SQLite 测试，通过队列容量与合并、连续批次、取消关闭等待实际线程、
+单批失败不中断 worker；搜索定向套件合计 **50 passed**，Ruff 和 diff 检查通过。
+测试发现并修正 join 在续跑登记前提前返回的竞态。不声称完成原生崩溃恢复或在线索引替换。
+未推进 source lock、镜像或线上服务；下一可执行 SEARCH-04B。
+
+### SEARCH-04B 原生生命周期接线与补偿回填 — READY
+
+依赖 SEARCH-04A DONE。实现原生持久 EventLog 分块 processor、目录定期对账与 append/fork/
+delete/startup/shutdown 接线。04C 在线恢复依赖本片；验收见搜索实施契约。
 
 ### FR-738 Fork 按源会话防重与独立会话并发 — DONE
 

@@ -103,8 +103,10 @@ checkpoint 仅与对应索引文档在同一 SQLite 事务内推进；漏通知�
 | SEARCH-01 | 无 | 本契约与跟踪；文档检查、迁移 head 核对 |
 | SEARCH-02 | 01 | SDK baseline 原生模型、统一文本提取、Unicode 匹配范围；模型与语义测试；不提前声明 capability |
 | SEARCH-03 | 02 | SQLite 索引、短词兼容、事务 checkpoint、损坏恢复；真实文件索引测试 |
-| SEARCH-04 | 03 | append/fork/delete/startup/shutdown 接线、补偿回填、取消与预算；崩溃和重启测试 |
-| SEARCH-05 | 04 | 原生 API、权限、revision/cursor、部分结果、typed client、OpenAPI；真实 TCP 契约；此时才声明 capability |
+| SEARCH-04A | 03 | 单线程索引 owner、有界通知合并、批次续跑、关闭等待真实线程 |
+| SEARCH-04B | 04A | append/fork/delete/startup/shutdown 接线、持久 EventLog 补偿回填与预算 |
+| SEARCH-04C | 04B | 在线索引世代恢复、真实崩溃/重启与资源释放验收 |
+| SEARCH-05 | 04C | 原生 API、权限、revision/cursor、部分结果、typed client、OpenAPI；真实 TCP 契约；此时才声明 capability |
 | SEARCH-06 | 05 | 固定 SDK commit/archive/source lock、实际 arm64/amd64 镜像与 contract probe；不把本地验证声称为已同步线上 |
 | SEARCH-07 | 06 | FlowWeave runtime/base.py、openhands.py、mock.py：正式批量搜索与 capability 校验；范围外结果拒绝 |
 | SEARCH-08 | 07 | application/search.py、模型/迁移/RLS：按 Session 调用、短 DB 事务、持久 locator、部分失败与批量读取；隔离 PostgreSQL 验证 |
