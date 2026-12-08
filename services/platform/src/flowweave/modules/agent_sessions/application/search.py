@@ -268,31 +268,54 @@ def _hits(
     rows = rows[:limit]
     results: list[dict[str, Any]] = []
     page_events: dict[str, dict[str, Any]] = {}
-    for row in rows:
+    prepared: dict[str, tuple[Any, tuple[str, ...]]] = {}
+    row_keys = [(row.binding_id, row.event_id) for row in rows]
+    next_cursor = _hit_cursor(rows[-1]) if has_more and rows else None
+    workspace_id = search.workspace_id
+    needle = search.query
+    for bound_id, _ in row_keys:
+        if bound_id in prepared:
+            continue
         binding = db.scalar(
             select(AgentConversationBinding).where(
-                AgentConversationBinding.id == row.binding_id,
-                AgentConversationBinding.workspace_id == search.workspace_id,
+                AgentConversationBinding.id == bound_id,
+                AgentConversationBinding.workspace_id == workspace_id,
+                AgentConversationBinding.lifecycle == "ACTIVE",
+                ordinary_conversation_clause(),
+            )
+        )
+        if binding is not None:
+            prepared[bound_id] = (
+                conversations._handle(db, conversations._workspace(db, workspace_id), binding),
+                tuple(event_id for candidate_id, event_id in row_keys if candidate_id == bound_id),
+            )
+    # Release the checked-out connection before external batch reads. The lane
+    # still owns this worker until all reads and the final authorization finish.
+    db.commit()
+    for bound_id, (handle, event_ids) in prepared.items():
+        try:
+            page_events[bound_id] = get_runtime().read_search_events(handle, event_ids)
+        except Exception:
+            page_events[bound_id] = {}
+    for bound_id, event_id in row_keys:
+        binding = db.scalar(
+            select(AgentConversationBinding).where(
+                AgentConversationBinding.id == bound_id,
+                AgentConversationBinding.workspace_id == workspace_id,
                 AgentConversationBinding.lifecycle == "ACTIVE",
                 ordinary_conversation_clause(),
             )
         )
         if binding is None:
             continue
-        try:
-            # Rendering durable search hits must remain on the same
-            # deliberately low-priority Runtime path as the scan itself. It
-            # must never spend an interactive hydration read slot.
-            if binding.id not in page_events:
-                page_events[binding.id] = get_runtime().read_search_events(
-                    conversations._handle(
-                        db, conversations._workspace(db, search.workspace_id), binding
-                    ),
-                    tuple(item.event_id for item in rows if item.binding_id == binding.id),
-                )
-            event = page_events[binding.id].get(row.event_id)
-        except Exception:
+        frozen = prepared.get(bound_id)
+        if (
+            frozen is None
+            or conversations._handle(db, conversations._workspace(db, workspace_id), binding)
+            != frozen[0]
+        ):
             continue
+        event = page_events.get(bound_id, {}).get(event_id)
         if event is None:
             continue
         raw_content = event.payload.get("content")
@@ -303,19 +326,19 @@ def _hits(
         )
         if not isinstance(content, str) or not content.strip():
             continue
-        if search.query.casefold() not in content.casefold():
+        if needle.casefold() not in content.casefold():
             continue
         results.append(
             {
                 "binding_id": binding.id,
-                "event_id": row.event_id,
+                "event_id": event_id,
                 "title": binding.display_title or "未命名会话",
                 "content": content,
                 "timestamp": event.payload.get("timestamp"),
                 "source": event.payload.get("source"),
             }
         )
-    return results, _hit_cursor(rows[-1]) if has_more and rows else None
+    return results, next_cursor
 
 
 def _event_occurred_at(event_timestamp: object) -> datetime | None:
