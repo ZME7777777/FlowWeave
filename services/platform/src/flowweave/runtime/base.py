@@ -910,6 +910,10 @@ class RuntimePort(Protocol):
 
     def read_search_event(self, handle: RuntimeHandle, event_id: str) -> RuntimeEvent | None: ...
 
+    def search_conversations(
+        self, handles: tuple[RuntimeHandle, ...], query: str
+    ) -> dict[str, Any]: ...
+
     def search_message_events(
         self, handle: RuntimeHandle, query: str
     ) -> RuntimeMessageSearchResult: ...

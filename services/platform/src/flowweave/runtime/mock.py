@@ -384,6 +384,22 @@ class MockRuntime:
     def read_search_event(self, handle: RuntimeHandle, event_id: str) -> RuntimeEvent | None:
         return self.read_event(handle, event_id)
 
+    def search_conversations(
+        self, handles: tuple[RuntimeHandle, ...], query: str
+    ) -> dict[str, Any]:
+        return {
+            "hits": [
+                {
+                    "conversation_id": handle.conversation_id,
+                    "event_id": event.cursor,
+                    "timestamp": event.payload.get("timestamp"),
+                }
+                for handle in handles
+                for event in self.search_message_events(handle, query).events
+            ],
+            "is_partial": False,
+        }
+
     def search_message_events(
         self, handle: RuntimeHandle, query: str
     ) -> RuntimeMessageSearchResult:

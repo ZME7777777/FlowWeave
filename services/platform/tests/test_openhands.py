@@ -1888,6 +1888,38 @@ def test_openhands_keeps_initial_message_and_process_events_on_active_branch(
     ]
 
 
+def test_openhands_session_search_scope_and_native_pages(openhands_settings, monkeypatch):
+    runtime = OpenHandsRuntime(openhands_settings)
+    handle = _handle()
+    calls = []
+
+    def request(method, path, **kwargs):
+        calls.append((method, path))
+        if path == "/server_info":
+            return {"capabilities": ["conversation_session_search_v1"]}
+        if method == "POST":
+            return {"id": "00000000-0000-0000-0000-000000000001"}
+        if method == "DELETE":
+            return {}
+        return {
+            "items": [
+                {
+                    "conversation_id": handle.conversation_id,
+                    "event_id": "formal-event",
+                    "timestamp": None,
+                }
+            ],
+            "next_cursor": None,
+            "completeness": "PARTIAL",
+        }
+
+    monkeypatch.setattr(runtime, "_request", request)
+    result = runtime.search_conversations((handle,), "needle")
+    assert result["is_partial"]
+    assert result["hits"][0]["event_id"] == "formal-event"
+    assert sum(method == "POST" for method, _ in calls) == 1
+
+
 def test_openhands_searches_native_message_events_with_body_pagination(
     openhands_settings, monkeypatch
 ):

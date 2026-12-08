@@ -149,9 +149,7 @@ _DIAGNOSTIC_EVENT_CACHE_LIMIT = 2_048
 _SAFE_DIAGNOSTIC_TOKEN = re.compile(r"^[A-Za-z0-9_.:-]{1,200}$")
 _SAFE_DIAGNOSTIC_MODEL = re.compile(r"^[A-Za-z0-9_.:/-]{1,200}$")
 _LLM_TOOL_NAME_PATTERN = re.compile(r"^[a-zA-Z0-9_.-]+$")
-_LLM_TOOL_NAME_ERROR = re.compile(
-    r"Invalid ['\"]tools\[(?P<index>\d+)\]\.name['\"]", re.IGNORECASE
-)
+_LLM_TOOL_NAME_ERROR = re.compile(r"Invalid ['\"]tools\[(?P<index>\d+)\]\.name['\"]", re.IGNORECASE)
 _SAFE_ERROR_CODE = re.compile(r"^(?:[A-Z][A-Za-z0-9]*(?:Error|Exception)|[A-Z][A-Z0-9_]{2,80})$")
 _EMPTY_RESPONSE_CORRECTIVE_NUDGE = (
     "Your last response did not include a function call or a message. "
@@ -5271,6 +5269,82 @@ class OpenHandsRuntime:
                 background=True,
                 timeout=self.settings.runtime_background_search_page_timeout_seconds,
             )
+
+    def search_conversations(
+        self, handles: tuple[RuntimeHandle, ...], query: str
+    ) -> dict[str, Any]:
+        if not handles:
+            return {"hits": [], "is_partial": False}
+        first = handles[0]
+        base_url = self._base_url_for_handle(first)
+        key = self._session_key_for_handle(first)
+        if any(self._base_url_for_handle(handle) != base_url for handle in handles):
+            raise DomainError("RUNTIME_SEARCH_SCOPE_INVALID", "搜索范围跨运行环境", 422)
+        ids = {handle.conversation_id for handle in handles}
+        options = {
+            "base_url": base_url,
+            "session_api_key": key,
+            "background": True,
+            "timeout": 10.0,
+        }
+        info = self._request("GET", "/server_info", **options)
+        if "conversation_session_search_v1" not in info.get("capabilities", []):
+            raise DomainError(
+                "RUNTIME_CONVERSATION_SEARCH_UNSUPPORTED",
+                "当前运行环境尚未支持新版会话搜索，请升级运行环境",
+                409,
+            )
+        with self._background_search_bulkhead(first):
+            status = self._request(
+                "POST",
+                "/api/conversation-searches",
+                json={"conversation_ids": sorted(ids), "query": query},
+                **options,
+            )
+            search_id = str(UUID(status["id"]))
+            path = f"/api/conversation-searches/{search_id}"
+            hits: list[dict[str, Any]] = []
+            seen: set[tuple[str, str]] = set()
+            cursor: str | None = None
+            seen_cursors: set[str] = set()
+            try:
+                while True:
+                    params: dict[str, Any] = {"limit": 100}
+                    if cursor:
+                        params["cursor"] = cursor
+                    page = self._request("GET", f"{path}/results", params=params, **options)
+                    for hit in page.get("items", []):
+                        conversation_id = hit.get("conversation_id")
+                        event_id = hit.get("event_id")
+                        if (
+                            conversation_id not in ids
+                            or not isinstance(event_id, str)
+                            or not event_id
+                        ):
+                            raise DomainError(
+                                "RUNTIME_SEARCH_PROTOCOL_DRIFT", "搜索结果身份不匹配", 502
+                            )
+                        identity = (conversation_id, event_id)
+                        if identity not in seen:
+                            seen.add(identity)
+                            hits.append(
+                                {
+                                    "conversation_id": conversation_id,
+                                    "event_id": event_id,
+                                    "timestamp": hit.get("timestamp"),
+                                }
+                            )
+                    cursor = page.get("next_cursor")
+                    if not cursor:
+                        return {"hits": hits, "is_partial": page.get("completeness") != "COMPLETE"}
+                    if not isinstance(cursor, str) or cursor in seen_cursors:
+                        raise DomainError("RUNTIME_SEARCH_PROTOCOL_DRIFT", "搜索分页无效", 502)
+                    seen_cursors.add(cursor)
+            finally:
+                try:
+                    self._request("DELETE", path, **options)
+                except Exception:
+                    logger.warning("native_search_cleanup_failed")
 
     def search_message_events(
         self, handle: RuntimeHandle, query: str
