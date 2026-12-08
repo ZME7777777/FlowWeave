@@ -5301,6 +5301,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   const [conversationSearchOpen, setConversationSearchOpen] = useState(false);
   const [conversationSearchSubmitting, setConversationSearchSubmitting] = useState(false);
   const conversationSearchSubmission = useRef(false);
+  const conversationSearchOwner = useRef('');
   const [conversationSearchId, setConversationSearchId] = useState<string>();
   const [conversationSearchCursor, setConversationSearchCursor] = useState<string>();
   const [conversationSearchHits, setConversationSearchHits] = useState<NonNullable<AgentConversationSearch['hits']>>([]);
@@ -5561,6 +5562,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     ));
   }, [localProjectionQueryKey, projectionIdentity, queryClient]);
   const conversationSearchSupported = Boolean(api.startConversationSearch && api.conversationSearch);
+  conversationSearchOwner.current = `${projectionIdentity}:${host.id}:${workspace?.id ?? ''}`;
   const conversationSearchQuery = useQuery<AgentConversationSearch>({
     queryKey: sessionQueryKey(host, 'conversation-search', workspace?.id, conversationSearchId, conversationSearchCursor),
     queryFn: () => api.conversationSearch!(workspace!.id, conversationSearchId!, conversationSearchCursor),
@@ -11505,12 +11507,15 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     if (!workspace || !api.startConversationSearch || conversationSearchSubmission.current) return;
     conversationSearchSubmission.current = true;
     setConversationSearchSubmitting(true);
+    const owner = conversationSearchOwner.current;
     void api.startConversationSearch(workspace.id, query, scope.workDirectoryIds, scope.includeRoot).then(search => {
+      if (conversationSearchOwner.current !== owner) return;
       setConversationSearchId(search.id);
       setConversationSearchCursor(undefined);
       setConversationSearchHits([]);
       setConversationSearchOpen(true);
     }).catch(reason => {
+      if (conversationSearchOwner.current !== owner) return;
       setOperationError(reason instanceof Error ? reason : new Error('无法开始会话搜索'));
     }).finally(() => {
       conversationSearchSubmission.current = false;
