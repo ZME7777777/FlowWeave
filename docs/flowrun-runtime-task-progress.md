@@ -3,7 +3,7 @@
 > 创建日期：2026-08-21
 > 状态：`FORK LOCAL VERIFIED`
 > 当前执行切片：`NONE`
-> 下一可执行切片：`SEARCH-04C2B2`
+> 下一可执行切片：`SEARCH-05`
 > 架构设计：`docs/flowrun-openhands-runtime-design.md`
 > Agent 工作台设计：`docs/agent-workbench-technical-design.md`
 > 子会话设计：`docs/agent-child-conversations-design.md`
@@ -250,10 +250,24 @@ atomic_write_text 持久记录 UUID 删除围栏，先写 marker 再 tombstone�
 **198 passed**，Ruff/diff 通过。损坏码注入不是实际事务中途破坏验证，不宣称资源预算
 和在线世代完整性门禁通过；这些保留在 04C2B2。未更改 source lock/镜像/线上。
 
-### SEARCH-04C2B2 恢复完整性与资源预算验收 — READY
+### SEARCH-04C2B2 恢复完整性与协作批次预算 — DONE
 
-依赖 SEARCH-04C2B1 DONE。验证实际事务异常、重建后全 catalog 追赶、删除 marker
-兼容/缺失边界及读者世代切换，实测日志扫描与取消预算；SEARCH-05 等待本片完成。
+依赖 SEARCH-04C2B1 DONE。SDK commit `8e75873c33c9139c5516d8afb9427d062bc18d00`
+增加默认 250ms 协作批次预算，事件间检查并提交已完成前缀；取消时不提交部分批次。
+真实独立进程在 BEGIN/UPDATE 后 os._exit，重开验证未提交元数据回滚；五会话重建后
+全 catalog 命中恢复，极短预算逐事件让出后 checkpoint 连续且无 gaps。
+新增 3 项，搜索及普通会话回归 **201 passed**，Ruff/diff 通过。
+
+预算仅在事件间协作检查，不强制中断 EventLog 初始化枚举或单次文件 I/O；未进行 576
+会话规模资源压力验收，后续 SEARCH-10 保留。当前只有单 writer，无并发查询读者，
+reader snapshot/世代切换随 SEARCH-05 的正式查询与 revision 一并验证，不在本片虚假验收。
+既有删除 marker 缺失时不能恢复历史删除事实；未来查询必须复验 catalog/lifecycle，
+不能仅凭索引决定可见性。source lock/镜像/线上未变。下一可执行 SEARCH-05。
+
+### SEARCH-05 原生搜索 API 与结果快照 — READY
+
+依赖 SEARCH-04C2B2 DONE。实现正式权限、查询快照/revision、稳定 cursor、完整性、
+并发读者世代边界及 TypeScript/OpenAPI；真实 HTTP 验收后才声明 capability。
 
 ### FR-738 Fork 按源会话防重与独立会话并发 — DONE
 

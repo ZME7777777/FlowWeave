@@ -109,7 +109,7 @@ checkpoint 仅与对应索引文档在同一 SQLite 事务内推进；漏通知�
 | SEARCH-04C1 | 04B2 | 索引跨进程独占 owner 与失败/关闭释放 |
 | SEARCH-04C2A | 04C1 | 独占 owner 下启动重建与异常进程退出后的接管 |
 | SEARCH-04C2B1 | 04C2A | 持久删除围栏与单 writer 损坏恢复路径 |
-| SEARCH-04C2B2 | 04C2B1 | 实际恢复完整性、读者世代与资源预算验收 |
+| SEARCH-04C2B2 | 04C2B1 | 实际事务退出恢复、全 catalog 回填与协作批次预算；并发读者世代随 05 验收 |
 | SEARCH-05 | 04C2B2 | 原生 API、权限、revision/cursor、部分结果、typed client、OpenAPI；真实 TCP 契约；此时才声明 capability |
 | SEARCH-06 | 05 | 固定 SDK commit/archive/source lock、实际 arm64/amd64 镜像与 contract probe；不把本地验证声称为已同步线上 |
 | SEARCH-07 | 06 | FlowWeave runtime/base.py、openhands.py、mock.py：正式批量搜索与 capability 校验；范围外结果拒绝 |
