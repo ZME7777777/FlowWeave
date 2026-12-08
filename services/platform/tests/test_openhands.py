@@ -1888,6 +1888,29 @@ def test_openhands_keeps_initial_message_and_process_events_on_active_branch(
     ]
 
 
+@pytest.mark.parametrize("capability,foreign", [(False, False), (True, True)])
+def test_native_search_rejects_unsupported_or_foreign_results(
+    openhands_settings, monkeypatch, capability, foreign
+):
+    runtime = OpenHandsRuntime(openhands_settings)
+
+    def request(method, path, **kwargs):
+        if path == "/server_info":
+            return {"capabilities": ["conversation_session_search_v1"] if capability else []}
+        if method == "POST":
+            return {"id": "00000000-0000-0000-0000-000000000001"}
+        if method == "DELETE":
+            return {}
+        return {"items": [{"conversation_id": "foreign", "event_id": "event"}]}
+
+    monkeypatch.setattr(runtime, "_request", request)
+    with pytest.raises(DomainError) as error:
+        runtime.search_conversations((_handle(),), "needle")
+    assert error.value.code == (
+        "RUNTIME_SEARCH_PROTOCOL_DRIFT" if foreign else "RUNTIME_CONVERSATION_SEARCH_UNSUPPORTED"
+    )
+
+
 def test_openhands_session_search_scope_and_native_pages(openhands_settings, monkeypatch):
     runtime = OpenHandsRuntime(openhands_settings)
     handle = _handle()
