@@ -3,7 +3,7 @@
 > 创建日期：2026-08-21
 > 状态：`FORK LOCAL VERIFIED`
 > 当前执行切片：`NONE`
-> 下一可执行切片：`SEARCH-05D`
+> 下一可执行切片：`SEARCH-07`
 > 架构设计：`docs/flowrun-openhands-runtime-design.md`
 > Agent 工作台设计：`docs/agent-workbench-technical-design.md`
 > 子会话设计：`docs/agent-child-conversations-design.md`
@@ -305,19 +305,38 @@ baseline 相对发布 schema 的无关漂移。`6f67550` 登记 F36 路由归属
 通过，F36 配方 1 passed，已停止隔离服务且确认端口关闭。不声明 capability：发布前
 仍须完成 05D，不能将上述测试视为完整原生搜索能力完成。
 
-### SEARCH-05D 查询进度、完整性与发布契约收口 — READY
+### SEARCH-05D 查询进度、完整性与发布契约收口 — DONE
 
 依赖 05B/05C DONE。补齐首次索引 pending 的任务追赶状态、零消息会话完整性、查询
 总预算（包括 EventLog 复验/覆盖检查）、页读取失效完整性计数、真实正向 CLI 配方及
 认证/资源边界复核；验证后才动态声明 capability。05 的旧表格依赖由本片收口，
 SEARCH-06/07 不得越过此门禁。当前 API 处于未声明能力的开发状态。
+后续 SDK `21ee39e`、`d808536`、`5c70de8`、`6b22fb1` 完成空日志/pending 区分、共享
+查询预算、全部不可用失败、排队读取返回前范围复核及稳定错误码；`4433ea4` 仅在原生
+index owner 成功启动时动态声明 conversation_session_search_v1。F36 正向无模型配方
+验证持久用户消息命中、locator 删除后 410；map run 两项通过。查询/普通会话 146 passed，
+额外工具日志回归 2 passed。大规模性能和单次不可中断 I/O 边界仍由 SEARCH-10 量化。
 
-### SEARCH-06 固定镜像门禁环境记录 — PENDING
+### SEARCH-06 固定镜像本地验证 — DONE
 
 本机 OrbStack/default/desktop-linux 三个 Docker context 均无法连接 daemon。
 verify-agent-server capabilities 同样报告 docker=false。实际 arm64/amd64 镜像构建与
 contract probe 未执行，不更新 source lock 或线上 Runtime。缺少 DeepSeek key，模型
 依赖的技能配方未运行；只读搜索已有本地正式 EventLog/TCP 验证不替代完整技能验收。
+后续启动 OrbStack 后 Docker 恢复。SDK 固定为 `4433ea47179e297e413da7ce8ac63b70fd490d78`，
+归档 SHA-256 `eaa0cc07f8e7980d5929a94497d16d85f2e6fc55ec54a3f4087c4806de2a32b9`；
+lock/Dockerfile/build identity/provenance/contract expected 同步，四包仍 1.58.2。
+完整 arm64/amd64 镜像构建均通过既有契约、安全与 Chromium 探针，新增 search_check.py
+在两架构镜像内验证正式 EventLog 中文短词、分页与重启，均 PASS（网络隔离，无模型调用）。
+本地镜像身份 arm64 `sha256:8a440178cf5b3a6ab6a880173dc48400ea72c8f216769eef0c46deea6e89d395`，
+amd64 `sha256:0579f7b03f8cdf3e9348581a9760a319dd19b41c5929454d8999b7bee47c232a`。
+仅本地基线完成：线上独立 Workspace generation replacement 及原会话恢复尚未执行，
+不能声称已同步线上。下一可执行 SEARCH-07。
+
+### SEARCH-07 平台原生跨会话 Runtime 适配 — READY
+
+依赖 SEARCH-06 DONE。正式批量请求/分页/refresh 与能力协商，按 runtime/session 隔离，
+范围外 conversation ID 拒绝；不静默回退旧逐会话扫描。
 
 ### FR-738 Fork 按源会话防重与独立会话并发 — DONE
 
