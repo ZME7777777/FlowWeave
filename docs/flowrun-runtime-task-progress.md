@@ -3,7 +3,7 @@
 > 创建日期：2026-08-21
 > 状态：`FORK LOCAL VERIFIED`
 > 当前执行切片：`NONE`
-> 下一可执行切片：`SEARCH-04C2`
+> 下一可执行切片：`SEARCH-04C2B`
 > 架构设计：`docs/flowrun-openhands-runtime-design.md`
 > Agent 工作台设计：`docs/agent-workbench-technical-design.md`
 > 子会话设计：`docs/agent-child-conversations-design.md`
@@ -216,10 +216,27 @@ SDK commit `cd5a626967b6f3b4c7975b030b9be6e561a2dd7d` 为 SearchIndexLifecycle
 搜索及 ConversationService 回归合计 **195 passed**，Ruff/diff 检查通过。
 仍未完成在线恢复、跨进程 kill/restart 和预算压力门禁，留待 04C2；未更改 source lock/线上。
 
-### SEARCH-04C2 索引世代恢复与崩溃门禁 — READY
+### SEARCH-04C2 索引世代恢复与崩溃门禁 — PENDING
 
 依赖 SEARCH-04C1 DONE。持有独占 owner 后实施损坏/版本不符恢复、旧索引保留和在线世代
 切换，验证实际进程崩溃后的锁回收与重启恢复及资源预算。尚不可宣称索引自动恢复可用。
+拆为启动恢复 04C2A 与运行中世代/预算 04C2B，05 等待后者。
+
+### SEARCH-04C2A 启动索引恢复与进程异常接管 — DONE
+
+SDK commit `c6e05a24b84ec019dffa2a4e9f56df9d0725b2d7` 为 worker 注入受控 opener，
+生命周期在独占 owner 下捕获 IndexNeedsRebuild，保留 invalid 原文件并重新创建派生索引，
+由现有 catalog 对账回填。普通 worker 默认 opener 不自动移动任何文件。
+真实独立 Python 进程启动 lifecycle 后 os._exit(17)，新 owner 成功接管并读取原索引；
+版本不符重建保留旧文件且后续重启不再次归档。搜索与普通会话回归 **196 passed**，
+Ruff/diff 检查通过。该进程退出测试不等价于索引事务中途 kill 或在线读者世代切换。
+运行中损坏处理、全量回填完整性、tombstone 跨重建及资源预算压力留待 04C2B。
+未推进 source lock/镜像/线上，下一可执行 SEARCH-04C2B。
+
+### SEARCH-04C2B 运行中世代恢复与预算门禁 — READY
+
+依赖 SEARCH-04C2A DONE。补齐运行中索引损坏/版本切换后的安全世代与完整性，
+保留删除围栏、正式 checkpoint 对账及实际资源预算验收，不得直接开始 SEARCH-05。
 
 ### FR-738 Fork 按源会话防重与独立会话并发 — DONE
 
