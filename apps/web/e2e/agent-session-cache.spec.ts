@@ -4743,7 +4743,8 @@ test('Opening an unread conversation keeps it read when an older list request fi
   await expect(unreadMarker).toHaveCount(0);
 });
 
-test('Conversation sidebar opens an activity session without changing its scroll position or groups', async ({ page }) => {
+for (const searchOnly of [true, false]) {
+test(searchOnly ? 'Native conversation search opens and highlights a formal result' : 'Conversation sidebar opens an activity session without changing its scroll position or groups', async ({ page }) => {
   let authenticated = false;
   const runningConversationPossiblyStuck = true;
   const workspace = { id: 'sidebar-workspace', display_name: '侧栏工作区', desired_state: 'RUNNING', updated_at: now };
@@ -4870,6 +4871,16 @@ test('Conversation sidebar opens an activity session without changing its scroll
 
   await page.goto('/');
   await login(page);
+  await page.goto('/agent/conversations/sidebar-root-unread');
+
+  // Verify search directly before the unrelated sidebar layout assertions.
+  await page.getByRole('button', { name: '搜索会话' }).click();
+  await page.getByLabel('搜索会话内容').fill('精准定位');
+  await page.getByLabel('搜索会话内容').press('Enter');
+  await page.getByRole('dialog').getByRole('button', { name: /搜索目标会话/ }).click();
+  await expect(page).toHaveURL(/\/agent\/conversations\/sidebar-search-target$/);
+  await expect(page.locator('[data-conversation-event-id="sidebar-search-event"]')).toHaveClass(/conversation-search-target/);
+  if (searchOnly) return;
   await page.goto('/agent/conversations/sidebar-root-unread');
 
   const sidebarList = page.locator('.agent-workbench-list');
@@ -5005,6 +5016,7 @@ test('Conversation sidebar opens an activity session without changing its scroll
   await expect(page).toHaveURL(/\/agent\/conversations\/sidebar-search-target$/);
   await expect(page.locator('[data-conversation-event-id="sidebar-search-event"]')).toHaveClass(/conversation-search-target/);
 });
+}
 
 test('Agent session exits the first-screen gate when hydration never settles', async ({ page }) => {
   let authenticated = false;

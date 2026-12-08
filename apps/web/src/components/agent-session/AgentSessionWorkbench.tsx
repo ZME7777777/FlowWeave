@@ -870,7 +870,8 @@ function conversationSearchSnippet(content: string, query: string): string {
   return (start ? '…' : '') + text.slice(start, end) + (end < text.length ? '…' : '');
 }
 
-function ConversationSearchDialog({ search, hits, hasMore, workDirectories, rootLabel, onClose, onSubmit, onLoadMore, submitting, loadingMore, onOpenHit }: {
+function ConversationSearchDialog({ search, hits, hasMore, workDirectories, rootLabel, onClose, onSubmit, onLoadMore, submitting, loadingMore, error, onOpenHit }: {
+  error?: string;
   search?: AgentConversationSearch;
   hits: AgentConversationSearch['hits'];
   hasMore: boolean;
@@ -948,6 +949,7 @@ function ConversationSearchDialog({ search, hits, hasMore, workDirectories, root
       </fieldset>
       <header><div><span className="eyebrow">CONVERSATION SEARCH</span><h2 id="agent-conversation-search-title">{search ? '“' + search.query + '”' : '搜索会话'}</h2></div>{running && <span className="agent-conversation-search-state running"><LoaderCircle size={13}/>后台搜索中</span>}{state === 'SUCCEEDED' && <span className="agent-conversation-search-state done"><Check size={13}/>{search?.is_partial ? '已返回最近结果' : '已完成'}</span>}{state === 'FAILED' && <span className="agent-conversation-search-state failed">搜索失败</span>}</header>
       <div className="agent-conversation-search-results">
+        {error && <p role="alert">{error}</p>}
         {!search && <p>输入关键词并按回车。关闭窗口不会取消后台搜索。</p>}
         {running && <p>正在逐个搜索所选工作区会话的原生消息记录。你可以关闭窗口，完成后从左上角按钮重新打开结果。</p>}
         {state === 'FAILED' && <p>{search?.failure_summary || '搜索无法完成，请重新搜索。'}</p>}
@@ -5297,10 +5299,13 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   const [workspaceSessionConfigurationScope, setWorkspaceSessionConfigurationScope] = useState<string | null | undefined>(undefined);
   const [workspacePathCopied, setWorkspacePathCopied] = useState(false);
   const [conversationSearchOpen, setConversationSearchOpen] = useState(false);
+  const [conversationSearchSubmitting, setConversationSearchSubmitting] = useState(false);
+  const conversationSearchSubmission = useRef(false);
   const [conversationSearchId, setConversationSearchId] = useState<string>();
   const [conversationSearchCursor, setConversationSearchCursor] = useState<string>();
   const [conversationSearchHits, setConversationSearchHits] = useState<NonNullable<AgentConversationSearch['hits']>>([]);
   const [conversationSearchTargetEventId, setConversationSearchTargetEventId] = useState<string>();
+  const conversationSearchTargetBindingId = useRef<string | undefined>(undefined);
   const [searchTargetRetry, setSearchTargetRetry] = useState(0);
   const [inConversationSearchLocation, setInConversationSearchLocation] = useState<ConversationSearchLocation>();
   const [conversationReferenceTarget, setConversationReferenceTarget] = useState<AgentConversationReference>();
@@ -8024,6 +8029,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   const searchTargetAttempts = useRef(0);
   useEffect(() => {
     if (!conversationSearchTargetEventId || !selected) { searchTargetAttempts.current = 0; return; }
+    if (conversationSearchTargetBindingId.current && conversationSearchTargetBindingId.current !== selected.id) return;
     const targetEventId = conversationSearchTargetEventId;
     const target = Array.from(document.querySelectorAll<HTMLElement>('[data-conversation-event-id]')).find(
       item => item.dataset.conversationEventId === targetEventId,
@@ -8033,7 +8039,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       void revealHistoryThrough(targetEventId);
       // The target can be inside a folded process that opens a render later, which changes
       // no event data, so nothing would call this effect again. Look again shortly, bounded.
-      if (searchTargetAttempts.current >= 20) { searchTargetAttempts.current = 0; setConversationSearchTargetEventId(undefined); return; }
+      if (searchTargetAttempts.current >= 200) { searchTargetAttempts.current = 0; setConversationSearchTargetEventId(undefined); return; }
       searchTargetAttempts.current += 1;
       const retry = window.setTimeout(() => setSearchTargetRetry(count => count + 1), 50);
       return () => window.clearTimeout(retry);
@@ -11496,7 +11502,9 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     ? workDirectories.find(directory => directory.id === item.work_directory_id)?.display_name ?? '未知工作区'
     : workDirectoriesQuery.data?.root.display_name ?? '根工作区';
   const startConversationSearch = (query: string, scope: { workDirectoryIds?: string[]; includeRoot: boolean }) => {
-    if (!workspace || !api.startConversationSearch) return;
+    if (!workspace || !api.startConversationSearch || conversationSearchSubmission.current) return;
+    conversationSearchSubmission.current = true;
+    setConversationSearchSubmitting(true);
     void api.startConversationSearch(workspace.id, query, scope.workDirectoryIds, scope.includeRoot).then(search => {
       setConversationSearchId(search.id);
       setConversationSearchCursor(undefined);
@@ -11504,9 +11512,13 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       setConversationSearchOpen(true);
     }).catch(reason => {
       setOperationError(reason instanceof Error ? reason : new Error('无法开始会话搜索'));
+    }).finally(() => {
+      conversationSearchSubmission.current = false;
+      setConversationSearchSubmitting(false);
     });
   };
   const openConversationSearchHit = (bindingId: string, eventId: string) => {
+    conversationSearchTargetBindingId.current = bindingId;
     setConversationSearchTargetEventId(eventId);
     setConversationSearchOpen(false);
     selectConversation(bindingId, { revealSidebar: true });
@@ -11630,7 +11642,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
         onStatus={() => undefined}
       />
     ))}
-    {conversationSearchOpen && <ConversationSearchDialog search={conversationSearchQuery.data} hits={conversationSearchHits} hasMore={Boolean(conversationSearchQuery.data?.next_cursor)} workDirectories={workDirectories} rootLabel={workDirectoriesQuery.data?.root.display_name ?? '根工作区'} onClose={() => setConversationSearchOpen(false)} onSubmit={startConversationSearch} onLoadMore={() => { if (conversationSearchQuery.data?.next_cursor) setConversationSearchCursor(conversationSearchQuery.data.next_cursor); }} submitting={conversationSearchQuery.isFetching && conversationSearchCursor === undefined} loadingMore={conversationSearchQuery.isFetching && conversationSearchCursor !== undefined} onOpenHit={openConversationSearchHit}/>}{/* Conversation search */}
+    {conversationSearchOpen && <ConversationSearchDialog search={conversationSearchQuery.data} hits={conversationSearchHits} hasMore={Boolean(conversationSearchQuery.data?.next_cursor)} workDirectories={workDirectories} rootLabel={workDirectoriesQuery.data?.root.display_name ?? '根工作区'} onClose={() => setConversationSearchOpen(false)} onSubmit={startConversationSearch} onLoadMore={() => { if (conversationSearchQuery.data?.next_cursor) setConversationSearchCursor(conversationSearchQuery.data.next_cursor); }} error={conversationSearchQuery.error?.message} submitting={conversationSearchSubmitting || (conversationSearchQuery.isFetching && conversationSearchCursor === undefined)} loadingMore={conversationSearchQuery.isFetching && conversationSearchCursor !== undefined} onOpenHit={openConversationSearchHit}/>}{/* Conversation search */}
     {childResultPreview && <ConversationReferencePreview reference={childResultPreview} title="子会话结果" onClose={() => setChildResultPreview(undefined)}/>}
     {filePreviewRequest && <ConversationFilePreviewDialog
       key={filePreviewRequest.key}
