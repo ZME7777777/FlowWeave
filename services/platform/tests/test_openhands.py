@@ -1888,6 +1888,35 @@ def test_openhands_keeps_initial_message_and_process_events_on_active_branch(
     ]
 
 
+@pytest.mark.parametrize("drift", [False, True])
+def test_search_batch_event_identity_validation(openhands_settings, monkeypatch, drift):
+    runtime = OpenHandsRuntime(openhands_settings)
+    monkeypatch.setattr(
+        runtime,
+        "_request",
+        lambda *args, **kwargs: {
+            "items": [
+                {
+                    "kind": "MessageEvent",
+                    "id": "other" if drift else "event-1",
+                    "source": "user",
+                    "llm_message": {
+                        "role": "user",
+                        "content": [{"type": "text", "text": "needle"}],
+                    },
+                },
+                None,
+            ]
+        },
+    )
+    if drift:
+        with pytest.raises(DomainError):
+            runtime.read_search_events(_handle(), ("event-1", "missing"))
+    else:
+        result = runtime.read_search_events(_handle(), ("event-1", "missing"))
+        assert list(result) == ["event-1"]
+
+
 @pytest.mark.parametrize("capability,foreign", [(False, False), (True, True)])
 def test_native_search_rejects_unsupported_or_foreign_results(
     openhands_settings, monkeypatch, capability, foreign
