@@ -3,7 +3,7 @@
 > 创建日期：2026-08-21
 > 状态：`FORK LOCAL VERIFIED`
 > 当前执行切片：`NONE`
-> 下一可执行切片：`SEARCH-04B2`
+> 下一可执行切片：`SEARCH-04C`
 > 架构设计：`docs/flowrun-openhands-runtime-design.md`
 > Agent 工作台设计：`docs/agent-workbench-technical-design.md`
 > 子会话设计：`docs/agent-child-conversations-design.md`
@@ -184,10 +184,27 @@ SDK commit `6194e786f65c137a764b355867b190c7085f3d93` 新增 PersistedLogBackfil
 服务启停、append 通知、删除事务或周期对账，不声称已完成在线追赶和崩溃恢复。
 未推进 source lock/镜像/线上；下一可执行 SEARCH-04B2。
 
-### SEARCH-04B2 原生服务接线与周期对账 — READY
+### SEARCH-04B2 原生服务接线与周期对账 — DONE
 
 依赖 SEARCH-04B1 DONE。集成 ConversationService owner、生命周期通知及持久目录对账，
 保证删除先围栏、关闭实际 worker 后再释放所有权；04C 依赖本片。
+
+SDK commit `2bb5fa5988280e79cdef5aa14f05bec62a80f43b` 接入 ConversationService
+启动/关闭和 EventSubscriber 通知；每 30 秒按当前原生 catalog 补偿追赶，新建和 fork 的
+catalog 项由同一对账发现。删除操作在移除原生日志前经同一索引 executor 写 tombstone，
+排在在途 batch 后且拒绝后续旧通知。关闭先停止周期任务，再等待实际 worker/连接关闭。
+索引启动失败仅记录错误类型，不阻断普通会话；自动恢复仍待 04C。
+
+新增真实线程/EventLog 生命周期测试验证启动追赶、漏通知后周期追加、删除持久隔离与关闭；
+搜索定向套件 **53 passed**，ConversationService 与生命周期回归 **141 passed**，
+受影响 Ruff 与 diff 检查通过。旧失败创建测试允许固定 .session-search 元数据目录，仍
+断言未创建会话目录。本片尚无公开搜索 API，未推进 source lock/镜像/线上；
+在线恢复、多 owner 防护和真实崩溃预算门禁留待 SEARCH-04C。
+
+### SEARCH-04C 索引在线恢复与所有权验收 — READY
+
+依赖 SEARCH-04B2 DONE。补齐在线索引世代恢复、多 owner 隔离、崩溃重启与资源预算验收；
+不得将当前启动失败降级状态当作已可恢复能力。
 
 ### FR-738 Fork 按源会话防重与独立会话并发 — DONE
 
