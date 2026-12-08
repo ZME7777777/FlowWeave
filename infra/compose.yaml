@@ -227,13 +227,17 @@ services:
     environment:
       <<: [*platform-env, *docker-client-env]
       # 4 workers × (4 async + 2 hydration + 1 message + 5 other interactive +
-      # 1 history + 1 control) = 56. Hydration and message dispatch are carved
+      # 2 history + 1 control) = 60. Hydration and message dispatch are carved
       # from the eight-slot blocking budget, not extra PostgreSQL connections.
       POOL_SIZE: ${API_POOL_SIZE:-4}
       POOL_MAX_OVERFLOW: 0
       DATABASE_POOL_TIMEOUT_SECONDS: 2
       BLOCKING_POOL_SIZE: ${API_BLOCKING_POOL_SIZE:-8}
-      HISTORY_READ_POOL_SIZE: ${API_HISTORY_READ_POOL_SIZE:-1}
+      # Historical pages remain best-effort, but one slot per Uvicorn worker
+      # serializes unrelated browser prefetches behind a slow Agent Runtime
+      # read. Two slots remain within compose_capacity_check's PostgreSQL
+      # reserve and do not share the interactive hydration/message lanes.
+      HISTORY_READ_POOL_SIZE: ${API_HISTORY_READ_POOL_SIZE:-2}
       BLOCKING_POOL_TIMEOUT_SECONDS: 2
       DOCKER_CONTROLLER_API_KEY: ${DOCKER_CONTROLLER_API_KEY:?set a random API controller key with at least 32 characters}
     labels:

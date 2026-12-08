@@ -32,6 +32,35 @@ class _EmptyHydrationCache:
         return await loader()
 
 
+@pytest.mark.asyncio
+async def test_conversation_activity_uses_interactive_lane_not_history_prefetch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The workspace shell must not fail because optional history is saturated."""
+
+    calls: list[str] = []
+
+    async def interactive(_container: object, operation: object) -> object:
+        calls.append("interactive")
+        return operation(object())
+
+    async def history(_container: object, _operation: object) -> object:
+        raise AssertionError("foreground activity must not enter the history lane")
+
+    monkeypatch.setattr(workspace_router, "run_blocking", interactive)
+    monkeypatch.setattr(workspace_router, "run_blocking_history", history)
+    monkeypatch.setattr(
+        workspace_router.conversations,
+        "conversation_activity",
+        lambda *_args, **_kwargs: {"conversations": [], "running_binding_ids": []},
+    )
+
+    result = await workspace_router.agent_conversation_activity("workspace-1", object())
+
+    assert calls == ["interactive"]
+    assert result == {"conversations": [], "running_binding_ids": []}
+
+
 def test_unchanged_native_leaf_skips_event_search(monkeypatch: pytest.MonkeyPatch) -> None:
     runtime = object.__new__(OpenHandsRuntime)
 
@@ -364,7 +393,11 @@ async def test_hydration_normalizes_runtime_phase_failures(
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "code",
-    ["RUNTIME_READ_PER_RUNTIME_SATURATED", "RUNTIME_BUSINESS_READ_TIMEOUT"],
+    [
+        "RUNTIME_READ_SATURATED",
+        "RUNTIME_READ_PER_RUNTIME_SATURATED",
+        "RUNTIME_BUSINESS_READ_TIMEOUT",
+    ],
 )
 async def test_workspace_hydration_normalizes_formal_runtime_read_failures(
     monkeypatch: pytest.MonkeyPatch, code: str
@@ -396,7 +429,11 @@ async def test_workspace_hydration_normalizes_formal_runtime_read_failures(
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "code",
-    ["RUNTIME_READ_PER_RUNTIME_SATURATED", "RUNTIME_BUSINESS_READ_TIMEOUT"],
+    [
+        "RUNTIME_READ_SATURATED",
+        "RUNTIME_READ_PER_RUNTIME_SATURATED",
+        "RUNTIME_BUSINESS_READ_TIMEOUT",
+    ],
 )
 async def test_node_hydration_normalizes_formal_runtime_read_failures(
     monkeypatch: pytest.MonkeyPatch, code: str

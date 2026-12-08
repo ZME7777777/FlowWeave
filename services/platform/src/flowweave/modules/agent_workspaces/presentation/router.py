@@ -1427,7 +1427,11 @@ async def agent_conversation_activity(
     # The activity projection includes `condensation_tasks`, a list of
     # structured task records. Keep its response contract open to that
     # documented mixed projection instead of coercing every value to str[].
-    return await run_blocking_history(
+    # This is a foreground projection used to render the conversation list
+    # and current session state, not an optional older-history prefetch. Keep
+    # it off the deliberately lossy history lane so one slow native page
+    # cannot make the whole workspace appear unavailable.
+    return await run_blocking(
         container,
         lambda session: conversations.conversation_activity(
             session,
