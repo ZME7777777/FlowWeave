@@ -3,7 +3,7 @@
 > 创建日期：2026-08-21
 > 状态：`FORK LOCAL VERIFIED`
 > 当前执行切片：`NONE`
-> 下一可执行切片：`SEARCH-07`
+> 下一可执行切片：`SEARCH-10`
 > 架构设计：`docs/flowrun-openhands-runtime-design.md`
 > Agent 工作台设计：`docs/agent-workbench-technical-design.md`
 > 子会话设计：`docs/agent-child-conversations-design.md`
@@ -333,10 +333,40 @@ amd64 `sha256:0579f7b03f8cdf3e9348581a9760a319dd19b41c5929454d8999b7bee47c232a`�
 仅本地基线完成：线上独立 Workspace generation replacement 及原会话恢复尚未执行，
 不能声称已同步线上。下一可执行 SEARCH-07。
 
-### SEARCH-07 平台原生跨会话 Runtime 适配 — READY
+### SEARCH-07 平台原生跨会话 Runtime 适配 — DONE
 
 依赖 SEARCH-06 DONE。正式批量请求/分页/refresh 与能力协商，按 runtime/session 隔离，
 范围外 conversation ID 拒绝；不静默回退旧逐会话扫描。
+平台提交 a04baf1/00d8a74/2160f5d：正式批量搜索、分页与有界 30 秒 refresh 追赶，
+新 revision 重置命中集合；旧 Runtime 无 capability 显式拒绝，范围外结果 fail closed。
+专用适配器 3 项通过。204 cleanup 解析已修复，不再将成功删除视为 JSON 解析异常。
+
+### SEARCH-08 平台批量搜索与部分成功 — DONE
+
+566edaf/8c477bb/7952358：按 Runtime Session 分组，冻结普通 locator 后释放事务再读
+Runtime；各组失败隔离，部分成功持久化最小 event/binding 定位并使用既有 is_partial。
+同会话结果页使用正式 batch-get，未支持能力时保留明确升级提示。未新增数据库字段，
+沿用既有 RLS。隔离 PostgreSQL 搜索范围/串行启动用例通过，修复旧夹具缺 principal 和
+未创建选择目录的前置问题。结果展示 helper 仍在 history lane 的 DB session 内调用外部
+batch API，短 prepare/read/project 边界尚待 SEARCH-10 收口，不能视为该性能要求已完成。
+
+### SEARCH-09 搜索 Web 反馈与事件定位 — DONE
+
+cabd2ca：提交中独立 pending/ref 防重、查询失败在弹窗显示、传输 deadline；搜索目标
+绑定目标 binding，定位等待从一秒提高到有界十秒，以覆盖正式 hydration。
+Web typecheck 通过，独立 Native conversation search 浏览器用例 1 passed。
+旧综合侧栏用例仍在根工作区菜单旧断言失败，未改产品行为绕过断言。
+
+### SEARCH-10 最终验收与未闭环项 — READY
+
+34e279e 镜像内规模探针：576 会话/每会话一条消息，完整 576 唯一命中，arm64 回填
+2.566s/暖候选查询 0.005s，amd64 仿真 5.272s/0.022s；不是线上长历史延迟承诺。
+平台 Runtime 全套 290 passed/3 failed：两项旧视觉能力字段预期、一项 resume 请求序列
+预期，搜索专用通过；基线源码已有视觉能力字段，未更改无关逻辑以使测试通过。
+尚需：结果展示 prepare/read/project 数据库边界、Web 跨宿主迟到提交隔离、更完整长历史/
+取消/并发压力与用户隔离矩阵，三项失败的隔离基线复跑，以及真实原会话恢复验收。
+线上独立 Agent Workspace Runtime replacement 尚未执行，所有部署服务仍未更改。
+不得将 SEARCH-10 或整个优化标记 COMPLETE；用户授权连续推进仍有效。
 
 ### FR-738 Fork 按源会话防重与独立会话并发 — DONE
 
