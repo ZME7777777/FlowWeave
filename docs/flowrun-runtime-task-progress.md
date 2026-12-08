@@ -374,6 +374,17 @@ Web typecheck 通过，独立 Native conversation search 浏览器用例 1 passe
 事件 identity drift/缺失项拒绝测试，连同批量 capability/scope 定向合计 5 passed。
 上述两项不再作为未实现项，但尚缺跨用户/删除竞态/长历史压力的完整矩阵验证。
 现有 576 会话探针仅覆盖每会话一条消息，不能替代长历史及前台交互压力门禁。
+进一步实跑 576 会话/57,600 条短消息：旧固定源码暖候选收集 4.937s，暴露 100 条内部
+分页反复查询开销。SDK a198a6e 将内部候选批次提高至有界 10,000，公开页仍 <=100；
+22 项索引/查询用例通过。更新 source lock 到 a198a6e81ade1142e0113491ea2c719cf8d73045，
+不可变归档 SHA f3cdd19b72335f2ca8e2b1c7c1a062ad03b7f62cd1406ff2c900d7c565a4e48c。
+新 arm64 完整镜像内同数据集回填（含创建日志）95.832s/暖候选收集 0.213s，57,600
+唯一命中无遗漏；这是候选快照耗时，不包含平台结果复验/浏览器，且不代表真实长工具输出。
+两架构完整构建均通过契约/安全/Chromium，amd64 新镜像基础搜索探针亦 PASS。
+新 image ID arm64 sha256:b44d434afa7cafe399a129636ef9f649d567588c927fe9140ce95aec657f76d2，
+amd64 sha256:493f9977a2418cedb94c14c69cb0ab70a76b9feac2282c8c6f90ef92403dbea1。
+用户隔离额外回归在无关删除响应旧预期（缺 pending_ids）失败，搜索用例通过；未记矩阵通过。
+尚未完成正式线上发布/replacement，SEARCH-10 继续 READY，用户连续推进授权仍有效。
 
 ### FR-738 Fork 按源会话防重与独立会话并发 — DONE
 

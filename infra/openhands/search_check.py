@@ -1,6 +1,7 @@
 """Run native search persistence and capability checks inside the fixed image."""
 
 import asyncio
+import os
 import tempfile
 import time
 from pathlib import Path
@@ -64,22 +65,27 @@ async def scale_check():
     with tempfile.TemporaryDirectory() as temporary:
         directory = Path(temporary)
         identities = [uuid4() for _ in range(576)]
+        count = int(os.environ.get("SEARCH_PROBE_MESSAGES", "1"))
+        if not 1 <= count <= 100:
+            raise ValueError("SEARCH_PROBE_MESSAGES must be in 1..100")
         started = time.monotonic()
         for identity in identities:
             log = EventLog(LocalFileStore(str(directory / identity.hex)))
-            log.append(
-                MessageEvent(
-                    source="user",
-                    llm_message=Message(
-                        role="user", content=[TextContent(text="scale 精准 needle")]
-                    ),
+            for _ in range(count):
+                log.append(
+                    MessageEvent(
+                        source="user",
+                        llm_message=Message(
+                            role="user", content=[TextContent(text="scale 精准 needle")]
+                        ),
+                    )
                 )
-            )
         index = SessionSearchIndex(directory / "search" / "index.sqlite3")
         try:
             backfill = PersistedLogBackfill(directory)
             for identity in identities:
-                backfill(index, identity, Event())
+                while backfill(index, identity, Event()):
+                    pass
             indexed = time.monotonic()
             snapshot = collect_candidates(
                 index,
@@ -90,14 +96,14 @@ async def scale_check():
                 "scale-probe",
             )
             elapsed = time.monotonic() - indexed
-            assert len(snapshot.candidates) == 576
+            assert len(snapshot.candidates) == 576 * count
             assert (
                 len({(c.conversation_id, c.event_id) for c in snapshot.candidates})
-                == 576
+                == 576 * count
             )
             print(
-                f"576 conversations / 576 messages: backfill_seconds={indexed - started:.3f} "
-                f"warm_query_seconds={elapsed:.3f} hits=576"
+                f"576 conversations / {576 * count} messages: backfill_seconds={indexed - started:.3f} "
+                f"warm_query_seconds={elapsed:.3f} hits={576 * count}"
             )
         finally:
             index.close()
