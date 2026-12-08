@@ -390,6 +390,28 @@ e1f3638 新增搜索 locator 的跨用户读取 404 断言，隔离 PostgreSQL �
 仍未完成线上 generation replacement/原会话恢复及并发交互压力全矩阵，保持 SEARCH-10
 未完成。发布必须先按部署规范取得当前目标的正式预检和活跃会话门禁，不自动改线上。
 
+### SEARCH-DEPLOY-01 搜索版本发布记录 — DONE
+
+用户授权服务器部署，发布 `6754fad8ecfa792a027498fc7ca186187eef3a77`。正式runtime预检、
+platform/web受管最小上下文与远端amd64构建通过；服务器侧原生状态保护备份及回滚tag完成。
+最终平台active=0，原生587会话中running/starting/executing/stopping=0。迁移退出0，
+api/stream-api/worker/runtime-provider/web同步更新，API/stream-api容器health/readiness均200。
+正式replacement将工作区第65代切为第66代，ACTIVE可写；运行image为
+sha256:8846cc51bbae53a78ce0edeea0940157b93f6cdd4b0636dea57e3a5b37978663，
+server_info源码a198a6e、归档SHA f3cdd19b72335f2ca8e2b1c7c1a062ad03b7f62cd1406ff2c900d7c565a4e48c
+与lock一致，四包1.58.2，原生搜索capability存在。原会话前后77条正式事件ID一致、finished。
+
+真实中文“搜索”查询SUCCEEDED、非partial、20条且有续页；“FlowWeave”首屏0条但有续页。
+取证确认原生命中包含平台传输上下文，剥离后可见正文无关键词，投影过滤造成空页。
+这是准确性未通过项，不将SEARCH-10标记完成；没有向原会话发送模型消息。
+CLI health返回HTML未计通过，健康证据使用容器正式端点。release-finish两项完成，
+回收6份过期受管上下文及1个历史Web tag，保留当前/回滚镜像及状态备份；未删业务数据。
+
+### SEARCH-ACCURACY-01 可见正文过滤与空页补足 — READY
+
+依赖线上验收发现。统一原生索引可见文本与平台传输封装投影，或有界补足被过滤的命中页；
+不能将隐藏上下文当作正文命中。修复后重新发布并验收中英文查询、续页及真实可见正文。
+
 ### FR-738 Fork 按源会话防重与独立会话并发 — DONE
 
 依赖 FR-735 DONE。用户确认 Fork 记录属于左侧原工作区会话列表，不属于受管子会话列表。
