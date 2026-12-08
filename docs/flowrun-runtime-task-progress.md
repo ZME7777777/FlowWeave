@@ -3,7 +3,7 @@
 > 创建日期：2026-08-21
 > 状态：`FORK LOCAL VERIFIED`
 > 当前执行切片：`NONE`
-> 下一可执行切片：`SEARCH-03`
+> 下一可执行切片：`SEARCH-04`
 > 架构设计：`docs/flowrun-openhands-runtime-design.md`
 > Agent 工作台设计：`docs/agent-workbench-technical-design.md`
 > 子会话设计：`docs/agent-child-conversations-design.md`
@@ -126,10 +126,29 @@ user/assistant 文本，排除 reasoning、extended_content 和图片内容。�
 匹配、多内容段、非法请求、覆盖计数与高亮范围；受影响 Ruff check/format 与 diff 检查通过。
 本片未构建镜像、接入平台或更改线上；下一可执行 SEARCH-03。
 
-### SEARCH-03 原生持久搜索索引与恢复 — READY
+### SEARCH-03 原生持久搜索索引与恢复 — DONE
 
 依赖 SEARCH-02 DONE。实现 SQLite 派生索引、短词兼容、事务 checkpoint 与损坏恢复，
 以真实文件测试验证；范围与后续依赖见搜索实施契约。
+
+SDK baseline commit `343a61c8c64259f1b5bbd09ef4a30910863390f8` 新增独立
+SessionSearchIndex：受保护 SQLite 文件、trigram FTS 候选与 instr 精确核验，短词/NUL
+走标准化列包含匹配；按显式 conversation 范围和 UTC 时间过滤，稳定排序及有界首批候选。
+索引文档与 checkpoint 在同一事务内 CAS 推进，记录坏事件缺口；identity 漂移拒绝隐式续写，
+显式 reset 仅清派生索引。tombstone 删除索引并拒绝旧回填复活。存储连接由创建线程持有，
+关闭后可重新打开；版本不符和损坏返回重建错误，恢复保留原文件证据，不触及 EventLog。
+
+验收：新增真实 SQLite 文件测试 **15 passed**，与 SEARCH-02 合计 **46 passed**；覆盖
+重启、中文/短词/Unicode/特殊字符字面语义、范围隔离、时间与条数、事务回滚、identity 冲突、
+缺口、重置、删除防复活、版本不符/实际损坏文件恢复与 symlink 拒绝。Ruff check/format 和
+diff 检查通过。仅完成存储模块：生命周期调度、在线世代替换、预算/取消、正式事件复验及
+完整分页仍分别属于 SEARCH-04/05，不将候选查询作为公开搜索 API 或可发布能力。
+未更新 source lock、镜像、平台和线上；下一可执行 SEARCH-04。
+
+### SEARCH-04 原生索引生命周期与后台补偿 — READY
+
+依赖 SEARCH-03 DONE。接线 append/fork/delete/startup/shutdown、低优先级有界调度、
+补偿回填、在线索引世代恢复及取消预算；真实崩溃/重启和资源释放验证见实施契约。
 
 ### FR-738 Fork 按源会话防重与独立会话并发 — DONE
 
