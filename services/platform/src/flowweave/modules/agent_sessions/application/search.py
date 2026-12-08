@@ -420,6 +420,7 @@ def process(db: Session, search_id: str) -> None:
         db.commit()
         partial = False
         failed_groups = 0
+        unsupported_groups = 0
         for group in grouped.values():
             identities = {handle.conversation_id: bound_id for bound_id, handle in group}
             try:
@@ -437,10 +438,21 @@ def process(db: Session, search_id: str) -> None:
                         (bound_id, hit["event_id"], _event_occurred_at(hit.get("timestamp")))
                     )
             except Exception as exc:
+                if (
+                    isinstance(exc, DomainError)
+                    and exc.code == "RUNTIME_CONVERSATION_SEARCH_UNSUPPORTED"
+                ):
+                    unsupported_groups += 1
                 failed_groups += 1
                 partial = True
                 _log_search_failure(search_id, workspace_id, None, exc)
         if grouped and failed_groups == len(grouped):
+            if unsupported_groups == len(grouped):
+                raise DomainError(
+                    "RUNTIME_CONVERSATION_SEARCH_UNSUPPORTED",
+                    "当前运行环境尚未支持新版会话搜索，请升级运行环境",
+                    409,
+                )
             raise DomainError("AGENT_SEARCH_ALL_RUNTIMES_FAILED", "所选运行环境暂不可搜索", 503)
     except DomainError as exc:
         _log_search_failure(search_id, workspace_id, binding_id, exc)
@@ -451,7 +463,11 @@ def process(db: Session, search_id: str) -> None:
         )
         if search is not None:
             search.state = "FAILED"
-            search.failure_summary = "搜索暂时无法完成，请稍后重新搜索"
+            search.failure_summary = (
+                "当前运行环境尚未支持新版会话搜索，请升级运行环境"
+                if exc.code == "RUNTIME_CONVERSATION_SEARCH_UNSUPPORTED"
+                else "搜索暂时无法完成，请稍后重新搜索"
+            )
             search.completed_at = datetime.now(UTC)
         return
     except Exception as exc:
