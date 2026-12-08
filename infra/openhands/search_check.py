@@ -2,6 +2,7 @@
 
 import asyncio
 import tempfile
+import time
 from pathlib import Path
 from uuid import uuid4
 
@@ -53,5 +54,55 @@ async def main():
         print("native search index, Chinese short query, pagination and restart: PASS")
 
 
+async def scale_check():
+    from openhands.agent_server.session_search.backfill import PersistedLogBackfill
+    from openhands.agent_server.session_search.index import SessionSearchIndex
+    from openhands.agent_server.session_search.query import collect_candidates
+    from openhands.agent_server.session_search.snapshot import SnapshotStore
+    from threading import Event
+
+    with tempfile.TemporaryDirectory() as temporary:
+        directory = Path(temporary)
+        identities = [uuid4() for _ in range(576)]
+        started = time.monotonic()
+        for identity in identities:
+            log = EventLog(LocalFileStore(str(directory / identity.hex)))
+            log.append(
+                MessageEvent(
+                    source="user",
+                    llm_message=Message(
+                        role="user", content=[TextContent(text="scale 精准 needle")]
+                    ),
+                )
+            )
+        index = SessionSearchIndex(directory / "search" / "index.sqlite3")
+        try:
+            backfill = PersistedLogBackfill(directory)
+            for identity in identities:
+                backfill(index, identity, Event())
+            indexed = time.monotonic()
+            snapshot = collect_candidates(
+                index,
+                ConversationSearchRequest(
+                    conversation_ids=identities, query="精准", limit=100
+                ),
+                SnapshotStore(),
+                "scale-probe",
+            )
+            elapsed = time.monotonic() - indexed
+            assert len(snapshot.candidates) == 576
+            assert (
+                len({(c.conversation_id, c.event_id) for c in snapshot.candidates})
+                == 576
+            )
+            print(
+                f"576 conversations / 576 messages: backfill_seconds={indexed - started:.3f} "
+                f"warm_query_seconds={elapsed:.3f} hits=576"
+            )
+        finally:
+            index.close()
+
+
 if __name__ == "__main__":
     asyncio.run(main())
+    asyncio.run(scale_check())
