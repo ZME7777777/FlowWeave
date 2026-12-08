@@ -3,7 +3,7 @@
 > 创建日期：2026-08-21
 > 状态：`FORK LOCAL VERIFIED`
 > 当前执行切片：`NONE`
-> 下一可执行切片：`NONE`
+> 下一可执行切片：`SEARCH-02`
 > 架构设计：`docs/flowrun-openhands-runtime-design.md`
 > Agent 工作台设计：`docs/agent-workbench-technical-design.md`
 > 子会话设计：`docs/agent-child-conversations-design.md`
@@ -92,6 +92,27 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 放到 FR-12；普通切片即使涉及安全或迁移，也只实现代码并做基础语法检查。
 
 ## 6. 任务清单
+
+### SEARCH-01 原生跨会话搜索契约与依赖冻结 — DONE
+
+2026-12-08。用户授权逐步实施搜索优化。本片冻结
+`docs/agent-session-search-design.md`：保留中文大小写无关包含匹配，明确正式 MessageEvent 文本、
+EventLog 分支范围、索引可重建、持久 append 后补偿、短词与 Unicode 精确核验、
+任务状态/完整性/revision 分离、授权范围、稳定分页和低优先级资源治理。
+SEARCH-02–10 按表内依赖顺序实施，一片一提交；下一可执行 SEARCH-02。
+capability 仅在 SEARCH-05 的真实 API 契约通过后声明，不以类型存在冒充能力完成。
+
+当前 source lock 为 SDK `7f17d4b2f2955ea0545baffd5187c28803820298` / 1.58.2；SDK 工作树
+已前进且存在其他未提交改动，后续从审计后的固定 baseline 隔离实施，不混入本功能。
+本片仅增加契约和任务依赖，不更新 SDK/source lock、数据库或线上服务。
+验收：`git diff --check` 通过，任务 CURRENT 为零；Alembic 唯一 head 为
+`0207_workspace_git_tokens`。本片为契约文档，无代码行为变更，未运行业务或 Runtime 测试。
+
+### SEARCH-02 原生搜索模型与文本匹配语义 — READY
+
+依赖 SEARCH-01 DONE。新增正式原生模型与共享可见文本提取、casefold 与原文偏移映射，
+覆盖中文短词、Unicode 展开及多文本段；不注册路由、不声明尚不可用 capability。
+后续 SEARCH-03–10 的范围、依赖及验收见搜索实施契约，依赖未满足前保持待执行。
 
 ### FR-738 Fork 按源会话防重与独立会话并发 — DONE
 
