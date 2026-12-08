@@ -399,21 +399,46 @@ def process(db: Session, search_id: str) -> None:
                     AgentConversationBinding.work_directory_version_id.in_(selected_versions)
                 )
             statement = statement.where(or_(*scopes))
-        bindings = db.scalars(
-            statement.order_by(
-                AgentConversationBinding.updated_at.desc(),
-                AgentConversationBinding.id.desc(),
+        bindings = list(
+            db.scalars(
+                statement.order_by(
+                    AgentConversationBinding.updated_at.desc(),
+                    AgentConversationBinding.id.desc(),
+                )
             )
         )
         hit_keys: list[tuple[str, str, datetime | None]] = []
+        grouped: dict[str, list[tuple[str, Any]]] = {}
         for binding in bindings:
             binding_id = binding.id
-            search_result = get_runtime().search_message_events(
-                conversations._handle(db, workspace, binding), query
-            )
-            for event in search_result.events:
-                occurred_at = _event_occurred_at(event.payload.get("timestamp"))
-                hit_keys.append((binding.id, event.cursor, occurred_at))
+            handle = conversations._handle(db, workspace, binding)
+            grouped.setdefault(binding.runtime_session_id, []).append((binding.id, handle))
+        # Freeze plain locators, then release the DB transaction before HTTP.
+        db.commit()
+        partial = False
+        failed_groups = 0
+        for group in grouped.values():
+            identities = {handle.conversation_id: bound_id for bound_id, handle in group}
+            try:
+                result = get_runtime().search_conversations(
+                    tuple(handle for _, handle in group), query
+                )
+                partial = partial or result["is_partial"]
+                for hit in result["hits"]:
+                    bound_id = identities.get(hit["conversation_id"])
+                    if bound_id is None:
+                        raise DomainError(
+                            "RUNTIME_SEARCH_PROTOCOL_DRIFT", "搜索结果范围不匹配", 502
+                        )
+                    hit_keys.append(
+                        (bound_id, hit["event_id"], _event_occurred_at(hit.get("timestamp")))
+                    )
+            except Exception as exc:
+                failed_groups += 1
+                partial = True
+                _log_search_failure(search_id, workspace_id, None, exc)
+        if grouped and failed_groups == len(grouped):
+            raise DomainError("AGENT_SEARCH_ALL_RUNTIMES_FAILED", "所选运行环境暂不可搜索", 503)
     except DomainError as exc:
         _log_search_failure(search_id, workspace_id, binding_id, exc)
         search = db.scalar(
@@ -465,6 +490,6 @@ def process(db: Session, search_id: str) -> None:
             )
     search.state = "SUCCEEDED"
     search.completed_at = datetime.now(UTC)
-    search.is_partial = False
-    search.partial_summary = None
+    search.is_partial = partial
+    search.partial_summary = "部分会话尚未索引或暂不可读取，请稍后重新搜索" if partial else None
     search.failure_summary = None

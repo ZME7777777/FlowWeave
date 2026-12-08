@@ -211,8 +211,13 @@ def test_git_commit_diff_streams_pages_and_rejects_cursor_reuse(tmp_path, monkey
 
     with settings_context(Settings(credentials_master_key="test-git-diff-cursor-key-0123456789")):
         first = workspace.git_file_diff(
-            tmp_path, "/runtime/workspace/project", ("/runtime/workspace/project",),
-            "repo", commit, "large.txt", page_size=16 * 1024,
+            tmp_path,
+            "/runtime/workspace/project",
+            ("/runtime/workspace/project",),
+            "repo",
+            commit,
+            "large.txt",
+            page_size=16 * 1024,
         )
         assert first["truncated"] is True
         assert first["next_cursor"]
@@ -236,9 +241,7 @@ def test_git_commit_diff_streams_pages_and_rejects_cursor_reuse(tmp_path, monkey
         assert "+last" in patch
         assert patch.count("+unchanged") == 40_000
         assert sum(map(lambda page: len(page["diff"].encode()), pages)) < 512 * 1024
-        tampered = first["next_cursor"][:-1] + (
-            "A" if first["next_cursor"][-1] != "A" else "B"
-        )
+        tampered = first["next_cursor"][:-1] + ("A" if first["next_cursor"][-1] != "A" else "B")
         with pytest.raises(DomainError, match="分页标识"):
             workspace.git_file_diff(
                 tmp_path,
@@ -1502,8 +1505,16 @@ def test_conversation_search_scopes_to_selected_work_directories_and_serializes_
         ),
     )
     runtime = ScopedSearchRuntime()
-    with settings_context(settings), db_session_factory() as db, runtime_context(runtime):
+    with (
+        settings_context(settings),
+        tenant_user(FLOWWEAVE_USER_ID),
+        db_session_factory() as db,
+        runtime_context(runtime),
+    ):
         item = _ready_workspace_for_conversation(db)
+        root = _agent_project_root(settings, db, item) / "users" / FLOWWEAVE_USER_ID
+        (root / "backend").mkdir(parents=True, exist_ok=True)
+        (root / "frontend").mkdir(parents=True, exist_ok=True)
         selected = work_directories.create_work_directory(db, item.id, "后端", ("backend",))
         ignored = work_directories.create_work_directory(db, item.id, "前端", ("frontend",))
         root = conversations.create_conversation(
@@ -1750,7 +1761,6 @@ def test_agent_workspace_selected_skill_is_frozen_and_mounted(
         assert frozen == selected
 
 
-
 @pytest.mark.parametrize("named_directory", [False, True])
 def test_agent_workspace_session_configuration_is_inherited_by_bootstrap(
     settings, container, db_session_factory, monkeypatch, skill_capability, named_directory
@@ -1800,7 +1810,9 @@ def test_agent_workspace_session_configuration_is_inherited_by_bootstrap(
         workspace = _ready_workspace_for_conversation(db)
         directory_id = None
         if named_directory:
-            project_root = _agent_project_root(settings, db, workspace) / "users" / FLOWWEAVE_USER_ID
+            project_root = (
+                _agent_project_root(settings, db, workspace) / "users" / FLOWWEAVE_USER_ID
+            )
             (project_root / "backend").mkdir(parents=True, exist_ok=True)
             directory_id = work_directories.create_work_directory(
                 db, workspace.id, "backend", ("backend",)
@@ -1898,7 +1910,6 @@ def test_agent_workspace_loads_capability_through_native_marketplace(
         ]
         assert len(runtime.plugin_refs) == 1
         assert runtime.plugin_refs[0].endswith(f"@flowweave-{created['id']}")
-
 
 
 def test_agent_workspace_registers_capabilities_as_one_ordered_batch(
@@ -2211,7 +2222,6 @@ def test_agent_workspace_text_preview_is_paged_and_download_remains_complete(
         assert downloaded.next_offset is None
 
 
-
 def test_automation_workspace_files_are_readable_only_inside_its_frozen_scope(
     settings, db_session_factory
 ):
@@ -2238,9 +2248,12 @@ def test_automation_workspace_files_are_readable_only_inside_its_frozen_scope(
         assert listing["entries"] == [
             {"path": report_path, "kind": "file", "size": len(report.read_bytes())}
         ]
-        assert workspace.download(
-            db, item.id, report_path, work_directory_id=directory["id"], preview=True
-        ).content == report.read_bytes()
+        assert (
+            workspace.download(
+                db, item.id, report_path, work_directory_id=directory["id"], preview=True
+            ).content
+            == report.read_bytes()
+        )
 
         with pytest.raises(DomainError, match="当前工作目录范围"):
             workspace.download(
@@ -2334,8 +2347,7 @@ def test_agent_workspace_allows_only_bound_conversation_attachments_outside_scop
             del handle, filename, content_type, content
             assert attachment_owner_id is not None
             return (
-                "/runtime/workspace/project/service/.uploads/"
-                f"{attachment_owner_id}-{uuid4().hex}"
+                f"/runtime/workspace/project/service/.uploads/{attachment_owner_id}-{uuid4().hex}"
             )
 
     monkeypatch.setattr(
@@ -2378,14 +2390,9 @@ def test_agent_workspace_allows_only_bound_conversation_attachments_outside_scop
             content_type="application/pdf",
             content=b"%PDF-1.7",
         )
-        assert str(attachment["path"]).startswith(
-            "/runtime/workspace/project/service/.uploads/"
-        )
+        assert str(attachment["path"]).startswith("/runtime/workspace/project/service/.uploads/")
         upload_path = (
-            project_root
-            / "service"
-            / ".uploads"
-            / str(attachment["path"]).rsplit("/", 1)[-1]
+            project_root / "service" / ".uploads" / str(attachment["path"]).rsplit("/", 1)[-1]
         )
         upload_path.parent.mkdir()
         upload_path.write_bytes(b"%PDF-1.7")
@@ -2431,11 +2438,7 @@ def test_agent_workspace_allows_only_bound_conversation_attachments_outside_scop
         assert not upload_path.exists()
 
 
-
-
-def test_agent_workspace_allows_only_own_uncreated_draft_attachment(
-    settings, db_session_factory
-):
+def test_agent_workspace_allows_only_own_uncreated_draft_attachment(settings, db_session_factory):
     with settings_context(settings), db_session_factory() as db, runtime_context(MockRuntime()):
         item = _ready_workspace_for_conversation(db)
         project_root = _agent_project_root(settings, db, item)
@@ -2445,8 +2448,12 @@ def test_agent_workspace_allows_only_own_uncreated_draft_attachment(
         other_owner_id = str(uuid4())
         uploads = project_root / "uploads"
         uploads.mkdir()
-        owned_path = f"{user_runtime_project_root(item.id)}/uploads/{owner_id}-{'a' * 32}--draft.png"
-        other_path = f"{user_runtime_project_root(item.id)}/uploads/{other_owner_id}-{'b' * 32}--other.png"
+        owned_path = (
+            f"{user_runtime_project_root(item.id)}/uploads/{owner_id}-{'a' * 32}--draft.png"
+        )
+        other_path = (
+            f"{user_runtime_project_root(item.id)}/uploads/{other_owner_id}-{'b' * 32}--other.png"
+        )
         (uploads / owned_path.rsplit("/", 1)[-1]).write_bytes(b"draft-image")
         (uploads / other_path.rsplit("/", 1)[-1]).write_bytes(b"other-image")
 
@@ -2477,7 +2484,9 @@ def test_deleting_pending_agent_attachment_removes_its_file_and_projection(
         ):
             del handle, filename, content_type, content
             assert attachment_owner_id is not None
-            return f"/runtime/workspace/project/uploads/{attachment_owner_id}-{uuid4().hex}--draft.png"
+            return (
+                f"/runtime/workspace/project/uploads/{attachment_owner_id}-{uuid4().hex}--draft.png"
+            )
 
     monkeypatch.setattr(
         conversations,
@@ -2532,7 +2541,9 @@ def test_deleting_sent_agent_attachment_is_rejected(settings, db_session_factory
         ):
             del handle, filename, content_type, content
             assert attachment_owner_id is not None
-            return f"/runtime/workspace/project/uploads/{attachment_owner_id}-{uuid4().hex}--sent.png"
+            return (
+                f"/runtime/workspace/project/uploads/{attachment_owner_id}-{uuid4().hex}--sent.png"
+            )
 
     monkeypatch.setattr(
         conversations,
@@ -3027,7 +3038,6 @@ def test_agent_workspace_bootstrap_creates_only_on_first_message_and_freezes_dir
         assert len(conversations.list_conversations(db, workspace.id)) == 1
 
 
-
 def test_agent_workspace_bootstrap_starts_native_goal_without_plain_first_message(
     settings, db_session_factory, monkeypatch
 ):
@@ -3084,9 +3094,7 @@ def test_agent_workspace_bootstrap_starts_native_goal_without_plain_first_messag
 
 def test_workspace_activity_reads_questions_only_for_native_waiting_status(monkeypatch):
     statuses = ["idle", "finished", "paused", "error", "running", "waiting_for_user_input"]
-    bindings = [
-        SimpleNamespace(id=status, openhands_conversation_id=status) for status in statuses
-    ]
+    bindings = [SimpleNamespace(id=status, openhands_conversation_id=status) for status in statuses]
     native_activity = {
         status: RuntimeConversationActivity(status, status, datetime.now(UTC).isoformat())
         for status in statuses
@@ -3694,16 +3702,24 @@ def test_agent_workspace_bootstrap_explicit_failure_cleans_up_hidden_conversatio
 
         workspace = _ready_workspace_for_conversation(db)
         credential = WebsiteCredential(
-            name="bootstrap-fixture", target_host="example.test", auth_type="TOKEN",
+            name="bootstrap-fixture",
+            target_host="example.test",
+            auth_type="TOKEN",
             encrypted_secret=encrypt_secret("fixture-secret"),
         )
         db.add(credential)
         db.commit()
         if failure_stage == "history":
+
             def reject_history(db, _workspace, binding, _references):
-                assert db.scalar(select(AgentConversationCredentialSync).where(
-                    AgentConversationCredentialSync.binding_id == binding.id
-                )) is not None
+                assert (
+                    db.scalar(
+                        select(AgentConversationCredentialSync).where(
+                            AgentConversationCredentialSync.binding_id == binding.id
+                        )
+                    )
+                    is not None
+                )
                 raise DomainError(
                     "AGENT_HISTORY_CAPABILITY_UNAVAILABLE", "history unavailable", 409
                 )
@@ -3744,7 +3760,9 @@ def test_agent_workspace_bootstrap_explicit_failure_cleans_up_hidden_conversatio
         assert len(list(db.scalars(select(AgentConversationCredentialSync)))) == 1
 
 
-@pytest.mark.parametrize("cancel_stage", ["before_reserve", "before_native_create", "before_send", "after_send"])
+@pytest.mark.parametrize(
+    "cancel_stage", ["before_reserve", "before_native_create", "before_send", "after_send"]
+)
 def test_agent_workspace_bootstrap_cancel_until_first_message_is_dispatched(
     settings, db_session_factory, monkeypatch, cancel_stage
 ):
@@ -4324,7 +4342,6 @@ def test_agent_workspace_management_lists_selected_conversations_and_skips_runni
         assert db.get(AgentConversationBinding, running["id"]) is not None
 
 
-
 @pytest.mark.parametrize("archive_mode", ["normal", "legacy", "running"])
 def test_agent_workspace_archives_and_restores_directories_and_conversations(
     settings, db_session_factory, monkeypatch, archive_mode
@@ -4503,7 +4520,6 @@ def test_agent_workspace_archives_and_restores_directories_and_conversations(
         assert all(child.archived_at is None for child in children)
 
 
-
 def test_agent_workspace_management_lists_case_workspaces_by_case_name(
     settings, db_session_factory
 ):
@@ -4511,9 +4527,7 @@ def test_agent_workspace_management_lists_case_workspaces_by_case_name(
 
     with settings_context(settings), tenant_user(FLOWWEAVE_USER_ID), db_session_factory() as db:
         workspace = _ready_workspace_for_conversation(db)
-        project_root = (
-            _agent_project_root(settings, db, workspace) / "users" / FLOWWEAVE_USER_ID
-        )
+        project_root = _agent_project_root(settings, db, workspace) / "users" / FLOWWEAVE_USER_ID
         project_root.mkdir(mode=0o700, exist_ok=True)
         case_path = project_root / ".flowweave" / "cases" / "case-management"
         case_path.mkdir(parents=True)
@@ -5340,9 +5354,7 @@ def test_agent_workspace_activity_marks_background_unread_only_after_formal_fina
             return {
                 identity: RuntimeConversationActivity(
                     conversation_id=identity,
-                    execution_status="running"
-                    if identity == self.active_id
-                    else self.status,
+                    execution_status="running" if identity == self.active_id else self.status,
                     updated_at="2999-01-01T00:00:00+00:00",
                 )
                 for identity in identities
@@ -5401,9 +5413,7 @@ def test_agent_workspace_activity_marks_background_unread_only_after_formal_fina
                 AgentConversationBinding, other["id"]
             ).openhands_conversation_id
             code, status = completion_failure
-            runtime.failure = DomainError(
-                code, "temporary completion read failure", status
-            )
+            runtime.failure = DomainError(code, "temporary completion read failure", status)
             activity = conversations.conversation_activity(db, workspace.id)
             assert activity["running_binding_ids"] == [other["id"]]
             assert binding.terminal_reconciliation_pending is True
@@ -5426,21 +5436,18 @@ def test_agent_workspace_activity_marks_background_unread_only_after_formal_fina
         assert binding.terminal_reconciliation_pending is False
         assert binding.last_notified_completion_event_id == "assistant-final"
         assert len(activity["conversations"]) == (2 if runtime.active_id else 1)
-        completed = next(
-            item for item in activity["conversations"] if item["id"] == binding.id
-        )
+        completed = next(item for item in activity["conversations"] if item["id"] == binding.id)
         assert completed["final_reply_preview"] == {
             "event_id": "assistant-final",
             "content": "正式最终回复",
         }
 
-        conversations.set_conversation_unread(
-            db, workspace.id, binding.id, unread=False
-        )
+        conversations.set_conversation_unread(db, workspace.id, binding.id, unread=False)
         assert binding.final_reply_preview_event_id is None
         assert binding.final_reply_preview_content is None
         conversations.conversation_activity(db, workspace.id)
         assert binding.unread is False
+
 
 def test_agent_workspace_activity_ignores_missing_snapshot_for_running_conversation(
     settings, db_session_factory, monkeypatch
@@ -7123,7 +7130,6 @@ def test_agent_workspace_rewrite_reads_old_user_event_by_native_id(
 
     assert result["accepted"] is True
     assert runtime.calls == [("navigate", "root-event"), ("send", "after")]
-
 
 
 def test_agent_workspace_goal_control_delegates_to_native_runtime(settings, db_session_factory):
