@@ -3,7 +3,7 @@
 > 创建日期：2026-08-21
 > 状态：`FORK LOCAL VERIFIED`
 > 当前执行切片：`NONE`
-> 下一可执行切片：`SEARCH-02`
+> 下一可执行切片：`SEARCH-03`
 > 架构设计：`docs/flowrun-openhands-runtime-design.md`
 > Agent 工作台设计：`docs/agent-workbench-technical-design.md`
 > 子会话设计：`docs/agent-child-conversations-design.md`
@@ -108,11 +108,28 @@ capability 仅在 SEARCH-05 的真实 API 契约通过后声明，不以类型�
 验收：`git diff --check` 通过，任务 CURRENT 为零；Alembic 唯一 head 为
 `0207_workspace_git_tokens`。本片为契约文档，无代码行为变更，未运行业务或 Runtime 测试。
 
-### SEARCH-02 原生搜索模型与文本匹配语义 — READY
+### SEARCH-02 原生搜索模型与文本匹配语义 — DONE
 
 依赖 SEARCH-01 DONE。新增正式原生模型与共享可见文本提取、casefold 与原文偏移映射，
 覆盖中文短词、Unicode 展开及多文本段；不注册路由、不声明尚不可用 capability。
 后续 SEARCH-03–10 的范围、依赖及验收见搜索实施契约，依赖未满足前保持待执行。
+
+实现于 SDK baseline commit `24d84cbe4942d1ca239df346aa9c061cad7c155f`，父提交
+`98117d551` 已包含锁定源码且工作树干净，因此直接追加独立文件，不需隔离现有修改。
+新增 session_search 模型和文本模块：UUID 范围去重、查询/条数/时间校验、UTC 归一、
+完整性与覆盖计数校验、code-point 高亮范围；仅提取正式 user/agent MessageEvent 的
+user/assistant 文本，排除 reasoning、extended_content 和图片内容。相邻文本拼接，图片
+以换行分隔；casefold 展开映射回原文，重叠原文高亮合并，不使用 NFKC。
+查询及 snippet 不进入模型 repr；尚未注册 API、声明 capability 或推进 source lock。
+
+验收：SDK 定向 pytest **31 passed**，覆盖中文短词、emoji、ß/İ/希腊字母、特殊字符字面
+匹配、多内容段、非法请求、覆盖计数与高亮范围；受影响 Ruff check/format 与 diff 检查通过。
+本片未构建镜像、接入平台或更改线上；下一可执行 SEARCH-03。
+
+### SEARCH-03 原生持久搜索索引与恢复 — READY
+
+依赖 SEARCH-02 DONE。实现 SQLite 派生索引、短词兼容、事务 checkpoint 与损坏恢复，
+以真实文件测试验证；范围与后续依赖见搜索实施契约。
 
 ### FR-738 Fork 按源会话防重与独立会话并发 — DONE
 
