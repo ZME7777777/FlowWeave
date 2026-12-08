@@ -110,8 +110,10 @@ checkpoint 仅与对应索引文档在同一 SQLite 事务内推进；漏通知�
 | SEARCH-04C2A | 04C1 | 独占 owner 下启动重建与异常进程退出后的接管 |
 | SEARCH-04C2B1 | 04C2A | 持久删除围栏与单 writer 损坏恢复路径 |
 | SEARCH-04C2B2 | 04C2B1 | 实际事务退出恢复、全 catalog 回填与协作批次预算；并发读者世代随 05 验收 |
-| SEARCH-05 | 04C2B2 | 原生 API、权限、revision/cursor、部分结果、typed client、OpenAPI；真实 TCP 契约；此时才声明 capability |
-| SEARCH-06 | 05 | 固定 SDK commit/archive/source lock、实际 arm64/amd64 镜像与 contract probe；不把本地验证声称为已同步线上 |
+| SEARCH-05A | 04C2B2 | 内部候选全序键集分页 |
+| SEARCH-05B | 05A | 授权查询快照、revision/cursor、正式事件复验与完整性 |
+| SEARCH-05C | 05B | 原生 HTTP API、typed client、OpenAPI；真实 TCP 契约后才声明 capability |
+| SEARCH-06 | 05C | 固定 SDK commit/archive/source lock、实际 arm64/amd64 镜像与 contract probe；不把本地验证声称为已同步线上 |
 | SEARCH-07 | 06 | FlowWeave runtime/base.py、openhands.py、mock.py：正式批量搜索与 capability 校验；范围外结果拒绝 |
 | SEARCH-08 | 07 | application/search.py、模型/迁移/RLS：按 Session 调用、短 DB 事务、持久 locator、部分失败与批量读取；隔离 PostgreSQL 验证 |
 | SEARCH-09 | 08 | Web gateway/client/types/Workbench：进度、部分结果、revision、错误、迟到回调隔离；类型检查与定向 E2E |

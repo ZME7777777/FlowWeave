@@ -3,7 +3,7 @@
 > 创建日期：2026-08-21
 > 状态：`FORK LOCAL VERIFIED`
 > 当前执行切片：`NONE`
-> 下一可执行切片：`SEARCH-05`
+> 下一可执行切片：`SEARCH-05B`
 > 架构设计：`docs/flowrun-openhands-runtime-design.md`
 > Agent 工作台设计：`docs/agent-workbench-technical-design.md`
 > 子会话设计：`docs/agent-child-conversations-design.md`
@@ -264,10 +264,26 @@ reader snapshot/世代切换随 SEARCH-05 的正式查询与 revision 一并验�
 既有删除 marker 缺失时不能恢复历史删除事实；未来查询必须复验 catalog/lifecycle，
 不能仅凭索引决定可见性。source lock/镜像/线上未变。下一可执行 SEARCH-05。
 
-### SEARCH-05 原生搜索 API 与结果快照 — READY
+### SEARCH-05 原生搜索 API 与结果快照 — PENDING
 
 依赖 SEARCH-04C2B2 DONE。实现正式权限、查询快照/revision、稳定 cursor、完整性、
 并发读者世代边界及 TypeScript/OpenAPI；真实 HTTP 验收后才声明 capability。
+拆为 05A 候选键集分页、05B 授权结果快照/cursor/复验、05C HTTP/typed client/能力门禁。
+
+### SEARCH-05A 索引候选键集分页 — DONE
+
+SDK commit `a95e3fb1b27eb93662cd943bf1bf592589ea6784` 为内部 candidates 增加
+after 复合键，按 timestamp/conversation/event 全序续页，拒绝范围外 continuation。
+删除锚点后仍按键值继续，不依赖锚点行存在。没有把内部分页 token 暴露为公开 cursor，
+冻结结果 revision 和查询授权仍由 05B 实施。
+新增 3 项真实 SQLite 分页测试，通过相同时间戳下 153 条命中/17 条每页、中文短词与 FTS
+两路径无重复遗漏、范围注入拒绝与删除锚点续页；搜索定向套件 **64 passed**，
+Ruff/diff 通过。尚无公开路由/capability，source lock/镜像/线上未变。
+
+### SEARCH-05B 授权查询快照与正式事件复验 — READY
+
+依赖 SEARCH-05A DONE。实现调用主体/范围绑定、完整候选快照、revision、过期/容量、
+认证 cursor、snippet/原文偏移及正式 EventLog 复验；05C 依赖本片。
 
 ### FR-738 Fork 按源会话防重与独立会话并发 — DONE
 
