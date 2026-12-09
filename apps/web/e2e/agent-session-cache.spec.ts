@@ -4848,7 +4848,7 @@ test(searchOnly ? 'Native conversation search opens and highlights a formal resu
     if (path.endsWith('/conversation-searches/sidebar-search')) {
       if (new URL(request.url()).searchParams.has('cursor')) {
         await new Promise(resolve => setTimeout(resolve, 500));
-        return json(route, { ...search, next_cursor: null });
+        return json(route, { ...search, hits: Array.from({ length: 12 }, (_, index) => ({ ...search.hits[0], event_id: `next-page-${index}`, title: `下一页结果 ${index}`, content: '精准定位 '.repeat(70) })), next_cursor: null });
       }
       return json(route, search);
     }
@@ -4928,7 +4928,11 @@ test(searchOnly ? 'Native conversation search opens and highlights a formal resu
     }
     await results.dispatchEvent('touchend', { touches: [] });
     await expect(page.locator('.search-orbit-particles path')).toHaveCount(8);
+    const readingTop = await results.evaluate(element => element.scrollTop);
     await expect(page.locator('.search-pull-more')).toHaveCount(0);
+    await expect(results.getByRole('button', { name: /下一页结果 0 / })).toHaveCount(1);
+    await expect.poll(async () => results.evaluate(element => element.scrollTop)).toBe(readingTop);
+    expect(await results.evaluate(element => element.scrollHeight - element.clientHeight - element.scrollTop)).toBeGreaterThan(200);
   }
   await page.getByRole('dialog').getByRole('button', { name: /搜索目标会话/ }).click();
   await expect(page).toHaveURL(/\/agent\/conversations\/sidebar-search-target$/);

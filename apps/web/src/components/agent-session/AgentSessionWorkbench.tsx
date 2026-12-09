@@ -896,6 +896,22 @@ function ConversationSearchDialog({ search, hits, hasMore, workDirectories, root
   const loadMoreRef = useRef(onLoadMore);
   const pullLocked = useRef(false);
   const resultsElement = useRef<HTMLDivElement>(null);
+  const pageAnchor = useRef<{ top: number; count: number } | undefined>(undefined);
+  const requestNextPage = () => {
+    const element = resultsElement.current;
+    if (!element || pullLocked.current) return;
+    const region = element.querySelector<HTMLElement>('.search-pull-more');
+    pageAnchor.current = {
+      top: Math.max(0, element.scrollHeight - (region?.offsetHeight ?? 0) - element.clientHeight),
+      count: hits?.length ?? 0,
+    };
+    pullLocked.current = true;
+    pullAmount.current = 0;
+    animatedPullRef.current = 0;
+    setPullProgress(0);
+    setAnimatedPull(0);
+    loadMoreRef.current();
+  };
   const mouseHeld = useRef(false);
   const finishPullRef = useRef<() => void>(() => undefined);
   const pullInputRef = useRef<(element: HTMLElement, delta: number) => void>(() => undefined);
@@ -938,7 +954,8 @@ function ConversationSearchDialog({ search, hits, hasMore, workDirectories, root
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     let previous = performance.now();
     const animate = (now: number) => {
-      const step = reduced ? 1 : 1 - Math.exp(-Math.min(64, now - previous) / 65);
+      const tracking = touchPosition.current !== undefined || pointerPosition.current !== undefined;
+      const step = reduced || tracking ? 1 : 1 - Math.exp(-Math.min(64, now - previous) / 45);
       previous = now;
       const next = animatedPullRef.current + (pullProgress - animatedPullRef.current) * step;
       animatedPullRef.current = Math.abs(next - pullProgress) < 0.001 ? pullProgress : next;
@@ -950,10 +967,17 @@ function ConversationSearchDialog({ search, hits, hasMore, workDirectories, root
   }, [pullProgress]);
   useLayoutEffect(() => {
     const element = resultsElement.current;
-    if (!element || loadingMore) return;
+    if (!element) return;
+    if (pageAnchor.current) {
+      const anchor = pageAnchor.current;
+      if (element.scrollTop !== anchor.top) element.scrollTop = anchor.top;
+      if (!loadingMore && ((hits?.length ?? 0) !== anchor.count || error || !hasMore)) pageAnchor.current = undefined;
+      return;
+    }
+    if (loadingMore || pullLocked.current) return;
     const target = Math.max(0, element.scrollHeight - element.clientHeight);
     if (element.scrollTop !== target && (pullAmount.current > 0 || animatedPull > 0)) element.scrollTop = target;
-  }, [animatedPull, loadingMore]);
+  }, [animatedPull, loadingMore, hits?.length, error, hasMore]);
   loadMoreRef.current = onLoadMore;
   useEffect(() => {
     if (!loadingMore) {
@@ -979,8 +1003,7 @@ function ConversationSearchDialog({ search, hits, hasMore, workDirectories, root
     lastPullInput.current = undefined;
     if (pullTimer.current) clearTimeout(pullTimer.current);
     if (pullAmount.current >= SEARCH_PULL_THRESHOLD && !pullLocked.current && !loadingMore) {
-      pullLocked.current = true;
-      loadMoreRef.current();
+      requestNextPage();
       return;
     }
     pullAmount.current = 0;
@@ -1084,7 +1107,7 @@ function ConversationSearchDialog({ search, hits, hasMore, workDirectories, root
         </button>)}
         {state === 'SUCCEEDED' && (hasMore || loadingMore) && <div className={`search-pull-more${loadingMore ? ' is-loading' : ''}`} style={{ height: loadingMore ? 64 : 150 * (1 - Math.exp(-animatedPull * 2)), flexShrink: 0 }} role="status" aria-label={loadingMore ? '正在加载更多结果' : '继续滚动加载更多结果'}>
           <SearchPullIndicator progress={animatedPull} loading={loadingMore}/>
-          <button type="button" className="search-load-keyboard" disabled={loadingMore} onClick={() => { if (!pullLocked.current) { pullLocked.current = true; onLoadMore(); } }}>{loadingMore ? '正在加载…' : '加载更多结果'}</button>
+          <button type="button" className="search-load-keyboard" disabled={loadingMore} onClick={requestNextPage}>{loadingMore ? '正在加载…' : '加载更多结果'}</button>
         </div>}
       </div>
     </section>
