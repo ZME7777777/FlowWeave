@@ -2920,7 +2920,10 @@ def _node_context_references(db: Session, capability_version_id: str) -> list[di
 
 
 def _conversation_references(db: Session, capability_version_id: str) -> list[dict[str, str]]:
-    from flowweave.modules.agent_sessions.application.capability_snapshots import ensure_snapshot
+    from flowweave.modules.agent_sessions.application.capability_snapshots import (
+        ensure_snapshot,
+        read_snapshot,
+    )
 
     # Freeze/verify every visible session before allowing catalog removal. A
     # missing or corrupt bundle retains the existing protection, never upgrades
@@ -2938,9 +2941,7 @@ def _conversation_references(db: Session, capability_version_id: str) -> list[di
             protected_ids.append(registration.binding_id)
     if not protected_ids:
         # Catalog data is shared, sessions are private. Other users' legacy
-        # registrations must be verified by an owner-scoped backfill before
-        # shared bytes disappear. Until that workflow exists, conservatively
-        # retain protection for other tenants, including populated snapshots.
+        # registrations must also be verified before shared bytes disappear.
         # Return no private IDs/titles across the tenant boundary.
         from flowweave.modules.users.application.security import (
             current_user_id,
@@ -2948,15 +2949,22 @@ def _conversation_references(db: Session, capability_version_id: str) -> list[di
         )
 
         with tenant_bypass():
-            incomplete = db.scalar(
-                select(AgentConversationCapability.id)
+            other_registrations = db.scalars(
+                select(AgentConversationCapability)
                 .where(
                     AgentConversationCapability.capability_version_id == capability_version_id,
                     AgentConversationCapability.owner_user_id != current_user_id(),
                 )
-                .limit(1)
-            )
-        return [{"id": capability_version_id, "name": "能力快照迁移尚未完成"}] if incomplete else []
+                .with_for_update()
+            ).all()
+            for registration in other_registrations:
+                try:
+                    # Read-only: never backfill or mutate another user's row
+                    # inside a catalog request. Missing snapshots fail closed.
+                    read_snapshot(registration)
+                except (DomainError, OSError, ValueError, TypeError, KeyError):
+                    return [{"id": capability_version_id, "name": "能力快照迁移或校验尚未完成"}]
+        return []
     rows = db.execute(
         select(AgentConversationBinding.id, AgentConversationBinding.display_title)
         .join(
