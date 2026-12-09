@@ -4901,8 +4901,8 @@ test(searchOnly ? 'Native conversation search opens and highlights a formal resu
     await expect.poll(async () => Number(await arc.getAttribute('data-progress'))).toBeGreaterThan(0);
     await page.waitForTimeout(500);
     await expect.poll(async () => Number(await arc.getAttribute('data-progress'))).toBe(0);
-    await expect.poll(async () => pullRegion.evaluate(element => element.getBoundingClientRect().height)).toBeLessThan(50);
-    await expect(page.locator('.search-pull-more')).toBeVisible();
+    await expect.poll(async () => pullRegion.evaluate(element => element.getBoundingClientRect().height)).toBe(0);
+    await expect(page.locator('.search-pull-more')).not.toBeVisible();
     await results.dispatchEvent('touchstart', { touches: [{ identifier: 1, clientY: 700, clientX: 0 }] });
     for (let i = 0; i < 6; i++) await results.dispatchEvent('touchmove', { touches: [{ identifier: 1, clientY: 640 - i * 60, clientX: 0 }] });
     await expect(arc).toHaveAttribute('data-ready', 'true');

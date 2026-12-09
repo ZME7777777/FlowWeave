@@ -33,8 +33,8 @@ export function SearchPullIndicator({ progress, loading }: { progress: number; l
       const length = 0.15 + 14.85 * Math.pow(Math.abs(Math.cos(phase * Math.PI)), 18);
       return <path key={index} d={arcPath(angle, Math.max(0.15, length))}/>;
     })}</g> : <g className="search-pull-arc" data-progress={progress} data-ready={erased >= 2 / 3 ? 'true' : 'false'}>
-      <path d={arcPath(-90 + erased * 540, 360 * (1 - erased) - separation * 10)}/>
-      <path d={arcPath(-90 + erased * 540 + 360 * (1 - erased), 0.15)} style={{ opacity: separation }}/>
+      <path d={arcPath(-90 + erased * 540, 360 * (1 - erased) - separation * 24)}/>
+      <circle cx={16 + 12 * Math.cos((-90 + erased * 540 + 360 * (1 - erased)) * Math.PI / 180)} cy={16 + 12 * Math.sin((-90 + erased * 540 + 360 * (1 - erased)) * Math.PI / 180)} r="1.6" fill="currentColor" stroke="none" style={{ opacity: separation }}/>
     </g>}
   </svg>;
 }

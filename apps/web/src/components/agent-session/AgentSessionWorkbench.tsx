@@ -894,6 +894,17 @@ function ConversationSearchDialog({ search, hits, hasMore, workDirectories, root
   const loadMoreRef = useRef(onLoadMore);
   const pullLocked = useRef(false);
   const resultsElement = useRef<HTMLDivElement>(null);
+  const mouseHeld = useRef(false);
+  const finishPullRef = useRef<() => void>(() => undefined);
+  useEffect(() => {
+    const down = () => { mouseHeld.current = true; if (pullTimer.current) clearTimeout(pullTimer.current); };
+    const up = () => { mouseHeld.current = false; pointerPosition.current = undefined; finishPullRef.current(); };
+    const cancel = () => { mouseHeld.current = false; pointerPosition.current = undefined; pullAmount.current = 0; setPullProgress(0); if (pullTimer.current) clearTimeout(pullTimer.current); };
+    window.addEventListener('pointerdown', down);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('blur', cancel);
+    return () => { window.removeEventListener('pointerdown', down); window.removeEventListener('pointerup', up); window.removeEventListener('blur', cancel); };
+  }, []);
   const [animatedPull, setAnimatedPull] = useState(0);
   const animatedPullRef = useRef(0);
   useEffect(() => {
@@ -906,14 +917,17 @@ function ConversationSearchDialog({ search, hits, hasMore, workDirectories, root
       const next = animatedPullRef.current + (pullProgress - animatedPullRef.current) * step;
       animatedPullRef.current = Math.abs(next - pullProgress) < 0.001 ? pullProgress : next;
       setAnimatedPull(animatedPullRef.current);
-      if (resultsElement.current && (pullAmount.current > 0 || animatedPullRef.current > 0.001)) {
-        resultsElement.current.scrollTop = resultsElement.current.scrollHeight;
-      }
       if (animatedPullRef.current !== pullProgress) frame = requestAnimationFrame(animate);
     };
     frame = requestAnimationFrame(animate);
     return () => cancelAnimationFrame(frame);
   }, [pullProgress]);
+  useLayoutEffect(() => {
+    const element = resultsElement.current;
+    if (!element || loadingMore) return;
+    const target = Math.max(0, element.scrollHeight - element.clientHeight);
+    if (element.scrollTop !== target && (pullAmount.current > 0 || animatedPull > 0)) element.scrollTop = target;
+  }, [animatedPull, loadingMore]);
   loadMoreRef.current = onLoadMore;
   useEffect(() => {
     if (!loadingMore) {
@@ -925,11 +939,11 @@ function ConversationSearchDialog({ search, hits, hasMore, workDirectories, root
   useEffect(() => () => { if (pullTimer.current) clearTimeout(pullTimer.current); }, []);
   const pullResults = (element: HTMLElement, delta: number) => {
     if (!hasMore || loadingMore || pullLocked.current || delta === 0) return;
-    if (delta > 0 && element.scrollHeight - element.clientHeight - element.scrollTop > 2) return;
+    if (delta > 0 && pullAmount.current === 0 && element.scrollHeight - element.clientHeight - element.scrollTop > 2) return;
     pullAmount.current = Math.max(0, Math.min(540, pullAmount.current + Math.max(-60, Math.min(60, delta))));
     setPullProgress(pullAmount.current / 540);
     if (pullTimer.current) clearTimeout(pullTimer.current);
-    if (touchPosition.current !== undefined || pointerPosition.current !== undefined) return;
+    if (touchPosition.current !== undefined || pointerPosition.current !== undefined || mouseHeld.current) return;
     pullTimer.current = setTimeout(() => finishPull(), 420);
   };
   const finishPull = () => {
@@ -942,6 +956,7 @@ function ConversationSearchDialog({ search, hits, hasMore, workDirectories, root
     pullAmount.current = 0;
     setPullProgress(0);
   };
+  finishPullRef.current = finishPull;
   const [includeRoot, setIncludeRoot] = useState(true);
   const [selectedWorkDirectoryIds, setSelectedWorkDirectoryIds] = useState<string[]>([]);
   useEscapeClose(onClose);
@@ -1044,7 +1059,7 @@ function ConversationSearchDialog({ search, hits, hasMore, workDirectories, root
         {hits?.map(hit => <button type="button" className="agent-conversation-search-hit" key={hit.binding_id + ':' + hit.event_id} onClick={() => onOpenHit(hit.binding_id, hit.event_id)}>
           <span><b>{hit.title}{hit.archived_at ? ' · 已归档' : ''}</b><small>{hit.source === 'user' || hit.source === 'human' ? '你的消息' : 'Agent 回复'}{hit.timestamp ? ' · ' + new Date(hit.timestamp).toLocaleString() : ''}</small></span><p>{conversationSearchSnippet(hit.content, search?.query ?? '')}</p><ChevronRight size={16}/>
         </button>)}
-        {state === 'SUCCEEDED' && (hasMore || loadingMore) && <div className={`search-pull-more${loadingMore ? ' is-loading' : ''}`} style={{ height: loadingMore ? 64 : 48 + 110 * (1 - Math.exp(-animatedPull * 2)), flexShrink: 0 }} role="status" aria-label={loadingMore ? '正在加载更多结果' : '继续滚动加载更多结果'}>
+        {state === 'SUCCEEDED' && (hasMore || loadingMore) && <div className={`search-pull-more${loadingMore ? ' is-loading' : ''}`} style={{ height: loadingMore ? 64 : 150 * (1 - Math.exp(-animatedPull * 2)), flexShrink: 0 }} role="status" aria-label={loadingMore ? '正在加载更多结果' : '继续滚动加载更多结果'}>
           <SearchPullIndicator progress={animatedPull} loading={loadingMore}/>
           <button type="button" className="search-load-keyboard" disabled={loadingMore} onClick={() => { if (!pullLocked.current) { pullLocked.current = true; onLoadMore(); } }}>{loadingMore ? '正在加载…' : '加载更多结果'}</button>
         </div>}
