@@ -3,7 +3,7 @@
 > 创建日期：2026-08-21
 > 状态：`FORK LOCAL VERIFIED`
 > 当前执行切片：`NONE`
-> 下一可执行切片：`CAP-SNAP-02`（原 SEARCH-10 保留）
+> 下一可执行切片：`CAP-SNAP-03`（原 SEARCH-10 保留）
 > 架构设计：`docs/flowrun-openhands-runtime-design.md`
 > Agent 工作台设计：`docs/agent-workbench-technical-design.md`
 > 子会话设计：`docs/agent-child-conversations-design.md`
@@ -92,6 +92,15 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 放到 FR-12；普通切片即使涉及安全或迁移，也只实现代码并做基础语法检查。
 
 ## 6. 任务清单
+
+### CAP-SNAP-02 独立能力包与完整性读取 — DONE
+
+增加规范 JSON SHA-256 快照编码、递归复制声明 storage_key/依赖 storage_key 到
+binding 所有的 session-capabilities 前缀，读取验证身份、配置摘要与资产内容。
+提供有界、行锁保护的历史回填函数，失败记录保留原登记；不自动运行回填。
+资产暂按 binding 保守保留，后续删除集成再回收，避免提前释放 Fork 共享资产。
+目录原包/依赖删除后快照可读与篡改拒绝定向测试 1 passed，语法/diff通过。
+未切换登记/运行读取、未解除仓库删除保护、未部署；下一 CAP-SNAP-03。
 
 ### CAP-SNAP-01 会话能力独立快照字段与实施契约 — DONE
 
