@@ -3,7 +3,7 @@
 > 创建日期：2026-08-21
 > 状态：`FORK LOCAL VERIFIED`
 > 当前执行切片：`NONE`
-> 下一可执行切片：`SEARCH-10`
+> 下一可执行切片：`CAP-SNAP-02`（原 SEARCH-10 保留）
 > 架构设计：`docs/flowrun-openhands-runtime-design.md`
 > Agent 工作台设计：`docs/agent-workbench-technical-design.md`
 > 子会话设计：`docs/agent-child-conversations-design.md`
@@ -92,6 +92,18 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 放到 FR-12；普通切片即使涉及安全或迁移，也只实现代码并做基础语法检查。
 
 ## 6. 任务清单
+
+### CAP-SNAP-01 会话能力独立快照字段与实施契约 — DONE
+
+用户授权按会话快照与能力仓库解耦方案实施。无未闭环 CURRENT，先按最小边界落地
+`docs/session-capability-snapshot-design.md` 与 0208 迁移：在原用户隔离登记表增加可空
+snapshot JSON/digest 成对字段，NULL 明确表示未回填；已有登记不改写。含快照时拒绝
+降级丢弃恢复资料，空表/旧记录可正常回退。原表 RLS、仓库读取与删除保护保持。
+本片不表示文件资产已独立保留，也不表示会话已与仓库解耦。
+
+基础语法编译、diff 检查与 CURRENT 唯一性通过；Alembic 唯一 head 为
+`0208_session_capability_snapshot`。未实跑迁移、业务测试、构建或部署。
+后续 CAP-SNAP-02–05 依上述契约顺序实施，下一片 02；SEARCH-10 原待完成项保留。
 
 ### SEARCH-RING-08 拉动反向滚动抖动隔离 — DONE
 

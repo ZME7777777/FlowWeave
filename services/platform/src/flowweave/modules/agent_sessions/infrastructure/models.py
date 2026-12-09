@@ -468,6 +468,11 @@ class AgentConversationCapability(Base):
             name="ck_agent_conversation_capability_type",
         ),
         CheckConstraint("position >= 0", name="ck_agent_conversation_capability_position"),
+        CheckConstraint(
+            "(frozen_snapshot_json IS NULL AND frozen_snapshot_digest IS NULL) OR "
+            "(frozen_snapshot_json IS NOT NULL AND frozen_snapshot_digest IS NOT NULL)",
+            name="ck_conversation_capability_snapshot_pair",
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
@@ -477,6 +482,12 @@ class AgentConversationCapability(Base):
     capability_key: Mapped[str] = mapped_column(String(160))
     digest: Mapped[str] = mapped_column(String(64))
     position: Mapped[int] = mapped_column(Integer)
+    # NULL means the legacy repository-dependent registration has not been
+    # migrated. Never interpret it as an empty, independently restorable bundle.
+    frozen_snapshot_json: Mapped[dict[str, object] | None] = mapped_column(
+        JSON(none_as_null=True), nullable=True
+    )
+    frozen_snapshot_digest: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
