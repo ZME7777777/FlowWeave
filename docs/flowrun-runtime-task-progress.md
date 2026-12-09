@@ -416,6 +416,14 @@ CLI health返回HTML未计通过，健康证据使用容器正式端点。releas
 补足十个候选批次，按剩余页容量推进，不越过未返回的可见命中；预算耗尽保留续页游标。
 新增分页补足/耗尽/有界续页测试及数据库隐藏正文候选过滤，定向3 passed，Ruff/diff通过。
 仅Platform修复，不更新SDK、source lock或Workspace generation。线上发布验收待执行。
+后续用户授权提交部署：先发布abb92bd，线上可见正文回读一批EXECUTOR_UNAVAILABLE造成
+整组失败；6f4d57b将失败隔离到回读批次，保留其他命中并标记partial。定向3 passed，
+正式platform预检、受管最小上下文构建、迁移和api/stream-api/worker同步发布通过。
+最终线上版本6f4d57b5a707bb24001607b619d0df18bc563dbc；API/stream-api readiness均200。
+“FlowWeave”新搜索SUCCEEDED、partial=true，首屏和第二页各20条，所有可见正文含关键词，
+两页重复0；原先空首屏问题已验证修复。少数事件批次暂不可读取仍明确报告部分结果，
+不宣称全部历史完整覆盖。Workspace Runtime未replacement，Web/Provider未更新。
+release-finish通过，回收1个历史Platform tag，无业务数据清理；当前/回滚镜像保留。
 
 ### FR-738 Fork 按源会话防重与独立会话并发 — DONE
 
