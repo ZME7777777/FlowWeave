@@ -93,6 +93,25 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 
 ## 6. 任务清单
 
+### SEARCH-PERSISTED-DEPLOY 纯持久事件读取发布验收 — DONE
+
+2026-12-09 发布平台 c00769ee1d615c2a0964da90044d99f4599b80f0。SDK 固定
+9a50b3415bdfef880302bb68ea24eade57fce078，归档SHA
+c02e71723e1718ea444d3b47375d43d83ff354b767365180f3d7a192e33bfb8e。
+批量读取路由使用纯持久reader，EventLog构造后台执行，禁止启动历史Agent/MCP或获取租约；
+平台原生已复验候选不再执行第二轮全量回读，显示页继续授权及可见正文过滤。
+原生路由/会话回归145 passed，Platform协议6 passed，隔离数据库搜索3 passed，双架构
+完整镜像及搜索/隔离探针通过。正式预检、原生空闲门禁、服务器保护备份与回滚tag完成。
+迁移退出0，api/stream-api/worker/provider更新，Web保持原版本；正式replacement升级
+至第68代，ACTIVE可写。原会话77条正式事件ID前后完全一致，finished。
+实际运行image sha256:d183dc2a4a14ce4a33a897ee8925643ed48a636eaea0aba788b48bda24fd06bf，
+server_info源码、四包1.58.2、搜索capability和provenance与lock一致。
+线上搜索启动后三会话hydration分别返回11/87/77条事件，无503；FlowWeave查询成功且
+非partial，首屏10条、第二页12条，全部可见正文含词、重复0，仍保留续页。页容量因
+有界隐藏候选过滤未填满，不宣称全历史性能已验收。API/stream-api health/readiness均200。
+Platform release-finish通过，回收一份过期受管Web上下文，未清业务数据。
+并发阻塞故障本轮未复现；更大并发/长历史压力矩阵仍保留，不将整个SEARCH-10标COMPLETE。
+
 ### SEARCH-ISOLATION-01 搜索复验与首屏读取隔离 — DONE
 
 2026-12-09 用户报告搜索后多会话 hydration 503 且部分结果为空。源码确认原生
