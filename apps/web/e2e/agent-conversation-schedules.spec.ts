@@ -3111,6 +3111,7 @@ test('assistant messages render inline and display LaTex formulas', async ({ pag
     await expect(button).toHaveCSS('height', '24px');
     await expect(button.locator('svg')).toHaveCSS('width', '14px');
     await expect(button.locator('svg')).toHaveCSS('height', '14px');
+    await expect(button.locator('svg path')).not.toHaveCSS('stroke', 'none');
   }
   await copyButtons.nth(0).click();
   const copiedButton = answer.getByRole('button', { name: '公式已复制' });
@@ -3119,6 +3120,7 @@ test('assistant messages render inline and display LaTex formulas', async ({ pag
   await expect(copiedButton).toHaveCSS('height', '24px');
   await expect(copiedButton.locator('svg')).toHaveCSS('width', '14px');
   await expect(copiedButton.locator('svg')).toHaveCSS('height', '14px');
+  await expect(copiedButton.locator('svg path')).not.toHaveCSS('stroke', 'none');
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('$E = mc^2$');
   await answer.locator('.conversation-formula[data-formula-display=true]').getByRole('button', { name: '复制公式' }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('$$\n\\frac{\\text{盘前最新价} - \\text{preClose}}{\\text{preClose}}\n$$');
