@@ -4,8 +4,9 @@ from collections.abc import Iterable
 
 from sqlalchemy.orm import Session
 
+from flowweave.modules.agent_sessions.application.capability_snapshots import ensure_snapshot
 from flowweave.modules.agent_sessions.infrastructure.models import AgentConversationCapability
-from flowweave.modules.catalog.public import PublishedCapability, resolve_version
+from flowweave.modules.catalog.public import PublishedCapability
 from flowweave.shared.errors import DomainError
 
 
@@ -29,10 +30,10 @@ def validate_skill_upgrade(
 ) -> None:
     """Only a newer version of the same standalone Skill may replace a load."""
     if previous.capability_type == selected.package.capability_type == "SKILL":
-        old = resolve_version(db, previous.capability_version_id, include_retired=True)
+        old = ensure_snapshot(db, previous)
         if (
-            old.package.id == selected.package.id
-            and selected.version.version_no > old.version.version_no
+            old.get("package_id") == selected.package.id
+            and selected.version.version_no > int(old.get("version_no", 0))
         ):
             return
     raise DomainError(

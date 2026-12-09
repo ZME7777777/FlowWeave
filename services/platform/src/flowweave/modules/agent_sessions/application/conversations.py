@@ -33,6 +33,7 @@ from flowweave.modules.agent_sessions.application.capability_marketplaces import
     registered_marketplace_paths,
 )
 from flowweave.modules.agent_sessions.application.capability_snapshots import (
+    clone_snapshot,
     published_snapshot_fields,
 )
 from flowweave.modules.agent_sessions.application.capability_versions import (
@@ -1895,6 +1896,7 @@ def _copy_frozen_capabilities(
                 capability_key=reference.capability_key,
                 digest=reference.digest,
                 position=reference.position,
+                **clone_snapshot(db, reference, target.id),
             )
         )
 

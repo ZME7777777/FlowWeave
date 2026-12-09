@@ -3,6 +3,7 @@ from uuid import uuid4
 import pytest
 
 from flowweave.modules.agent_sessions.application.capability_snapshots import (
+    clone_snapshot,
     read_snapshot,
     snapshot_fields,
 )
@@ -49,3 +50,31 @@ def test_snapshot_assets_survive_catalog_deletion_and_detect_tampering(tmp_path)
         row.frozen_snapshot_json["material"]["capability_key"] = "changed"
         with pytest.raises(DomainError, match="快照"):
             read_snapshot(row)
+
+
+def test_clone_uses_snapshot_after_catalog_is_gone(tmp_path):
+    store = LocalArtifactStore(tmp_path)
+    owner, target, version = str(uuid4()), str(uuid4()), str(uuid4())
+    store.put("catalog/package", b"content")
+    material = {
+        "capability_type": "PLUGIN",
+        "capability_key": "test",
+        "capability_version_id": version,
+        "digest": "b" * 64,
+        "storage_key": "catalog/package",
+    }
+    with artifact_store_context(store):
+        row = AgentConversationCapability(
+            binding_id=owner,
+            capability_version_id=version,
+            capability_type="PLUGIN",
+            capability_key="test",
+            digest="b" * 64,
+            position=0,
+            **snapshot_fields(owner, material),
+        )
+        store.delete("catalog/package")
+        clone = clone_snapshot(None, row, target)
+        frozen = clone["frozen_snapshot_json"]["material"]
+        assert frozen["storage_key"].startswith(f"session-capabilities/{target}/")
+        assert store.read(frozen["storage_key"]) == b"content"

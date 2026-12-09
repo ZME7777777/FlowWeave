@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from flowweave.modules.agent_sessions.application import child_launcher
+from flowweave.modules.agent_sessions.application.capability_snapshots import clone_snapshot
 from flowweave.modules.agent_sessions.application.child_parent import denied
 from flowweave.modules.agent_sessions.application.history_integration import (
     SECRET_NAME,
@@ -226,6 +227,7 @@ def reserve_creation(
                         capability_key=capability.capability_key,
                         digest=capability.digest,
                         position=capability.position,
+                        **clone_snapshot(db, capability, child.id),
                     )
                 )
             relation = AgentChildConversation(

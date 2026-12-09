@@ -91,6 +91,31 @@ def published_snapshot_fields(binding_id: str, published: Any) -> dict[str, Any]
     )
 
 
+def ensure_snapshot(db: Session, reference: AgentConversationCapability) -> dict[str, Any]:
+    """Backfill a legacy registration once before using its independent input."""
+    if reference.frozen_snapshot_json is None:
+        from flowweave.modules.catalog.public import resolve_version
+
+        published = resolve_version(db, reference.capability_version_id, include_retired=True)
+        if (
+            published.package.capability_type != reference.capability_type
+            or published.package.capability_key != reference.capability_key
+            or published.version.digest != reference.digest
+        ):
+            raise DomainError("SESSION_CAPABILITY_SNAPSHOT_INVALID", "历史能力身份不一致", 409)
+        fields = published_snapshot_fields(reference.binding_id, published)
+        reference.frozen_snapshot_json = fields["frozen_snapshot_json"]
+        reference.frozen_snapshot_digest = fields["frozen_snapshot_digest"]
+        db.flush()
+    return read_snapshot(reference)
+
+
+def clone_snapshot(
+    db: Session, reference: AgentConversationCapability, target_id: str
+) -> dict[str, Any]:
+    return snapshot_fields(target_id, ensure_snapshot(db, reference))
+
+
 def read_snapshot(reference: AgentConversationCapability) -> dict[str, Any]:
     snapshot = reference.frozen_snapshot_json
     if not snapshot or snapshot_digest(snapshot) != reference.frozen_snapshot_digest:

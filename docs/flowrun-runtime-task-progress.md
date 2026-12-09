@@ -3,7 +3,7 @@
 > 创建日期：2026-08-21
 > 状态：`FORK LOCAL VERIFIED`
 > 当前执行切片：`NONE`
-> 下一可执行切片：`CAP-SNAP-04`（原 SEARCH-10 保留）
+> 下一可执行切片：`CAP-SNAP-05`（原 SEARCH-10 保留）
 > 架构设计：`docs/flowrun-openhands-runtime-design.md`
 > Agent 工作台设计：`docs/agent-workbench-technical-design.md`
 > 子会话设计：`docs/agent-child-conversations-design.md`
@@ -92,6 +92,14 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 放到 FR-12；普通切片即使涉及安全或迁移，也只实现代码并做基础语法检查。
 
 ## 6. 任务清单
+
+### CAP-SNAP-04 配置读取与继承快照 — DONE
+
+config_from_binding 优先独立快照，旧记录只在快照缺失时校验旧仓库并回填；已冻结
+记录不回查仓库。Fork与原生子会话复制配置且为目标binding复制独立资产，Skill升级
+从冻结package/version信息比较。无快照/损坏快照不回退最新版本。
+快照资产与删除仓库后克隆定向测试通过，未部署。原生继承Marketplace实际路径仍须
+05删除门禁前核实；认证治理和目录删除保护尚未解除，不宣称全链路解耦验收完成。
 
 ### CAP-SNAP-03 能力登记冻结写入 — DONE
 

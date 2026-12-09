@@ -10,7 +10,10 @@ from uuid import uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from flowweave.modules.agent_sessions.application.capability_snapshots import snapshot_fields
+from flowweave.modules.agent_sessions.application.capability_snapshots import (
+    ensure_snapshot,
+    snapshot_fields,
+)
 from flowweave.modules.agent_sessions.application.capability_versions import current_capabilities
 from flowweave.modules.agent_sessions.application.child_relations import require_ordinary_binding
 from flowweave.modules.agent_sessions.infrastructure.models import (
@@ -614,24 +617,14 @@ def config_from_binding(db: Session, binding: AgentConversationBinding) -> Froze
             .order_by(AgentConversationCapability.position)
         )
     ):
-        published = resolve_version(db, reference.capability_version_id, include_retired=True)
-        if (
-            published.package.capability_type != reference.capability_type
-            or published.package.capability_key != reference.capability_key
-            or published.version.digest != reference.digest
-        ):
-            raise DomainError(
-                "AGENT_CONVERSATION_CAPABILITY_IDENTITY_DRIFT",
-                "会话冻结能力身份校验失败",
-                409,
-            )
+        material = ensure_snapshot(db, reference)
         frozen.append(
             FrozenSessionCapability(
                 version_id=reference.capability_version_id,
                 capability_type=reference.capability_type,
                 capability_key=reference.capability_key,
                 digest=reference.digest,
-                runtime_config=published.runtime_config(),
+                runtime_config=material,
             )
         )
     raw_fallbacks = binding.fallback_models_json or []
