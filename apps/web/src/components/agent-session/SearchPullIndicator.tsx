@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { SEARCH_PULL_DISTANCE, SEARCH_PULL_THRESHOLD } from './searchPullMotion';
 
 function arcPath(start: number, length: number): string {
   return Array.from({ length: 49 }, (_, index) => {
@@ -23,7 +24,7 @@ export function SearchPullIndicator({ progress, loading }: { progress: number; l
   }, [loading]);
   const erased = Math.min(2 / 3, progress);
   const separation = Math.max(0, Math.min(1, (erased - 0.5) * 6));
-  const elastic = 7 * (1 - Math.exp(-Math.max(0, progress * 540 - 360) / 80));
+  const elastic = 7 * (1 - Math.exp(-Math.max(0, progress * SEARCH_PULL_DISTANCE - SEARCH_PULL_THRESHOLD) / 80));
   return <svg className="search-pull-ring" width="28" height="28" viewBox="0 0 32 32" aria-hidden="true" style={{ transform: `translateY(${loading ? 0 : elastic}px)` }}>
     {loading ? <g className="search-orbit-particles">{Array.from({ length: 8 }, (_, index) => {
       // Diverge across the orbit, then close every gap at the next cycle

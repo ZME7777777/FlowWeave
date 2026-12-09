@@ -18,6 +18,7 @@ import { ConversationContextUsage } from './ConversationContextUsage';
 import { ConversationErrorNotice } from './ConversationErrorNotice';
 import { InConversationSearch, type InConversationSearchHit } from './InConversationSearch';
 import { SearchPullIndicator } from './SearchPullIndicator';
+import { SEARCH_PULL_DISTANCE, SEARCH_PULL_THRESHOLD, searchPullDelta } from './searchPullMotion';
 import { AgentComposerInput, type ComposerSuggestion } from './AgentComposerInput';
 import { AgentWorkspaceSettings } from './AgentWorkspaceSettings';
 import { WorkspaceGitBranchMenu } from './WorkspaceGitBranchMenu';
@@ -888,6 +889,7 @@ function ConversationSearchDialog({ search, hits, hasMore, workDirectories, root
   const [query, setQuery] = useState(search?.query ?? '');
   const [pullProgress, setPullProgress] = useState(0);
   const pullAmount = useRef(0);
+  const lastPullInput = useRef<number | undefined>(undefined);
   const pullTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const touchPosition = useRef<number | undefined>(undefined);
   const pointerPosition = useRef<number | undefined>(undefined);
@@ -940,15 +942,19 @@ function ConversationSearchDialog({ search, hits, hasMore, workDirectories, root
   const pullResults = (element: HTMLElement, delta: number) => {
     if (!hasMore || loadingMore || pullLocked.current || delta === 0) return;
     if (delta > 0 && pullAmount.current === 0 && element.scrollHeight - element.clientHeight - element.scrollTop > 2) return;
-    pullAmount.current = Math.max(0, Math.min(540, pullAmount.current + Math.max(-60, Math.min(60, delta))));
-    setPullProgress(pullAmount.current / 540);
+    const now = performance.now();
+    const elapsed = lastPullInput.current === undefined ? 16 : Math.min(80, now - lastPullInput.current);
+    lastPullInput.current = now;
+    pullAmount.current = Math.max(0, Math.min(SEARCH_PULL_DISTANCE, pullAmount.current + searchPullDelta(delta, elapsed)));
+    setPullProgress(pullAmount.current / SEARCH_PULL_DISTANCE);
     if (pullTimer.current) clearTimeout(pullTimer.current);
     if (touchPosition.current !== undefined || pointerPosition.current !== undefined || mouseHeld.current) return;
     pullTimer.current = setTimeout(() => finishPull(), 420);
   };
   const finishPull = () => {
+    lastPullInput.current = undefined;
     if (pullTimer.current) clearTimeout(pullTimer.current);
-    if (pullAmount.current >= 360 && !pullLocked.current && !loadingMore) {
+    if (pullAmount.current >= SEARCH_PULL_THRESHOLD && !pullLocked.current && !loadingMore) {
       pullLocked.current = true;
       loadMoreRef.current();
       return;
