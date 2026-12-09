@@ -4897,14 +4897,21 @@ test(searchOnly ? 'Native conversation search opens and highlights a formal resu
     await results.evaluate(element => { element.scrollTop = element.scrollHeight; });
     await results.dispatchEvent('wheel', { deltaY: 20 });
     const arc = results.locator('.search-pull-arc');
-    await expect(arc).toHaveAttribute('stroke-dasharray', /0\.888/);
-    await page.waitForTimeout(300);
-    await expect(arc).toHaveAttribute('stroke-dasharray', '1 1');
+    await expect.poll(async () => Number(await arc.getAttribute('data-progress'))).toBeGreaterThan(0);
+    await page.waitForTimeout(500);
+    await expect.poll(async () => Number(await arc.getAttribute('data-progress'))).toBe(0);
     await expect(page.locator('.search-pull-more')).toBeVisible();
-    await results.dispatchEvent('wheel', { deltaY: 120 });
-    await expect(page.locator('.search-pull-dots')).toHaveCount(0);
-    await results.dispatchEvent('wheel', { deltaY: 1 });
-    await expect(page.locator('.search-pull-dots circle')).toHaveCount(12);
+    await results.dispatchEvent('touchstart', { touches: [{ identifier: 1, clientY: 700, clientX: 0 }] });
+    for (let i = 0; i < 6; i++) await results.dispatchEvent('touchmove', { touches: [{ identifier: 1, clientY: 640 - i * 60, clientX: 0 }] });
+    await expect(arc).toHaveAttribute('data-ready', 'true');
+    await page.waitForTimeout(500);
+    await expect(page.locator('.search-orbit-particles')).toHaveCount(0);
+    await results.dispatchEvent('touchmove', { touches: [{ identifier: 1, clientY: 400, clientX: 0 }] });
+    await expect(arc).toHaveAttribute('data-ready', 'false');
+    await expect(page.locator('.search-orbit-particles')).toHaveCount(0);
+    await results.dispatchEvent('touchmove', { touches: [{ identifier: 1, clientY: 340, clientX: 0 }] });
+    await results.dispatchEvent('touchend', { touches: [] });
+    await expect(page.locator('.search-orbit-particles path')).toHaveCount(8);
     await expect(page.locator('.search-pull-more')).toHaveCount(0);
   }
   await page.getByRole('dialog').getByRole('button', { name: /搜索目标会话/ }).click();

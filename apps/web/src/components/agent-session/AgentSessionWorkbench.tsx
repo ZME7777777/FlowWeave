@@ -17,6 +17,7 @@ import { ComposerModelMenu } from './ComposerModelMenu';
 import { ConversationContextUsage } from './ConversationContextUsage';
 import { ConversationErrorNotice } from './ConversationErrorNotice';
 import { InConversationSearch, type InConversationSearchHit } from './InConversationSearch';
+import { SearchPullIndicator } from './SearchPullIndicator';
 import { AgentComposerInput, type ComposerSuggestion } from './AgentComposerInput';
 import { AgentWorkspaceSettings } from './AgentWorkspaceSettings';
 import { WorkspaceGitBranchMenu } from './WorkspaceGitBranchMenu';
@@ -889,35 +890,51 @@ function ConversationSearchDialog({ search, hits, hasMore, workDirectories, root
   const pullAmount = useRef(0);
   const pullTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const touchPosition = useRef<number | undefined>(undefined);
+  const pointerPosition = useRef<number | undefined>(undefined);
   const loadMoreRef = useRef(onLoadMore);
   const pullLocked = useRef(false);
+  const [animatedPull, setAnimatedPull] = useState(0);
+  const animatedPullRef = useRef(0);
+  useEffect(() => {
+    let frame = 0;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let previous = performance.now();
+    const animate = (now: number) => {
+      const step = reduced ? 1 : 1 - Math.exp(-Math.min(64, now - previous) / 65);
+      previous = now;
+      const next = animatedPullRef.current + (pullProgress - animatedPullRef.current) * step;
+      animatedPullRef.current = Math.abs(next - pullProgress) < 0.001 ? pullProgress : next;
+      setAnimatedPull(animatedPullRef.current);
+      if (animatedPullRef.current !== pullProgress) frame = requestAnimationFrame(animate);
+    };
+    frame = requestAnimationFrame(animate);
+    return () => cancelAnimationFrame(frame);
+  }, [pullProgress]);
   loadMoreRef.current = onLoadMore;
-  useEffect(() => { if (!loadingMore) pullLocked.current = false; }, [loadingMore]);
+  useEffect(() => {
+    if (!loadingMore) {
+      pullLocked.current = false;
+      pullAmount.current = 0;
+      setPullProgress(0);
+    }
+  }, [loadingMore]);
   useEffect(() => () => { if (pullTimer.current) clearTimeout(pullTimer.current); }, []);
   const pullResults = (element: HTMLElement, delta: number) => {
-    if (delta < 0) {
-      pullAmount.current = 0;
-      setPullProgress(0);
-      if (pullTimer.current) clearTimeout(pullTimer.current);
-      return;
-    }
-    if (!hasMore || loadingMore || pullLocked.current || element.scrollHeight - element.clientHeight - element.scrollTop > 2 || delta <= 0) return;
-    pullAmount.current = Math.min(180, pullAmount.current + delta);
-    setPullProgress(pullAmount.current / 180);
+    if (!hasMore || loadingMore || pullLocked.current || delta === 0) return;
+    if (delta > 0 && element.scrollHeight - element.clientHeight - element.scrollTop > 2) return;
+    pullAmount.current = Math.max(0, Math.min(540, pullAmount.current + Math.max(-60, Math.min(60, delta))));
+    setPullProgress(pullAmount.current / 540);
     if (pullTimer.current) clearTimeout(pullTimer.current);
-    if (pullAmount.current > 120) {
-      pullLocked.current = true;
-      pullAmount.current = 0;
-      setPullProgress(0);
-      loadMoreRef.current();
-      return;
-    }
-    // Release below the two-thirds threshold restores the full ring.
-    if (touchPosition.current !== undefined) return;
-    pullTimer.current = setTimeout(() => finishPull(), 240);
+    if (touchPosition.current !== undefined || pointerPosition.current !== undefined) return;
+    pullTimer.current = setTimeout(() => finishPull(), 420);
   };
   const finishPull = () => {
     if (pullTimer.current) clearTimeout(pullTimer.current);
+    if (pullAmount.current >= 360 && !pullLocked.current && !loadingMore) {
+      pullLocked.current = true;
+      loadMoreRef.current();
+      return;
+    }
     pullAmount.current = 0;
     setPullProgress(0);
   };
@@ -984,7 +1001,20 @@ function ConversationSearchDialog({ search, hits, hasMore, workDirectories, root
         <small className="agent-conversation-search-scope-summary">当前：{scopeLabel}</small>
       </fieldset>
       <header><div><span className="eyebrow">CONVERSATION SEARCH</span><h2 id="agent-conversation-search-title">{search ? '“' + search.query + '”' : '搜索会话'}</h2></div>{running && <span className="agent-conversation-search-state running"><LoaderCircle size={13}/>后台搜索中</span>}{state === 'SUCCEEDED' && <span className="agent-conversation-search-state done"><Check size={13}/>{search?.is_partial ? '已返回最近结果' : '已完成'}</span>}{state === 'FAILED' && <span className="agent-conversation-search-state failed">搜索失败</span>}</header>
-      <div className="agent-conversation-search-results" onWheel={event => pullResults(event.currentTarget, event.deltaY)} onTouchStart={event => { touchPosition.current = event.touches[0]?.clientY; }} onTouchMove={event => {
+      <div className="agent-conversation-search-results" onPointerDown={event => {
+        if (event.pointerType !== 'mouse' || event.button !== 0 || (event.target as HTMLElement).closest('button,a,input')) return;
+        pointerPosition.current = event.clientY;
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }} onPointerMove={event => {
+        if (pointerPosition.current === undefined) return;
+        pullResults(event.currentTarget, pointerPosition.current - event.clientY);
+        pointerPosition.current = event.clientY;
+      }} onPointerUp={() => { if (pointerPosition.current !== undefined) { pointerPosition.current = undefined; finishPull(); } }} onPointerCancel={() => {
+        pointerPosition.current = undefined;
+        if (pullTimer.current) clearTimeout(pullTimer.current);
+        pullAmount.current = 0;
+        setPullProgress(0);
+      }} onWheel={event => pullResults(event.currentTarget, event.deltaY)} onTouchStart={event => { touchPosition.current = event.touches[0]?.clientY; }} onTouchMove={event => {
         const position = event.touches[0]?.clientY;
         if (position !== undefined && touchPosition.current !== undefined) pullResults(event.currentTarget, touchPosition.current - position);
         touchPosition.current = position;
@@ -992,6 +1022,7 @@ function ConversationSearchDialog({ search, hits, hasMore, workDirectories, root
         touchPosition.current = undefined;
         finishPull();
       }} onTouchCancel={() => {
+        if (pullTimer.current) clearTimeout(pullTimer.current);
         touchPosition.current = undefined;
         pullAmount.current = 0;
         setPullProgress(0);
@@ -1006,9 +1037,7 @@ function ConversationSearchDialog({ search, hits, hasMore, workDirectories, root
           <span><b>{hit.title}{hit.archived_at ? ' · 已归档' : ''}</b><small>{hit.source === 'user' || hit.source === 'human' ? '你的消息' : 'Agent 回复'}{hit.timestamp ? ' · ' + new Date(hit.timestamp).toLocaleString() : ''}</small></span><p>{conversationSearchSnippet(hit.content, search?.query ?? '')}</p><ChevronRight size={16}/>
         </button>)}
         {state === 'SUCCEEDED' && (hasMore || loadingMore) && <div className={`search-pull-more${loadingMore ? ' is-loading' : ''}`} role="status" aria-label={loadingMore ? '正在加载更多结果' : '继续滚动加载更多结果'}>
-          <svg className="search-pull-ring" width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
-            {loadingMore ? <g className="search-pull-dots">{Array.from({ length: 12 }, (_, index) => <circle key={index} cx="16" cy="16" r="12" pathLength="360" strokeDasharray="0.8 359.2" transform={`rotate(${index * 30 - 90} 16 16)`}/>)}</g> : <circle className="search-pull-arc" cx="16" cy="16" r="12" pathLength="1" strokeDasharray={`${Math.max(0, 1 - pullProgress)} 1`} transform={`rotate(${-90 + pullProgress * 360} 16 16)`}/>}
-          </svg>
+          <SearchPullIndicator progress={animatedPull} loading={loadingMore}/>
           <button type="button" className="search-load-keyboard" disabled={loadingMore} onClick={() => { if (!pullLocked.current) { pullLocked.current = true; onLoadMore(); } }}>{loadingMore ? '正在加载…' : '加载更多结果'}</button>
         </div>}
       </div>
