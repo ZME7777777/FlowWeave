@@ -93,6 +93,15 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 
 ## 6. 任务清单
 
+### SEARCH-RING-08 拉动反向滚动抖动隔离 — DONE
+
+用户反馈底部上下滚动抖动。React被动wheel/touchmove监听中的preventDefault无法
+可靠阻止原生滚动，与layout底部锚定相互竞争；改为元素级passive:false监听，并在
+拉动/回弹期间取消原生wheel/touchmove，稳定ref取最新手势处理器，卸载移除监听。
+普通文本滚动不拦截，行程/阻尼/触发阈值不变。新增浏览器断言拉动中反向wheel的
+dispatchEvent返回false（默认行为已取消）。typecheck通过，搜索回归1 passed(16.2s)，
+浮层回归1 passed(11.1s)，ESLint零错误保留既有bootstrap告警。未部署。
+
 ### SEARCH-RING-07 中等行程与轻量阻尼 — DONE
 
 后续发布989181a8bef51b10abde55af556d9d98ccf7694b：Web预检、固定上下文及amd64构建

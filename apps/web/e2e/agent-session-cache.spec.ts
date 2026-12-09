@@ -4899,6 +4899,8 @@ test(searchOnly ? 'Native conversation search opens and highlights a formal resu
     const arc = results.locator('.search-pull-arc');
     const pullRegion = results.locator('.search-pull-more');
     await expect.poll(async () => Number(await arc.getAttribute('data-progress'))).toBeGreaterThan(0);
+    const cancelled = await results.evaluate(element => !element.dispatchEvent(new WheelEvent('wheel', { deltaY: -5, cancelable: true, bubbles: true })));
+    expect(cancelled).toBe(true);
     await page.waitForTimeout(500);
     await expect.poll(async () => Number(await arc.getAttribute('data-progress'))).toBe(0);
     await expect.poll(async () => pullRegion.evaluate(element => element.getBoundingClientRect().height)).toBe(0);

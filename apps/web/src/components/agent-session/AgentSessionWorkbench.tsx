@@ -898,6 +898,30 @@ function ConversationSearchDialog({ search, hits, hasMore, workDirectories, root
   const resultsElement = useRef<HTMLDivElement>(null);
   const mouseHeld = useRef(false);
   const finishPullRef = useRef<() => void>(() => undefined);
+  const pullInputRef = useRef<(element: HTMLElement, delta: number) => void>(() => undefined);
+  useEffect(() => {
+    const element = resultsElement.current;
+    if (!element) return;
+    // React delegates wheel/touchmove as passive listeners. Cancellation must
+    // happen here before native scrolling competes with the pull's bottom pin.
+    const wheel = (event: WheelEvent) => {
+      const atBottom = element.scrollHeight - element.clientHeight - element.scrollTop <= 2;
+      if (pullAmount.current > 0 || animatedPullRef.current > 0.001 || (event.deltaY > 0 && atBottom)) event.preventDefault();
+      pullInputRef.current(element, event.deltaY);
+    };
+    const move = (event: TouchEvent) => {
+      const position = event.touches[0]?.clientY;
+      if (position === undefined || touchPosition.current === undefined) return;
+      const delta = touchPosition.current - position;
+      const atBottom = element.scrollHeight - element.clientHeight - element.scrollTop <= 2;
+      if (pullAmount.current > 0 || animatedPullRef.current > 0.001 || (delta > 0 && atBottom)) event.preventDefault();
+      pullInputRef.current(element, delta);
+      touchPosition.current = position;
+    };
+    element.addEventListener('wheel', wheel, { passive: false });
+    element.addEventListener('touchmove', move, { passive: false });
+    return () => { element.removeEventListener('wheel', wheel); element.removeEventListener('touchmove', move); };
+  }, []);
   useEffect(() => {
     const down = () => { mouseHeld.current = true; if (pullTimer.current) clearTimeout(pullTimer.current); };
     const up = () => { mouseHeld.current = false; pointerPosition.current = undefined; finishPullRef.current(); };
@@ -962,6 +986,7 @@ function ConversationSearchDialog({ search, hits, hasMore, workDirectories, root
     pullAmount.current = 0;
     setPullProgress(0);
   };
+  pullInputRef.current = pullResults;
   finishPullRef.current = finishPull;
   const [includeRoot, setIncludeRoot] = useState(true);
   const [selectedWorkDirectoryIds, setSelectedWorkDirectoryIds] = useState<string[]>([]);
@@ -1039,15 +1064,7 @@ function ConversationSearchDialog({ search, hits, hasMore, workDirectories, root
         if (pullTimer.current) clearTimeout(pullTimer.current);
         pullAmount.current = 0;
         setPullProgress(0);
-      }} onWheel={event => {
-        if (pullAmount.current > 0) event.preventDefault();
-        pullResults(event.currentTarget, event.deltaY);
-      }} onTouchStart={event => { touchPosition.current = event.touches[0]?.clientY; }} onTouchMove={event => {
-        if (pullAmount.current > 0) event.preventDefault();
-        const position = event.touches[0]?.clientY;
-        if (position !== undefined && touchPosition.current !== undefined) pullResults(event.currentTarget, touchPosition.current - position);
-        touchPosition.current = position;
-      }} onTouchEnd={() => {
+      }} onTouchStart={event => { touchPosition.current = event.touches[0]?.clientY; }} onTouchEnd={() => {
         touchPosition.current = undefined;
         finishPull();
       }} onTouchCancel={() => {
