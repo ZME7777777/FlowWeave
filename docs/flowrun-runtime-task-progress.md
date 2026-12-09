@@ -105,6 +105,13 @@ touchend显式释放、wheel停止240ms视作释放；loading禁重复，键盘�
 新增浏览器覆盖短滚动不加载、达到阈值后续页、归档标记/主区定位、就地恢复确认与完成。
 Web typecheck通过，定向E2E 1 passed（12s），受影响ESLint零错误（既有bootstrap warning），
 服务端Ruff/diff通过。未部署，不改变Runtime/source lock。更广触控设备实机体验待后续验收。
+后续用户授权发布137f25d83518877b789d8d2ab6fc8847e19cac12：platform/web正式预检、
+commit-bound上下文、远端amd64构建、迁移及api/stream-api/worker/web定向替换通过。
+四服务revision均为该提交，API/stream-api health/readiness均200；Provider保持c00769ee，
+独立Workspace Runtime保持ACTIVE可写，未replacement。定向本地夹具E2E复跑1 passed
+（11.8s），不能当作线上真实归档操作验收；未恢复或改动用户线上归档数据。
+两项release-finish完成，回收1份过期受管上下文及2个旧Web tags，保留当前/回滚镜像，
+无volume/Workspace/数据库清理。线上触屏手感与真实归档恢复仍保留实机验收边界。
 
 ### SEARCH-PERSISTED-DEPLOY 纯持久事件读取发布验收 — DONE
 
