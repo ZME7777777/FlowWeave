@@ -1557,6 +1557,25 @@ def test_conversation_search_scopes_to_selected_work_directories_and_serializes_
                 ),
             )
 
+        original_projection = conversations._project_conversation_references
+        monkeypatch.setattr(
+            conversations,
+            "_project_conversation_references",
+            lambda text: ("visible unrelated", (), (), ())
+            if text == "needle: hidden transport"
+            else original_projection(text),
+        )
+        selected_native_id = bindings[selected_conversation["id"]].openhands_conversation_id
+        runtime.messages[selected_native_id] += (
+            RuntimeEvent(
+                "hidden-event",
+                "MESSAGE",
+                {
+                    "source": "user",
+                    "content": "needle: hidden transport",
+                },
+            ),
+        )
         started = conversation_search.start(
             db,
             item.id,
@@ -1571,6 +1590,7 @@ def test_conversation_search_scopes_to_selected_work_directories_and_serializes_
         assert result["state"] == "SUCCEEDED"
         assert result["is_partial"] is False
         assert {hit["binding_id"] for hit in result["hits"]} == {selected_conversation["id"]}
+        assert {hit["event_id"] for hit in result["hits"]} == {"selected-event"}
         db.commit()
         with tenant_user(str(uuid4())), db_session_factory() as other_db:
             with pytest.raises(DomainError) as hidden_search:

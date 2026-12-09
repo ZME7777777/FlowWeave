@@ -221,6 +221,25 @@ def status(
 def _hits(
     db: Session, search: AgentConversationSearch, *, cursor: str | None, limit: int
 ) -> tuple[list[dict[str, Any]], str | None]:
+    """Fill visible pages after transport envelopes/obsolete events are removed.
+
+    Each batch consumes only the remaining output capacity, so its continuation
+    never skips a visible match. Bound legacy candidate cleanup to ten batches;
+    a remaining cursor means more candidates, not 'no matches'.
+    """
+    results: list[dict[str, Any]] = []
+    for _ in range(10):
+        page, next_cursor = _hit_batch(db, search, cursor=cursor, limit=limit - len(results))
+        results.extend(page)
+        if len(results) >= limit or next_cursor is None:
+            return results, next_cursor
+        cursor = next_cursor
+    return results, cursor
+
+
+def _hit_batch(
+    db: Session, search: AgentConversationSearch, *, cursor: str | None, limit: int
+) -> tuple[list[dict[str, Any]], str | None]:
     statement = select(AgentConversationSearchHit).where(
         AgentConversationSearchHit.search_id == search.id,
         ~AgentConversationSearchHit.binding_id.in_(select(AgentChildConversation.child_binding_id)),
@@ -451,12 +470,32 @@ def process(db: Session, search_id: str) -> None:
                     tuple(handle for _, handle in group), query
                 )
                 partial = partial or result["is_partial"]
+                visible_ids: set[tuple[str, str]] = set()
+                for _, handle in group:
+                    event_ids = [
+                        hit["event_id"]
+                        for hit in result["hits"]
+                        if hit["conversation_id"] == handle.conversation_id
+                    ]
+                    for offset in range(0, len(event_ids), 100):
+                        events = get_runtime().read_search_events(
+                            handle, tuple(event_ids[offset : offset + 100])
+                        )
+                        for event_id, event in events.items():
+                            raw = event.payload.get("content")
+                            if not isinstance(raw, str):
+                                continue
+                            content = conversations._project_conversation_references(raw)[0]
+                            if query.casefold() in content.casefold():
+                                visible_ids.add((handle.conversation_id, event_id))
                 for hit in result["hits"]:
                     bound_id = identities.get(hit["conversation_id"])
                     if bound_id is None:
                         raise DomainError(
                             "RUNTIME_SEARCH_PROTOCOL_DRIFT", "搜索结果范围不匹配", 502
                         )
+                    if (hit["conversation_id"], hit["event_id"]) not in visible_ids:
+                        continue
                     hit_keys.append(
                         (bound_id, hit["event_id"], _event_occurred_at(hit.get("timestamp")))
                     )
