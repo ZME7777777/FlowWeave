@@ -478,9 +478,16 @@ def process(db: Session, search_id: str) -> None:
                         if hit["conversation_id"] == handle.conversation_id
                     ]
                     for offset in range(0, len(event_ids), 100):
-                        events = get_runtime().read_search_events(
-                            handle, tuple(event_ids[offset : offset + 100])
-                        )
+                        try:
+                            events = get_runtime().read_search_events(
+                                handle, tuple(event_ids[offset : offset + 100])
+                            )
+                        except Exception as exc:
+                            partial = True
+                            _log_search_failure(
+                                search_id, workspace_id, identities[handle.conversation_id], exc
+                            )
+                            continue
                         for event_id, event in events.items():
                             raw = event.payload.get("content")
                             if not isinstance(raw, str):
