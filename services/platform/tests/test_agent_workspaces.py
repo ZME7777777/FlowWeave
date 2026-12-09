@@ -1591,6 +1591,29 @@ def test_conversation_search_scopes_to_selected_work_directories_and_serializes_
         assert result["is_partial"] is False
         assert {hit["binding_id"] for hit in result["hits"]} == {selected_conversation["id"]}
         assert {hit["event_id"] for hit in result["hits"]} == {"selected-event"}
+        native_search = runtime.search_conversations
+        native_read = runtime.read_search_events
+
+        def indexed_search(handles, query):
+            response = native_search(handles, query)
+            for hit in response["hits"]:
+                hit["snippet"] = "needle"
+            return response
+
+        def forbidden_read(*args, **kwargs):
+            raise AssertionError("Native verified results must not be scanned again")
+
+        monkeypatch.setattr(runtime, "search_conversations", indexed_search)
+        monkeypatch.setattr(runtime, "read_search_events", forbidden_read)
+        indexed = conversation_search.start(
+            db, item.id, "needle", work_directory_ids=[selected["id"]], include_root=False
+        )
+        conversation_search.process(db, indexed["id"])
+        monkeypatch.setattr(runtime, "read_search_events", native_read)
+        indexed_result = conversation_search.status(db, item.id, indexed["id"])
+        assert indexed_result["state"] == "SUCCEEDED"
+        assert not indexed_result["is_partial"]
+        assert {hit["event_id"] for hit in indexed_result["hits"]} == {"selected-event"}
         db.commit()
         with tenant_user(str(uuid4())), db_session_factory() as other_db:
             with pytest.raises(DomainError) as hidden_search:
