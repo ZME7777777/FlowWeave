@@ -2146,14 +2146,15 @@ def test_context_two_version_retention_keeps_frozen_conversation_references(
             context_title="Frozen context",
         )
     with db_session_factory() as db:
-        assert db.get(CapabilityVersion, first).state == "RETIRED"
-        assert resolve_version(db, first, include_retired=True).version.id == first
+        assert db.get(CapabilityVersion, first) is None
         binding = db.scalar(
             select(AgentConversationCapability).where(
                 AgentConversationCapability.binding_id == binding_id
             )
         )
         assert binding.capability_version_id == first
+        assert binding.frozen_snapshot_json["material"]["capability_version_id"] == first
+        assert binding.frozen_snapshot_digest
     visible = [
         item
         for item in client.get("/api/v1/capabilities").json()

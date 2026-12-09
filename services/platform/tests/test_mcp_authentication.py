@@ -71,6 +71,30 @@ def imported_id(result):
     return result.json()["capabilities"][0]["capability_id"]
 
 
+def test_session_authentication_survives_catalog_deletion(client, db_session_factory, settings):
+    version = imported_id(import_mcp(client))
+    auth = credential(client)
+    assert bind(client, version, auth["id"]).status_code == 200
+    server = RuntimeMCP(
+        name="docs", config={"url": "https://mcp.example.test/mcp"}, capability_version_id=version
+    )
+    consumer = f"conversation:{uuid4()}"
+    with settings_context(settings), db_session_factory() as db:
+        _, initial = mcp_authentication.prepare_server(db, server, consumer_id=consumer)
+        db.commit()
+    deleted = client.delete(f"/api/v1/capabilities/{version}")
+    assert deleted.status_code == 204, deleted.text
+    with settings_context(settings), db_session_factory() as db:
+        _, restored = mcp_authentication.prepare_server(db, server, consumer_id=consumer)
+        assert restored == initial
+        assert (
+            db.scalar(
+                select(MCPAuthenticationUse).where(MCPAuthenticationUse.consumer_id == consumer)
+            )
+            is not None
+        )
+
+
 def test_binding_is_user_owned_cas_and_does_not_change_shared_version(client, db_session_factory):
     version = imported_id(import_mcp(client))
     before = client.get(f"/api/v1/capabilities/{version}/mcp-source").json()

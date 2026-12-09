@@ -1,0 +1,65 @@
+from uuid import uuid4
+
+from sqlalchemy import select
+
+from flowweave.modules.agent_sessions.application.runtime_config import config_from_binding
+from flowweave.modules.catalog.public import resolve_version
+from flowweave.shared.artifact_store import artifact_store_context
+from flowweave.shared.models import (
+    AgentConversationBinding,
+    AgentConversationCapability,
+    CapabilityVersion,
+)
+
+
+def test_live_session_survives_catalog_version_deletion(
+    client, db_session_factory, skill_capability, container
+):
+    version_id = skill_capability["capability_id"]
+    # Use the container-bound artifact store that holds the real imported ZIP.
+
+    # The endpoint deletion exercises the real transaction and Blob lifecycle;
+    # snapshot data created during registration is read with the same store.
+    binding_id = str(uuid4())
+    with db_session_factory() as db:
+        published = resolve_version(db, version_id)
+        db.add(
+            AgentConversationBinding(
+                id=binding_id,
+                runtime_session_id=str(uuid4()),
+                host_kind="AGENT_WORKSPACE",
+                host_id=str(uuid4()),
+                conversation_scope_id=str(uuid4()),
+                openhands_conversation_id=str(uuid4()),
+                lifecycle="ACTIVE",
+                create_idempotency_key=f"snapshot-test:{binding_id}",
+            )
+        )
+        db.add(
+            AgentConversationCapability(
+                binding_id=binding_id,
+                capability_version_id=version_id,
+                capability_type="SKILL",
+                capability_key=published.package.capability_key,
+                digest=published.version.digest,
+                position=0,
+            )
+        )
+        db.commit()
+    result = client.delete(f"/api/v1/capabilities/{version_id}")
+    assert result.status_code == 204, result.text
+    with db_session_factory() as db:
+        assert db.get(CapabilityVersion, version_id) is None
+        row = db.scalar(
+            select(AgentConversationCapability).where(
+                AgentConversationCapability.binding_id == binding_id
+            )
+        )
+        assert row.frozen_snapshot_json["material"]["capability_version_id"] == version_id
+        assert row.frozen_snapshot_json["assets"]
+        with artifact_store_context(container.artifact_store):
+            config = config_from_binding(db, db.get(AgentConversationBinding, binding_id))
+        assert config.capabilities[0].version_id == version_id
+        assert config.capabilities[0].runtime_config["storage_key"].startswith(
+            f"session-capabilities/{binding_id}/"
+        )

@@ -91,11 +91,25 @@ def published_snapshot_fields(binding_id: str, published: Any) -> dict[str, Any]
     )
 
 
+def lock_catalog_version(db: Session, version_id: str) -> None:
+    """Serialize snapshot preparation with removal of the source version."""
+    from flowweave.shared.models import CapabilityVersion
+
+    if (
+        db.scalar(
+            select(CapabilityVersion.id).where(CapabilityVersion.id == version_id).with_for_update()
+        )
+        is None
+    ):
+        raise DomainError("CAPABILITY_REFERENCE_INVALID", "能力版本已删除，请重新选择", 409)
+
+
 def ensure_snapshot(db: Session, reference: AgentConversationCapability) -> dict[str, Any]:
     """Backfill a legacy registration once before using its independent input."""
     if reference.frozen_snapshot_json is None:
         from flowweave.modules.catalog.public import resolve_version
 
+        lock_catalog_version(db, reference.capability_version_id)
         published = resolve_version(db, reference.capability_version_id, include_retired=True)
         if (
             published.package.capability_type != reference.capability_type
@@ -113,6 +127,31 @@ def ensure_snapshot(db: Session, reference: AgentConversationCapability) -> dict
 def clone_snapshot(
     db: Session, reference: AgentConversationCapability, target_id: str
 ) -> dict[str, Any]:
+    from flowweave.shared.models import MCPAuthenticationUse
+
+    usage = db.scalar(
+        select(MCPAuthenticationUse).where(
+            MCPAuthenticationUse.consumer_id == f"conversation:{reference.binding_id}",
+            MCPAuthenticationUse.capability_version_id == reference.capability_version_id,
+        )
+    )
+    if (
+        usage is not None
+        and db.scalar(
+            select(MCPAuthenticationUse.id).where(
+                MCPAuthenticationUse.consumer_id == f"conversation:{target_id}",
+                MCPAuthenticationUse.capability_version_id == reference.capability_version_id,
+            )
+        )
+        is None
+    ):
+        db.add(
+            MCPAuthenticationUse(
+                consumer_id=f"conversation:{target_id}",
+                capability_version_id=reference.capability_version_id,
+                reference_json=copy.deepcopy(usage.reference_json),
+            )
+        )
     return snapshot_fields(target_id, ensure_snapshot(db, reference))
 
 
@@ -139,6 +178,35 @@ def read_snapshot(reference: AgentConversationCapability) -> dict[str, Any]:
         if len(content) != asset["size"] or hashlib.sha256(content).hexdigest() != asset["sha256"]:
             raise DomainError("SESSION_CAPABILITY_ASSET_CORRUPT", "会话能力资产校验失败", 409)
     return copy.deepcopy(material)
+
+
+def release_binding_assets(db: Session, binding_id: str) -> None:
+    """Release only exact bundle objects owned by this binding after DB commit.
+
+    Native Marketplace paths may still be referenced by forks and are not
+    touched here. Fork/child bundle objects are copied into their own prefix.
+    """
+    from flowweave.shared.application.transactions import register_commit_action
+
+    prefix = f"session-capabilities/{UUID(binding_id)}/"
+    keys = set()
+    for row in db.scalars(
+        select(AgentConversationCapability).where(
+            AgentConversationCapability.binding_id == binding_id
+        )
+    ):
+        snapshot = row.frozen_snapshot_json or {}
+        for asset in snapshot.get("assets", []):
+            key = asset.get("storage_key")
+            if isinstance(key, str) and key.startswith(prefix):
+                suffix = key.removeprefix(prefix)
+                if len(suffix) == 64 and all(c in "0123456789abcdef" for c in suffix):
+                    keys.add(key)
+    if not keys:
+        return
+    store = get_artifact_store()
+    for key in keys:
+        register_commit_action(db, lambda key=key: store.delete(key))
 
 
 def backfill_snapshots(db: Session, *, limit: int = 100) -> dict[str, Any]:

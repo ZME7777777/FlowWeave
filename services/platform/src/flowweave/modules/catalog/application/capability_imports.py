@@ -2920,6 +2920,43 @@ def _node_context_references(db: Session, capability_version_id: str) -> list[di
 
 
 def _conversation_references(db: Session, capability_version_id: str) -> list[dict[str, str]]:
+    from flowweave.modules.agent_sessions.application.capability_snapshots import ensure_snapshot
+
+    # Freeze/verify every visible session before allowing catalog removal. A
+    # missing or corrupt bundle retains the existing protection, never upgrades
+    # silently to a newer catalog version.
+    registrations = db.scalars(
+        select(AgentConversationCapability)
+        .where(AgentConversationCapability.capability_version_id == capability_version_id)
+        .with_for_update()
+    ).all()
+    protected_ids = []
+    for registration in registrations:
+        try:
+            ensure_snapshot(db, registration)
+        except (DomainError, OSError, ValueError):
+            protected_ids.append(registration.binding_id)
+    if not protected_ids:
+        # Catalog data is shared, sessions are private. Other users' legacy
+        # registrations must be verified by an owner-scoped backfill before
+        # shared bytes disappear. Until that workflow exists, conservatively
+        # retain protection for other tenants, including populated snapshots.
+        # Return no private IDs/titles across the tenant boundary.
+        from flowweave.modules.users.application.security import (
+            current_user_id,
+            tenant_bypass,
+        )
+
+        with tenant_bypass():
+            incomplete = db.scalar(
+                select(AgentConversationCapability.id)
+                .where(
+                    AgentConversationCapability.capability_version_id == capability_version_id,
+                    AgentConversationCapability.owner_user_id != current_user_id(),
+                )
+                .limit(1)
+            )
+        return [{"id": capability_version_id, "name": "能力快照迁移尚未完成"}] if incomplete else []
     rows = db.execute(
         select(AgentConversationBinding.id, AgentConversationBinding.display_title)
         .join(
@@ -2928,6 +2965,7 @@ def _conversation_references(db: Session, capability_version_id: str) -> list[di
         )
         .where(
             AgentConversationCapability.capability_version_id == capability_version_id,
+            AgentConversationBinding.id.in_(protected_ids),
         )
         .order_by(AgentConversationBinding.created_at, AgentConversationBinding.id)
     ).all()
@@ -3036,10 +3074,15 @@ def _governance_references(db: Session, capability_version_id: str) -> list[dict
 
 
 def delete_capabilities(db: Session, capability_ids: list[str]) -> dict[str, Any]:
+    from flowweave.modules.agent_sessions.application.capability_snapshots import (
+        lock_catalog_version,
+    )
+
     unique_ids = list(dict.fromkeys(capability_ids))
     blocked: list[dict[str, Any]] = []
     deletable: list[CapabilityVersion] = []
     for capability_id in unique_ids:
+        lock_catalog_version(db, capability_id)
         published = resolve_version(db, capability_id)
         if is_builtin_capability(
             published.package.capability_type, published.package.capability_key

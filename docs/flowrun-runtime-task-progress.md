@@ -2,7 +2,7 @@
 
 > 创建日期：2026-08-21
 > 状态：`FORK LOCAL VERIFIED`
-> 当前执行切片：`NONE`
+> 当前执行切片：`CAP-SNAP-05`
 > 下一可执行切片：`CAP-SNAP-05`（原 SEARCH-10 保留）
 > 架构设计：`docs/flowrun-openhands-runtime-design.md`
 > Agent 工作台设计：`docs/agent-workbench-technical-design.md`
@@ -92,6 +92,34 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 放到 FR-12；普通切片即使涉及安全或迁移，也只实现代码并做基础语法检查。
 
 ## 6. 任务清单
+
+### CAP-SNAP-05 删除门禁与完整验收 — CURRENT
+
+#### CAP-SNAP-05A 普通会话删除门禁与认证审计保留 — DONE
+
+当前用户引用在删除前逐项回填并验证快照/资产，版本行锁串行化旧登记回填和显式删除；
+其他用户引用仍保守阻止共享仓库删除（包括已填快照），不泄露私有会话身份。
+0209解除 MCPAuthenticationUse 仓库外键，Fork/子会话复制认证引用；真实数据库验证
+删除 MCP 版本后既有 consumer 仍可恢复相同 Bearer Secret 引用。六类型快照复制/篡改、
+仓库删除后配置恢复、子会话定向21 passed；加锁后快照/删除8 passed；认证独立用例
+1 passed。受影响Ruff/diff通过。分片05A不代表整个05完成，不部署。
+
+后续05B负责跨用户属主回填与完整性验收、资产回收重试及并发注册门禁；05C负责
+OAuth/Plugin治理解耦与真实Runtime/迁移矩阵。原生Marketplace路径保守保留。
+
+已实现当前用户历史登记的删除前回填/验证、其他用户未回填记录的无私有信息保护、
+MCPAuthenticationUse解除仓库级联外键（0209）、Fork/子会话认证引用复制，以及
+binding删除提交后仅释放独立对象前缀。原生Marketplace路径保守保留。
+真实隔离PostgreSQL验证删除仓库Skill后ACTIVE会话配置可重建；快照/子会话/MCP探针
+22 passed，MCP认证及删除配置重建17 passed，Workspace能力/Fork3 passed；
+Context淘汰与会话物理删除2 passed。扩大导入回归46 passed/2 failed，其中Context
+旧保留断言已更新并复跑通过，Hook脚本断言尚未核实基线；此前另两项Hook断言失败。
+旧迁移往返被0208已填快照保护阻止，需新建明确迁移矩阵替代。
+
+尚未闭环：跨用户完整回填及损坏快照门禁；六种能力全链路验证；OAuth目标/Plugin
+治理引用仍依赖仓库；失败注册孤立对象回收；真实Runtime重启/replacement/Fork共享路径
+矩阵及迁移降级保护实跑。不得把本片标DONE或声称全部解耦，不得部署此未完成切片。
+当前提交保存本片阶段实现，后续必须先闭环本片。未修改SDK或线上服务。
 
 ### CAP-SNAP-04 配置读取与继承快照 — DONE
 

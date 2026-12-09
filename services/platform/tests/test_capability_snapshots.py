@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -18,13 +19,14 @@ def database():
     yield
 
 
-def test_snapshot_assets_survive_catalog_deletion_and_detect_tampering(tmp_path):
+@pytest.mark.parametrize("kind", ["SKILL", "MCP", "PLUGIN", "CONTEXT", "AGENT_DEFINITION", "HOOK"])
+def test_snapshot_assets_survive_catalog_deletion_and_detect_tampering(tmp_path, kind):
     store = LocalArtifactStore(tmp_path)
     store.put("catalog/package", b"package")
     store.put("catalog/dependency", b"dependency")
     owner, version = str(uuid4()), str(uuid4())
     material = {
-        "capability_type": "SKILL",
+        "capability_type": kind,
         "capability_key": "test",
         "capability_version_id": version,
         "digest": "a" * 64,
@@ -36,7 +38,7 @@ def test_snapshot_assets_survive_catalog_deletion_and_detect_tampering(tmp_path)
         row = AgentConversationCapability(
             binding_id=owner,
             capability_version_id=version,
-            capability_type="SKILL",
+            capability_type=kind,
             capability_key="test",
             digest="a" * 64,
             position=0,
@@ -74,7 +76,7 @@ def test_clone_uses_snapshot_after_catalog_is_gone(tmp_path):
             **snapshot_fields(owner, material),
         )
         store.delete("catalog/package")
-        clone = clone_snapshot(None, row, target)
+        clone = clone_snapshot(SimpleNamespace(scalar=lambda _: None), row, target)
         frozen = clone["frozen_snapshot_json"]["material"]
         assert frozen["storage_key"].startswith(f"session-capabilities/{target}/")
         assert store.read(frozen["storage_key"]) == b"content"

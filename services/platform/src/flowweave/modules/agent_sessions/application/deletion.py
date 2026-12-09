@@ -33,6 +33,11 @@ def delete_binding_records(db: Session, binding_id: str) -> None:
     from flowweave.modules.agent_sessions.application.history_sessions import delete_binding_access
 
     require_unlinked_deletion(db, binding_id)
+    from flowweave.modules.agent_sessions.application.capability_snapshots import (
+        release_binding_assets,
+    )
+
+    release_binding_assets(db, binding_id)
     binding = db.get(AgentConversationBinding, binding_id)
     if binding is not None:
         delete_attachment_uploads(

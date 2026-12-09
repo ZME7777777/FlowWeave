@@ -588,7 +588,7 @@ class MCPAuthenticationUse(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
     consumer_id: Mapped[str] = mapped_column(String(100), index=True)
     capability_version_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("capability_versions.id", ondelete="CASCADE"), index=True
+        String(36), index=True
     )
     reference_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
