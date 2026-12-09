@@ -95,6 +95,19 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 
 ### CAP-SNAP-05 删除门禁与完整验收 — CURRENT
 
+2026-12-09 用户明确授权部署已提交阶段版本并删除/规范重建问题MCP作实际验证。
+发布 adc7b11617b79ea91952daaff14e1dde98d37f2e，平台受管最小上下文SHA-256
+47a9fd2d97544462d4cfe53ad73361e506fe117fb4883c3f183285dca239eae2；amd64镜像
+sha256:208c9f35e86e498b4424824ba68e35620b120bc3f92faa7e9e06f1dfbf1f8a38。
+0208/0209迁移退出0，定向更新api/stream-api/worker，release-finish健康/版本门禁通过，
+无上下文/镜像清理候选。未replacement独立Runtime，未更新Web。
+通过已登录平台API删除“前端 CodeGraph”旧版本，HTTP204；用相同连接配置及ASCII
+server key frontend_codegraph重新导入，产生新独立版本。新MCP目录探针READY，9工具，
+invalid_tools为空。旧会话仍ACTIVE且保留旧版本ID/digest，正式hydration返回7事件、
+readiness=true，execution_status仍为原错误轮次error；未向旧会话发送测试消息。
+本次验证不等于全量能力首次组合模型调用已通过：另两个中文MCP仍可能生成非法前缀。
+总任务未完成项保持，不能据本次部署将CAP-SNAP-05标DONE。
+
 #### CAP-SNAP-05B2 资产清单闭包与回填验证统一 — DONE
 
 read_snapshot验证每个资产属于当前binding前缀，配置递归storage引用必须完整覆盖
