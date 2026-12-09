@@ -93,6 +93,21 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 
 ## 6. 任务清单
 
+### SEARCH-ISOLATION-01 搜索复验与首屏读取隔离 — DONE
+
+2026-12-09 用户报告搜索后多会话 hydration 503 且部分结果为空。源码确认原生
+batch_get_events 以 gather 将每个事件提交到正式 read executor。SDK e2f3f77 将整批
+作为一个任务在 background executor 内顺序读取，避免占满正式读取线程/排队任务。
+阻塞真实100条batch时，唯一正式线程仍能在1秒内读取另一事件；路由定向4 passed，
+此前搜索/会话回归211 passed。平台b087cdd增加前台优先等待及总预算，不占formal slot，
+全部复验批次失败显式FAILED，partial空结果不再提示没有匹配。适配器6 passed，
+隔离PostgreSQL搜索3 passed，Web typecheck及搜索定位E2E通过。
+两架构固定镜像构建/既有契约/安全/搜索并发探针通过。SDK固定
+e2f3f77a2716eca5d390a22574227016f6a361bd，归档SHA
+f3f2f9f86de03b93c0769226c8a6dce724728fb9ef830f3334ec4a89929a12ad。
+runtime发布预检通过，但活动投影显示2条运行会话，未重启Provider/平台或replacement。
+线上仍为此前版本，待空闲窗口重新检查完整原生门禁后部署；不能声称线上故障已恢复。
+
 ### SEARCH-01 原生跨会话搜索契约与依赖冻结 — DONE
 
 2026-12-08。用户授权逐步实施搜索优化。本片冻结
