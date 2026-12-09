@@ -95,6 +95,11 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 
 ### SEARCH-RING-03 可逆圆弧点与释放加载 — DONE
 
+后续发布025e6a28c2f310ca9efc850295493942f88bd889：web预检、受管最小上下文、远端
+amd64构建及单Web替换通过，实际revision一致，Web HTTP200，bundle含search-orbit-particles。
+API/stream-api/worker/provider容器ID和启动时间前后完全一致。release-finish通过，
+回收两个过期历史Web tags，保留当前/最近回滚；无业务数据清理。触控实机手感仍待体验。
+
 按用户最新要求替代未提交箭头方案及自动触发：触发行程拉长至360累计单位，单次
 输入限60；达到剩余1/3后不继续擦除，额外距离映射到最多7px指数阻尼位移。按住期间
 不请求，反向先消除超拉再将端点融入圆弧，按距离逐渐恢复圆环。鼠标pointer capture/
