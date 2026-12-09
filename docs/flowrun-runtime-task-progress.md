@@ -95,6 +95,12 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 
 ### SEARCH-RING-02 圆周擦除阈值与点弧加载动画 — DONE
 
+后续用户授权发布537cbc3b702d0e97f3e1f365e2f4c406e79755ad：web正式预检、受管
+commit-bound最小上下文和远端amd64构建通过，仅recreate Web。实际镜像revision一致，
+Web容器HTTP200且资源含search-ring-morph；API/stream-api/worker/provider容器ID与启动时间
+前后完全一致，未替换Runtime。release-finish通过，回收一个过期历史Web tag，保留
+当前与最近回滚镜像；未清业务数据。线上触控设备实机手感未作为已通过验收。
+
 2026-12-09 按用户最新交互替换缩放圆环：固定28px SVG、从顶部沿圆周擦除，累计
 180单位的2/3（120）以上立即触发，无需释放。低于阈值释放240ms复原，触屏松手复原，
 反向取消；同步ref锁与loading状态防止重复请求。加载时12个圆点沿固定圆周旋转，
