@@ -893,6 +893,7 @@ function ConversationSearchDialog({ search, hits, hasMore, workDirectories, root
   const pointerPosition = useRef<number | undefined>(undefined);
   const loadMoreRef = useRef(onLoadMore);
   const pullLocked = useRef(false);
+  const resultsElement = useRef<HTMLDivElement>(null);
   const [animatedPull, setAnimatedPull] = useState(0);
   const animatedPullRef = useRef(0);
   useEffect(() => {
@@ -905,6 +906,9 @@ function ConversationSearchDialog({ search, hits, hasMore, workDirectories, root
       const next = animatedPullRef.current + (pullProgress - animatedPullRef.current) * step;
       animatedPullRef.current = Math.abs(next - pullProgress) < 0.001 ? pullProgress : next;
       setAnimatedPull(animatedPullRef.current);
+      if (resultsElement.current && (pullAmount.current > 0 || animatedPullRef.current > 0.001)) {
+        resultsElement.current.scrollTop = resultsElement.current.scrollHeight;
+      }
       if (animatedPullRef.current !== pullProgress) frame = requestAnimationFrame(animate);
     };
     frame = requestAnimationFrame(animate);
@@ -1001,7 +1005,7 @@ function ConversationSearchDialog({ search, hits, hasMore, workDirectories, root
         <small className="agent-conversation-search-scope-summary">当前：{scopeLabel}</small>
       </fieldset>
       <header><div><span className="eyebrow">CONVERSATION SEARCH</span><h2 id="agent-conversation-search-title">{search ? '“' + search.query + '”' : '搜索会话'}</h2></div>{running && <span className="agent-conversation-search-state running"><LoaderCircle size={13}/>后台搜索中</span>}{state === 'SUCCEEDED' && <span className="agent-conversation-search-state done"><Check size={13}/>{search?.is_partial ? '已返回最近结果' : '已完成'}</span>}{state === 'FAILED' && <span className="agent-conversation-search-state failed">搜索失败</span>}</header>
-      <div className="agent-conversation-search-results" onPointerDown={event => {
+      <div ref={resultsElement} className="agent-conversation-search-results" onPointerDown={event => {
         if (event.pointerType !== 'mouse' || event.button !== 0 || (event.target as HTMLElement).closest('button,a,input')) return;
         pointerPosition.current = event.clientY;
         event.currentTarget.setPointerCapture(event.pointerId);
@@ -1014,7 +1018,11 @@ function ConversationSearchDialog({ search, hits, hasMore, workDirectories, root
         if (pullTimer.current) clearTimeout(pullTimer.current);
         pullAmount.current = 0;
         setPullProgress(0);
-      }} onWheel={event => pullResults(event.currentTarget, event.deltaY)} onTouchStart={event => { touchPosition.current = event.touches[0]?.clientY; }} onTouchMove={event => {
+      }} onWheel={event => {
+        if (pullAmount.current > 0) event.preventDefault();
+        pullResults(event.currentTarget, event.deltaY);
+      }} onTouchStart={event => { touchPosition.current = event.touches[0]?.clientY; }} onTouchMove={event => {
+        if (pullAmount.current > 0) event.preventDefault();
         const position = event.touches[0]?.clientY;
         if (position !== undefined && touchPosition.current !== undefined) pullResults(event.currentTarget, touchPosition.current - position);
         touchPosition.current = position;
@@ -1027,7 +1035,7 @@ function ConversationSearchDialog({ search, hits, hasMore, workDirectories, root
         pullAmount.current = 0;
         setPullProgress(0);
       }}>
-        {error && <p role="alert">{error}</p>}
+        {error && !error.includes('超时') && <p role="alert">{error}</p>}
         {!search && <p>输入关键词并按回车。关闭窗口不会取消后台搜索。</p>}
         {running && <p>正在逐个搜索所选工作区会话的原生消息记录。你可以关闭窗口，完成后从左上角按钮重新打开结果。</p>}
         {state === 'FAILED' && <p>{search?.failure_summary || '搜索无法完成，请重新搜索。'}</p>}
@@ -1036,7 +1044,7 @@ function ConversationSearchDialog({ search, hits, hasMore, workDirectories, root
         {hits?.map(hit => <button type="button" className="agent-conversation-search-hit" key={hit.binding_id + ':' + hit.event_id} onClick={() => onOpenHit(hit.binding_id, hit.event_id)}>
           <span><b>{hit.title}{hit.archived_at ? ' · 已归档' : ''}</b><small>{hit.source === 'user' || hit.source === 'human' ? '你的消息' : 'Agent 回复'}{hit.timestamp ? ' · ' + new Date(hit.timestamp).toLocaleString() : ''}</small></span><p>{conversationSearchSnippet(hit.content, search?.query ?? '')}</p><ChevronRight size={16}/>
         </button>)}
-        {state === 'SUCCEEDED' && (hasMore || loadingMore) && <div className={`search-pull-more${loadingMore ? ' is-loading' : ''}`} role="status" aria-label={loadingMore ? '正在加载更多结果' : '继续滚动加载更多结果'}>
+        {state === 'SUCCEEDED' && (hasMore || loadingMore) && <div className={`search-pull-more${loadingMore ? ' is-loading' : ''}`} style={{ height: loadingMore ? 64 : 48 + 110 * (1 - Math.exp(-animatedPull * 2)), flexShrink: 0 }} role="status" aria-label={loadingMore ? '正在加载更多结果' : '继续滚动加载更多结果'}>
           <SearchPullIndicator progress={animatedPull} loading={loadingMore}/>
           <button type="button" className="search-load-keyboard" disabled={loadingMore} onClick={() => { if (!pullLocked.current) { pullLocked.current = true; onLoadMore(); } }}>{loadingMore ? '正在加载…' : '加载更多结果'}</button>
         </div>}

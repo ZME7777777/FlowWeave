@@ -26,17 +26,15 @@ export function SearchPullIndicator({ progress, loading }: { progress: number; l
   const elastic = 7 * (1 - Math.exp(-Math.max(0, progress * 540 - 360) / 80));
   return <svg className="search-pull-ring" width="28" height="28" viewBox="0 0 32 32" aria-hidden="true" style={{ transform: `translateY(${loading ? 0 : elastic}px)` }}>
     {loading ? <g className="search-orbit-particles">{Array.from({ length: 8 }, (_, index) => {
-      const t = Math.max(0, Math.min(1, (phase - 0.10) / 0.78));
-      const power = 0.65 + index * 0.12;
-      const travel = Math.pow(t, power);
-      const angle = 150 + index * (120 / 8) + travel * 360;
-      const split = Math.min(1, phase / 0.12);
-      const collect = Math.max(0, (phase - 0.86) / 0.14);
-      const length = 15 * (1 - split) + 15 * collect;
+      // Diverge across the orbit, then close every gap at the next cycle
+      // boundary. Velocity remains nonzero through collection (no dwell).
+      const travel = phase + (index - 3.5) * 0.055 * Math.sin(phase * Math.PI * 2);
+      const angle = 270 + index * (120 / 8) + travel * 360;
+      const length = 0.15 + 14.85 * Math.pow(Math.abs(Math.cos(phase * Math.PI)), 18);
       return <path key={index} d={arcPath(angle, Math.max(0.15, length))}/>;
     })}</g> : <g className="search-pull-arc" data-progress={progress} data-ready={erased >= 2 / 3 ? 'true' : 'false'}>
-      <path d={arcPath(-90 + erased * 360, 360 * (1 - erased) - separation * 10)}/>
-      <path d={arcPath(270, 0.15)} style={{ opacity: separation }}/>
+      <path d={arcPath(-90 + erased * 540, 360 * (1 - erased) - separation * 10)}/>
+      <path d={arcPath(-90 + erased * 540 + 360 * (1 - erased), 0.15)} style={{ opacity: separation }}/>
     </g>}
   </svg>;
 }

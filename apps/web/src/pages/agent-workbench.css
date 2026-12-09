@@ -928,5 +928,6 @@ body[data-agent-workspace-snap=hidden] .agent-workspace-drawer{opacity:.72}
 .search-pull-more{display:flex;align-items:center;justify-content:center;min-height:48px;gap:8px;color:var(--green);overscroll-behavior:contain}
 .search-pull-ring{flex:none;overflow:visible;fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round}
 .search-pull-ring{transition:transform 100ms ease-out}
+.agent-conversation-search-results{overscroll-behavior:contain;overflow-anchor:none}
 @media(prefers-reduced-motion:reduce){.search-pull-ring{transition:none}}
 .search-load-keyboard:not(:focus-visible){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
