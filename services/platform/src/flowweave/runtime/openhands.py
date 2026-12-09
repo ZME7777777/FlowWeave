@@ -5380,6 +5380,7 @@ class OpenHandsRuntime:
                                     "conversation_id": conversation_id,
                                     "event_id": event_id,
                                     "timestamp": hit.get("timestamp"),
+                                    "snippet": hit.get("snippet"),
                                 }
                             )
                     cursor = page.get("next_cursor")

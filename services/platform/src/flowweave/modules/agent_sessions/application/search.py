@@ -473,11 +473,20 @@ def process(db: Session, search_id: str) -> None:
                 )
                 partial = partial or result["is_partial"]
                 visible_ids: set[tuple[str, str]] = set()
+                # Native result pages have already re-read and hashed formal
+                # events. Persist identities only; visible正文 validation belongs
+                # to bounded display pages, never an exhaustive second scan.
+                visible_ids.update(
+                    (hit["conversation_id"], hit["event_id"])
+                    for hit in result["hits"]
+                    if isinstance(hit.get("snippet"), str)
+                )
                 for _, handle in group:
                     event_ids = [
                         hit["event_id"]
                         for hit in result["hits"]
                         if hit["conversation_id"] == handle.conversation_id
+                        and not isinstance(hit.get("snippet"), str)
                     ]
                     for offset in range(0, len(event_ids), 100):
                         verification_attempts += 1
