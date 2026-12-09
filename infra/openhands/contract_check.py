@@ -175,9 +175,9 @@ from openhands.tools.terminal.terminal.tmux_terminal import _new_owned_session
 
 EXPECTED_VERSION = "1.58.2"
 EXPECTED_UPSTREAM_BASE = "ce5716a3c0a955a85bb0cc4dcfaa94d5fefcda50"
-EXPECTED_SOURCE_COMMIT = "a198a6e81ade1142e0113491ea2c719cf8d73045"
+EXPECTED_SOURCE_COMMIT = "e2f3f77a2716eca5d390a22574227016f6a361bd"
 EXPECTED_SOURCE_ARCHIVE_SHA256 = (
-    "f3cdd19b72335f2ca8e2b1c7c1a062ad03b7f62cd1406ff2c900d7c565a4e48c"
+    "f3f2f9f86de03b93c0769226c8a6dce724728fb9ef830f3334ec4a89929a12ad"
 )
 PACKAGES = (
     "openhands-agent-server",

@@ -954,7 +954,7 @@ function ConversationSearchDialog({ search, hits, hasMore, workDirectories, root
         {running && <p>正在逐个搜索所选工作区会话的原生消息记录。你可以关闭窗口，完成后从左上角按钮重新打开结果。</p>}
         {state === 'FAILED' && <p>{search?.failure_summary || '搜索无法完成，请重新搜索。'}</p>}
         {state === 'SUCCEEDED' && search?.is_partial && <p>{search.partial_summary || '已按最新消息展示可扫描的结果；较早记录尚未扫描。'}</p>}
-        {state === 'SUCCEEDED' && !hits?.length && <p>没有找到包含该内容的会话消息。</p>}
+        {state === 'SUCCEEDED' && !hits?.length && <p>{search?.is_partial ? '搜索结果尚不完整，暂时没有可读取的匹配消息。' : '没有找到包含该内容的会话消息。'}</p>}
         {hits?.map(hit => <button type="button" className="agent-conversation-search-hit" key={hit.binding_id + ':' + hit.event_id} onClick={() => onOpenHit(hit.binding_id, hit.event_id)}>
           <span><b>{hit.title}</b><small>{hit.source === 'user' || hit.source === 'human' ? '你的消息' : 'Agent 回复'}{hit.timestamp ? ' · ' + new Date(hit.timestamp).toLocaleString() : ''}</small></span><p>{conversationSearchSnippet(hit.content, search?.query ?? '')}</p><ChevronRight size={16}/>
         </button>)}

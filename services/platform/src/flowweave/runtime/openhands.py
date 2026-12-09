@@ -3117,6 +3117,7 @@ class OpenHandsRuntime:
 
         key = self._base_url_for_handle(handle)
         while True:
+            hydration_time_left()
             with self._formal_read_slots_lock:
                 if not self._formal_read_active.get(key, 0):
                     return
@@ -5268,14 +5269,17 @@ class OpenHandsRuntime:
     def read_search_event(self, handle: RuntimeHandle, event_id: str) -> RuntimeEvent | None:
         """Read a durable search hit without entering the interactive read lane."""
 
-        with self._background_search_bulkhead(handle):
+        # Search never reserves a foreground slot. Native batch reads execute
+        # on the server's background lane, while this adapter yields to hydration.
+        with formal_read_budget(self.settings.runtime_event_read_timeout_seconds):
             self._yield_background_search_to_formal_reads(handle)
-            return self._read_event(
-                handle,
-                event_id,
-                background=True,
-                timeout=self.settings.runtime_background_search_page_timeout_seconds,
-            )
+            with self._background_search_bulkhead(handle):
+                return self._read_event(
+                    handle,
+                    event_id,
+                    background=True,
+                    timeout=self.settings.runtime_background_search_page_timeout_seconds,
+                )
 
     def read_search_events(
         self, handle: RuntimeHandle, event_ids: tuple[str, ...]
@@ -5284,17 +5288,19 @@ class OpenHandsRuntime:
             return {}
         if len(event_ids) > 100:
             raise DomainError("RUNTIME_SEARCH_BATCH_TOO_LARGE", "搜索结果页过大", 422)
-        with self._background_search_bulkhead(handle):
-            page = self._request(
-                "GET",
-                f"/api/conversations/{handle.conversation_id}/events",
-                json=list(event_ids),
-                background=True,
-                wrap_event_list=True,
-                base_url=self._base_url_for_handle(handle),
-                session_api_key=self._session_key_for_handle(handle),
-                timeout=10.0,
-            )
+        with formal_read_budget(self.settings.runtime_event_read_timeout_seconds):
+            self._yield_background_search_to_formal_reads(handle)
+            with self._background_search_bulkhead(handle):
+                page = self._request(
+                    "GET",
+                    f"/api/conversations/{handle.conversation_id}/events",
+                    json=list(event_ids),
+                    background=True,
+                    wrap_event_list=True,
+                    base_url=self._base_url_for_handle(handle),
+                    session_api_key=self._session_key_for_handle(handle),
+                    timeout=self.settings.runtime_event_read_timeout_seconds,
+                )
         items = page.get("items")
         if not isinstance(items, list) or len(items) != len(event_ids):
             raise DomainError("RUNTIME_SEARCH_PROTOCOL_DRIFT", "搜索事件批次无效", 502)

@@ -109,6 +109,57 @@ async def scale_check():
             index.close()
 
 
+def contention_check():
+    from threading import Event
+    from openhands.agent_server.conversation_service import ConversationService
+    from openhands.agent_server.event_service import EventService
+    from openhands.agent_server.models import StoredConversation
+    from openhands.sdk.workspace import LocalWorkspace
+
+    with tempfile.TemporaryDirectory() as temporary:
+        directory = Path(temporary)
+        service = ConversationService(directory, max_concurrent_reads=1)
+        stored = StoredConversation(
+            id=uuid4(),
+            title="search-contention",
+            workspace=LocalWorkspace(working_dir=temporary),
+        )
+        event_service = EventService.for_persisted_events(stored, directory)
+        event_service._read_executor = service._read_executor
+        event_service._background_executor = service._background_executor
+        entered, release_background = Event(), Event()
+
+        async def exercise():
+            async with service:
+                event_service._read_executor = service._read_executor
+                event_service._background_executor = service._background_executor
+
+                def read(identity):
+                    if identity == "blocked":
+                        entered.set()
+                        assert release_background.wait(3)
+                    return None
+
+                event_service._get_event_sync = read
+                background = asyncio.create_task(
+                    event_service.batch_get_events(["blocked"] * 100)
+                )
+                try:
+                    assert await asyncio.to_thread(entered.wait, 1)
+                    assert (
+                        await asyncio.wait_for(event_service.get_event("formal"), 1)
+                        is None
+                    )
+                    assert not background.done()
+                finally:
+                    release_background.set()
+                    await background
+
+        asyncio.run(exercise())
+        print("search background executor leaves formal read slot available: PASS")
+
+
 if __name__ == "__main__":
     asyncio.run(main())
     asyncio.run(scale_check())
+    contention_check()

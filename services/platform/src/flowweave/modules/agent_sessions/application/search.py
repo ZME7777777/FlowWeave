@@ -463,6 +463,8 @@ def process(db: Session, search_id: str) -> None:
         partial = False
         failed_groups = 0
         unsupported_groups = 0
+        verification_attempts = 0
+        verification_failures = 0
         for group in grouped.values():
             identities = {handle.conversation_id: bound_id for bound_id, handle in group}
             try:
@@ -478,11 +480,13 @@ def process(db: Session, search_id: str) -> None:
                         if hit["conversation_id"] == handle.conversation_id
                     ]
                     for offset in range(0, len(event_ids), 100):
+                        verification_attempts += 1
                         try:
                             events = get_runtime().read_search_events(
                                 handle, tuple(event_ids[offset : offset + 100])
                             )
                         except Exception as exc:
+                            verification_failures += 1
                             partial = True
                             _log_search_failure(
                                 search_id, workspace_id, identities[handle.conversation_id], exc
@@ -523,6 +527,12 @@ def process(db: Session, search_id: str) -> None:
                     409,
                 )
             raise DomainError("AGENT_SEARCH_ALL_RUNTIMES_FAILED", "所选运行环境暂不可搜索", 503)
+        if verification_attempts and verification_attempts == verification_failures:
+            raise DomainError(
+                "AGENT_SEARCH_VERIFICATION_UNAVAILABLE",
+                "搜索匹配消息暂时无法读取，请稍后重试",
+                503,
+            )
     except DomainError as exc:
         _log_search_failure(search_id, workspace_id, binding_id, exc)
         search = db.scalar(
@@ -535,6 +545,8 @@ def process(db: Session, search_id: str) -> None:
             search.failure_summary = (
                 "当前运行环境尚未支持新版会话搜索，请升级运行环境"
                 if exc.code == "RUNTIME_CONVERSATION_SEARCH_UNSUPPORTED"
+                else "搜索匹配消息暂时无法读取，请稍后重试"
+                if exc.code == "AGENT_SEARCH_VERIFICATION_UNAVAILABLE"
                 else "搜索暂时无法完成，请稍后重新搜索"
             )
             search.completed_at = datetime.now(UTC)

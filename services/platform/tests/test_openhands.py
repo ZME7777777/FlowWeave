@@ -1917,6 +1917,59 @@ def test_search_batch_event_identity_validation(openhands_settings, monkeypatch,
         assert list(result) == ["event-1"]
 
 
+def test_search_verification_waits_behind_formal_hydration(openhands_settings, monkeypatch):
+    runtime = OpenHandsRuntime(
+        openhands_settings.model_copy(
+            update={
+                "runtime_read_per_runtime_concurrency": 1,
+                "runtime_read_slot_timeout_seconds": 1,
+            }
+        )
+    )
+    handle = _handle()
+    admitted = Event()
+    release = Event()
+    requests = []
+    monkeypatch.setattr(runtime, "_base_url_for_handle", lambda _handle: "http://runtime")
+
+    def request(method, path, **kwargs):
+        requests.append((method, kwargs.get("background", False)))
+        return {
+            "items": [
+                {
+                    "kind": "MessageEvent",
+                    "id": "event-1",
+                    "source": "user",
+                    "llm_message": {
+                        "role": "user",
+                        "content": [{"type": "text", "text": "needle"}],
+                    },
+                }
+            ]
+        }
+
+    monkeypatch.setattr(runtime, "_request", request)
+
+    def foreground():
+        with runtime._formal_read_bulkhead(handle):
+            admitted.set()
+            assert release.wait(1)
+
+    def search():
+        return runtime.read_search_events(handle, ("event-1",))
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(foreground)
+        assert admitted.wait(1)
+        second = executor.submit(search)
+        time.sleep(0.05)
+        assert not requests
+        release.set()
+        first.result(timeout=1)
+        assert "event-1" in second.result(timeout=1)
+    assert requests == [("GET", True)]
+
+
 @pytest.mark.parametrize("capability,foreign", [(False, False), (True, True)])
 def test_native_search_rejects_unsupported_or_foreign_results(
     openhands_settings, monkeypatch, capability, foreign
