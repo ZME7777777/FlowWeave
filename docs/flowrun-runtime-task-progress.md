@@ -95,6 +95,10 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 
 ### SEARCH-RING-07 中等行程与轻量阻尼 — DONE
 
+后续发布989181a8bef51b10abde55af556d9d98ccf7694b：Web预检、固定上下文及amd64构建
+通过，仅Web替换；实际revision一致，HTTP200，API/stream-api/worker/provider身份及
+启动时间不变。release-finish回收2个历史Web tags，保留当前/最近回滚，无业务数据清理。
+
 用户反馈长行程/重阻力，将有效阈值600降至420（总进度630），正常速度<=1.8px/ms
 线性跟随，高速采用轻量平方根阻尼，单输入贡献上限100；保留反向直接撤销与释放确认。
 Web typecheck通过，搜索手势/快速甩动不误触/归档恢复E2E1 passed(15.6s)。
