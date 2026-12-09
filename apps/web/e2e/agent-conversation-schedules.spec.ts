@@ -3105,7 +3105,8 @@ test('assistant messages render inline and display LaTex formulas', async ({ pag
   await expect(copyButtons).toHaveCount(2);
   for (const button of await copyButtons.all()) {
     await expect(button).toBeVisible();
-    await expect(button).toHaveText('复制公式');
+    await expect(button).toHaveText('');
+    await expect(button).toHaveCSS('width', '24px');
     await expect(button).toHaveCSS('position', 'static');
     await expect(button).toHaveCSS('height', '24px');
     await expect(button.locator('svg')).toHaveCSS('width', '14px');
@@ -3113,7 +3114,8 @@ test('assistant messages render inline and display LaTex formulas', async ({ pag
   }
   await copyButtons.nth(0).click();
   const copiedButton = answer.getByRole('button', { name: '公式已复制' });
-  await expect(copiedButton).toHaveText('已复制');
+  await expect(copiedButton).toHaveText('');
+  await expect(copiedButton).toHaveCSS('width', '24px');
   await expect(copiedButton).toHaveCSS('height', '24px');
   await expect(copiedButton.locator('svg')).toHaveCSS('width', '14px');
   await expect(copiedButton.locator('svg')).toHaveCSS('height', '14px');
