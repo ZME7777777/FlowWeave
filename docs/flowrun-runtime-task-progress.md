@@ -95,6 +95,10 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 
 ### SEARCH-RING-08 拉动反向滚动抖动隔离 — DONE
 
+后续发布3ce2c5ab7a82f641f64d39e50597ad812017683c：web预检、受管固定上下文、amd64
+构建与仅Web替换通过；revision一致、HTTP200，后端四服务ID及启动时间未变。
+release-finish回收2个旧Web tags，保留当前/最近回滚，无业务数据清理。实机抖动改善待确认。
+
 用户反馈底部上下滚动抖动。React被动wheel/touchmove监听中的preventDefault无法
 可靠阻止原生滚动，与layout底部锚定相互竞争；改为元素级passive:false监听，并在
 拉动/回弹期间取消原生wheel/touchmove，稳定ref取最新手势处理器，卸载移除监听。
