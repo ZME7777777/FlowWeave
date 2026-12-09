@@ -4846,7 +4846,10 @@ test(searchOnly ? 'Native conversation search opens and highlights a formal resu
     }
     if (path.endsWith('/conversation-searches') && request.method() === 'POST') return json(route, search);
     if (path.endsWith('/conversation-searches/sidebar-search')) {
-      if (new URL(request.url()).searchParams.has('cursor')) return json(route, { ...search, next_cursor: null });
+      if (new URL(request.url()).searchParams.has('cursor')) {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        return json(route, { ...search, next_cursor: null });
+      }
       return json(route, search);
     }
     if (path.endsWith('/events')) {
@@ -4893,9 +4896,15 @@ test(searchOnly ? 'Native conversation search opens and highlights a formal resu
     await expect(results.getByRole('button', { name: /搜索目标会话/ })).toBeVisible();
     await results.evaluate(element => { element.scrollTop = element.scrollHeight; });
     await results.dispatchEvent('wheel', { deltaY: 20 });
-    await page.waitForTimeout(240);
+    const arc = results.locator('.search-pull-arc');
+    await expect(arc).toHaveAttribute('stroke-dasharray', /0\.888/);
+    await page.waitForTimeout(300);
+    await expect(arc).toHaveAttribute('stroke-dasharray', '1 1');
     await expect(page.locator('.search-pull-more')).toBeVisible();
-    await results.dispatchEvent('wheel', { deltaY: 200 });
+    await results.dispatchEvent('wheel', { deltaY: 120 });
+    await expect(page.locator('.search-pull-dots')).toHaveCount(0);
+    await results.dispatchEvent('wheel', { deltaY: 1 });
+    await expect(page.locator('.search-pull-dots circle')).toHaveCount(12);
     await expect(page.locator('.search-pull-more')).toHaveCount(0);
   }
   await page.getByRole('dialog').getByRole('button', { name: /搜索目标会话/ }).click();

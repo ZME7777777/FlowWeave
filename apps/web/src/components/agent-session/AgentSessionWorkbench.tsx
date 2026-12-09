@@ -890,7 +890,9 @@ function ConversationSearchDialog({ search, hits, hasMore, workDirectories, root
   const pullTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const touchPosition = useRef<number | undefined>(undefined);
   const loadMoreRef = useRef(onLoadMore);
+  const pullLocked = useRef(false);
   loadMoreRef.current = onLoadMore;
+  useEffect(() => { if (!loadingMore) pullLocked.current = false; }, [loadingMore]);
   useEffect(() => () => { if (pullTimer.current) clearTimeout(pullTimer.current); }, []);
   const pullResults = (element: HTMLElement, delta: number) => {
     if (delta < 0) {
@@ -899,21 +901,25 @@ function ConversationSearchDialog({ search, hits, hasMore, workDirectories, root
       if (pullTimer.current) clearTimeout(pullTimer.current);
       return;
     }
-    if (!hasMore || loadingMore || element.scrollHeight - element.clientHeight - element.scrollTop > 2 || delta <= 0) return;
+    if (!hasMore || loadingMore || pullLocked.current || element.scrollHeight - element.clientHeight - element.scrollTop > 2 || delta <= 0) return;
     pullAmount.current = Math.min(180, pullAmount.current + delta);
     setPullProgress(pullAmount.current / 180);
     if (pullTimer.current) clearTimeout(pullTimer.current);
-    // Wheel input has no native release event; a short idle window acts as
-    // release. Touch uses the explicit touchend handler below.
+    if (pullAmount.current > 120) {
+      pullLocked.current = true;
+      pullAmount.current = 0;
+      setPullProgress(0);
+      loadMoreRef.current();
+      return;
+    }
+    // Release below the two-thirds threshold restores the full ring.
     if (touchPosition.current !== undefined) return;
     pullTimer.current = setTimeout(() => finishPull(), 240);
   };
   const finishPull = () => {
     if (pullTimer.current) clearTimeout(pullTimer.current);
-    const ready = pullAmount.current >= 180;
     pullAmount.current = 0;
     setPullProgress(0);
-    if (ready && !loadingMore) loadMoreRef.current();
   };
   const [includeRoot, setIncludeRoot] = useState(true);
   const [selectedWorkDirectoryIds, setSelectedWorkDirectoryIds] = useState<string[]>([]);
@@ -999,7 +1005,12 @@ function ConversationSearchDialog({ search, hits, hasMore, workDirectories, root
         {hits?.map(hit => <button type="button" className="agent-conversation-search-hit" key={hit.binding_id + ':' + hit.event_id} onClick={() => onOpenHit(hit.binding_id, hit.event_id)}>
           <span><b>{hit.title}{hit.archived_at ? ' · 已归档' : ''}</b><small>{hit.source === 'user' || hit.source === 'human' ? '你的消息' : 'Agent 回复'}{hit.timestamp ? ' · ' + new Date(hit.timestamp).toLocaleString() : ''}</small></span><p>{conversationSearchSnippet(hit.content, search?.query ?? '')}</p><ChevronRight size={16}/>
         </button>)}
-        {state === 'SUCCEEDED' && hasMore && <div className="search-pull-more" role="status" aria-label={pullProgress >= 1 ? '松开加载更多结果' : '继续滚动加载更多结果'}><span style={{ display: 'inline-block', width: 22, height: 22, border: '2px solid currentColor', borderRadius: '50%', transform: `scale(${Math.max(0.15, 1 - pullProgress)})` }}/><button type="button" className="search-load-keyboard" disabled={loadingMore} onClick={onLoadMore}>{loadingMore ? '正在加载…' : '加载更多结果'}</button></div>}
+        {state === 'SUCCEEDED' && (hasMore || loadingMore) && <div className={`search-pull-more${loadingMore ? ' is-loading' : ''}`} role="status" aria-label={loadingMore ? '正在加载更多结果' : '继续滚动加载更多结果'}>
+          <svg className="search-pull-ring" width="28" height="28" viewBox="0 0 32 32" aria-hidden="true">
+            {loadingMore ? <g className="search-pull-dots">{Array.from({ length: 12 }, (_, index) => <circle key={index} cx="16" cy="16" r="12" pathLength="360" strokeDasharray="0.8 359.2" transform={`rotate(${index * 30 - 90} 16 16)`}/>)}</g> : <circle className="search-pull-arc" cx="16" cy="16" r="12" pathLength="1" strokeDasharray={`${Math.max(0, 1 - pullProgress)} 1`} transform={`rotate(${-90 + pullProgress * 360} 16 16)`}/>}
+          </svg>
+          <button type="button" className="search-load-keyboard" disabled={loadingMore} onClick={() => { if (!pullLocked.current) { pullLocked.current = true; onLoadMore(); } }}>{loadingMore ? '正在加载…' : '加载更多结果'}</button>
+        </div>}
       </div>
     </section>
   </div>;
