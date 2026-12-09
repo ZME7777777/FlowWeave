@@ -1,10 +1,12 @@
-export const SEARCH_PULL_DISTANCE = 900;
+export const SEARCH_PULL_DISTANCE = 630;
 export const SEARCH_PULL_THRESHOLD = SEARCH_PULL_DISTANCE * 2 / 3;
 
 /** Downward momentum contributes less; reversal stays direct and predictable. */
 export function searchPullDelta(delta: number, elapsedMs: number): number {
-  const distance = Math.min(80, Math.abs(delta));
+  const distance = Math.min(100, Math.abs(delta));
   if (delta < 0) return -distance;
   const speed = Math.abs(delta) / Math.max(8, elapsedMs);
-  return distance / (1 + Math.max(0, speed - 0.6) * 1.4);
+  // Normal gestures stay nearly linear. Only high-speed flicks are damped,
+  // using a gentle square-root curve rather than a heavy linear resistance.
+  return distance / Math.sqrt(1 + Math.max(0, speed - 1.8) * 0.45);
 }

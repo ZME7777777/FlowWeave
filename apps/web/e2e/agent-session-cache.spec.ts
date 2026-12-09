@@ -4908,7 +4908,7 @@ test(searchOnly ? 'Native conversation search opens and highlights a formal resu
     await expect(page.locator('.search-orbit-particles')).toHaveCount(0);
     await expect.poll(async () => pullRegion.evaluate(element => element.getBoundingClientRect().height)).toBe(0);
     await results.dispatchEvent('touchstart', { touches: [{ identifier: 1, clientY: 700, clientX: 0 }] });
-    for (let i = 0; i < 21; i++) {
+    for (let i = 0; i < 15; i++) {
       await page.waitForTimeout(55);
       await results.dispatchEvent('touchmove', { touches: [{ identifier: 1, clientY: 670 - i * 30, clientX: 0 }] });
     }
@@ -4916,13 +4916,13 @@ test(searchOnly ? 'Native conversation search opens and highlights a formal resu
     await expect.poll(async () => pullRegion.evaluate(element => element.getBoundingClientRect().height)).toBeGreaterThan(110);
     await page.waitForTimeout(500);
     await expect(page.locator('.search-orbit-particles')).toHaveCount(0);
-    await results.dispatchEvent('touchmove', { touches: [{ identifier: 1, clientY: 150, clientX: 0 }] });
+    await results.dispatchEvent('touchmove', { touches: [{ identifier: 1, clientY: 330, clientX: 0 }] });
     await expect(arc).toHaveAttribute('data-ready', 'false');
     await expect(arc).toBeVisible();
     await expect(page.locator('.search-orbit-particles')).toHaveCount(0);
     for (let i = 0; i < 5; i++) {
       await page.waitForTimeout(55);
-      await results.dispatchEvent('touchmove', { touches: [{ identifier: 1, clientY: 120 - i * 30, clientX: 0 }] });
+      await results.dispatchEvent('touchmove', { touches: [{ identifier: 1, clientY: 300 - i * 30, clientX: 0 }] });
     }
     await results.dispatchEvent('touchend', { touches: [] });
     await expect(page.locator('.search-orbit-particles path')).toHaveCount(8);
