@@ -3,7 +3,7 @@
 > 创建日期：2026-08-21
 > 状态：`FORK LOCAL VERIFIED`
 > 当前执行切片：`NONE`
-> 下一可执行切片：`CAP-SNAP-03`（原 SEARCH-10 保留）
+> 下一可执行切片：`CAP-SNAP-04`（原 SEARCH-10 保留）
 > 架构设计：`docs/flowrun-openhands-runtime-design.md`
 > Agent 工作台设计：`docs/agent-workbench-technical-design.md`
 > 子会话设计：`docs/agent-child-conversations-design.md`
@@ -92,6 +92,14 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 放到 FR-12；普通切片即使涉及安全或迁移，也只实现代码并做基础语法检查。
 
 ## 6. 任务清单
+
+### CAP-SNAP-03 能力登记冻结写入 — DONE
+
+创建、FlowNode冻结、两宿主增量、子会话增量与内置历史/Case登记写入独立快照。
+增量在原生加载前准备快照资产，成功后登记配置，不把认证注入后的明文写入快照。
+现有原生插件稳定身份与部分批次成功语义保留。资产失败仍可能留下保守保留的副本，
+回收及原生成功/平台失败完整矩阵待05，不能视为已验证分布式原子性。
+快照/MCP探针定向7 passed，imports/diff通过；未部署，下一04读取/继承切换。
 
 ### CAP-SNAP-02 独立能力包与完整性读取 — DONE
 

@@ -9,6 +9,9 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from flowweave.modules.agent_sessions.application import conversations, history_sessions
+from flowweave.modules.agent_sessions.application.capability_snapshots import (
+    published_snapshot_fields,
+)
 from flowweave.modules.agent_sessions.infrastructure.models import (
     AgentConversationCapability,
     AgentHistorySession,
@@ -200,6 +203,7 @@ def freeze_reference(db: Session, binding_id: str, published: PublishedCapabilit
             capability_key=SERVER_NAME,
             digest=published.version.digest,
             position=(position if position is not None else -1) + 1,
+            **published_snapshot_fields(binding_id, published),
         )
     )
     db.flush()

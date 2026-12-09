@@ -18,6 +18,9 @@ from sqlalchemy.orm import Session
 
 from flowweave.modules.agent_sessions.application import child_sessions as children
 from flowweave.modules.agent_sessions.application import conversations, flow_node_conversations
+from flowweave.modules.agent_sessions.application.capability_snapshots import (
+    published_snapshot_fields,
+)
 from flowweave.modules.agent_sessions.application.capability_versions import (
     current_capabilities,
     validate_skill_upgrade,
@@ -82,6 +85,7 @@ class CapabilityLoad:
     digest: str
     material: dict[str, Any] = field(repr=False)
     secrets: dict[str, str] = field(repr=False)
+    snapshot: dict[str, Any] = field(default_factory=dict, repr=False)
 
 
 @dataclass(frozen=True)
@@ -133,6 +137,7 @@ def prepare_registration(
                 published.version.digest,
                 material,
                 secrets,
+                published_snapshot_fields(child_id, published),
             )
         )
     host_root, runtime_root, name = marketplace_paths(db, loc)
@@ -210,6 +215,7 @@ def project_registration(
                 capability_key=item.capability_key,
                 digest=item.digest,
                 position=position,
+                **item.snapshot,
             )
         )
     if loaded:

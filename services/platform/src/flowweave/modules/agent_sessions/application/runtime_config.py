@@ -10,6 +10,7 @@ from uuid import uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from flowweave.modules.agent_sessions.application.capability_snapshots import snapshot_fields
 from flowweave.modules.agent_sessions.application.capability_versions import current_capabilities
 from flowweave.modules.agent_sessions.application.child_relations import require_ordinary_binding
 from flowweave.modules.agent_sessions.infrastructure.models import (
@@ -501,6 +502,7 @@ def freeze_config_on_binding(
                 capability_key=capability.capability_key,
                 digest=capability.digest,
                 position=position,
+                **snapshot_fields(binding.id, capability.materialization_config()),
             )
         )
 

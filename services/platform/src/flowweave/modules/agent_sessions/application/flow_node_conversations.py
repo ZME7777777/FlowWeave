@@ -29,6 +29,9 @@ from flowweave.modules.agent_sessions.application.activity_reconciliation import
 from flowweave.modules.agent_sessions.application.capability_marketplaces import (
     registered_marketplace_paths,
 )
+from flowweave.modules.agent_sessions.application.capability_snapshots import (
+    published_snapshot_fields,
+)
 from flowweave.modules.agent_sessions.application.capability_versions import (
     current_capabilities,
     validate_skill_upgrade,
@@ -3968,6 +3971,7 @@ def register_node_conversation_capabilities(
     for published, capability_type in pending:
         version_id = published.version.id
         try:
+            frozen_fields = published_snapshot_fields(binding.id, published)
             material, auth_secrets = mcp_authentication.prepare_material(
                 db,
                 frozen_runtime_capability(db, published, capability_type),
@@ -4000,6 +4004,7 @@ def register_node_conversation_capabilities(
                 capability_key=published.package.capability_key,
                 digest=published.version.digest,
                 position=position,
+                **frozen_fields,
             )
         )
         loaded.append(version_id)

@@ -80,6 +80,17 @@ def snapshot_fields(binding_id: str, material: dict[str, Any]) -> dict[str, Any]
     return {"frozen_snapshot_json": snapshot, "frozen_snapshot_digest": snapshot_digest(snapshot)}
 
 
+def published_snapshot_fields(binding_id: str, published: Any) -> dict[str, Any]:
+    return snapshot_fields(
+        binding_id,
+        {
+            **published.runtime_config(),
+            "capability_type": published.package.capability_type,
+            "capability_key": published.package.capability_key,
+        },
+    )
+
+
 def read_snapshot(reference: AgentConversationCapability) -> dict[str, Any]:
     snapshot = reference.frozen_snapshot_json
     if not snapshot or snapshot_digest(snapshot) != reference.frozen_snapshot_digest:
