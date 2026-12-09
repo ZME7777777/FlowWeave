@@ -352,6 +352,7 @@ def _hit_batch(
                 "binding_id": binding.id,
                 "event_id": event_id,
                 "title": binding.display_title or "未命名会话",
+                "archived_at": binding.archived_at.isoformat() if binding.archived_at else None,
                 "content": content,
                 "timestamp": event.payload.get("timestamp"),
                 "source": event.payload.get("source"),

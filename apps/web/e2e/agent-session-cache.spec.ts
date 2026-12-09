@@ -4785,6 +4785,7 @@ test(searchOnly ? 'Native conversation search opens and highlights a formal resu
     })),
     {
       id: 'sidebar-search-target', display_title: '搜索目标会话', title_state: 'MANUAL', lifecycle: 'ACTIVE',
+      archived_at: searchOnly ? now : null,
       streaming_callback_ready: true, write_available: true, execution_status: 'idle',
       created_at: '2026-09-12T08:30:00Z', updated_at: '2026-09-12T08:30:00Z',
     },
@@ -4794,8 +4795,10 @@ test(searchOnly ? 'Native conversation search opens and highlights a formal resu
   const workDirectoryRenameWrites: Array<{ id: string; display_name: string }> = [];
   const search = {
     id: 'sidebar-search', query: '精准定位', state: 'SUCCEEDED',
+    next_cursor: searchOnly ? 'next-search-page' : null,
     hits: [{
       binding_id: 'sidebar-search-target', event_id: 'sidebar-search-event', title: '搜索目标会话',
+      archived_at: searchOnly ? now : null,
       source: 'agent', timestamp: '2026-09-12T08:30:00Z', content: '这是需要精准定位的搜索内容。',
     }],
   };
@@ -4836,8 +4839,16 @@ test(searchOnly ? 'Native conversation search opens and highlights a formal resu
         next_cursor: null,
       });
     }
+    if (path.endsWith('/conversations/sidebar-search-target/restore') && request.method() === 'POST') {
+      const target = conversations.find(item => item.id === 'sidebar-search-target')!;
+      target.archived_at = null;
+      return json(route, target);
+    }
     if (path.endsWith('/conversation-searches') && request.method() === 'POST') return json(route, search);
-    if (path.endsWith('/conversation-searches/sidebar-search')) return json(route, search);
+    if (path.endsWith('/conversation-searches/sidebar-search')) {
+      if (new URL(request.url()).searchParams.has('cursor')) return json(route, { ...search, next_cursor: null });
+      return json(route, search);
+    }
     if (path.endsWith('/events')) {
       const bindingId = path.split('/').at(-2)!;
       const eventId = bindingId === 'sidebar-search-target' ? 'sidebar-search-event' : `${bindingId}-event`;
@@ -4877,10 +4888,27 @@ test(searchOnly ? 'Native conversation search opens and highlights a formal resu
   await page.getByRole('button', { name: '搜索会话' }).click();
   await page.getByLabel('搜索会话内容').fill('精准定位');
   await page.getByLabel('搜索会话内容').press('Enter');
+  if (searchOnly) {
+    const results = page.locator('.agent-conversation-search-results');
+    await expect(results.getByRole('button', { name: /搜索目标会话/ })).toBeVisible();
+    await results.evaluate(element => { element.scrollTop = element.scrollHeight; });
+    await results.dispatchEvent('wheel', { deltaY: 20 });
+    await page.waitForTimeout(240);
+    await expect(page.locator('.search-pull-more')).toBeVisible();
+    await results.dispatchEvent('wheel', { deltaY: 200 });
+    await expect(page.locator('.search-pull-more')).toHaveCount(0);
+  }
   await page.getByRole('dialog').getByRole('button', { name: /搜索目标会话/ }).click();
   await expect(page).toHaveURL(/\/agent\/conversations\/sidebar-search-target$/);
   await expect(page.locator('[data-conversation-event-id="sidebar-search-event"]')).toHaveClass(/conversation-search-target/);
-  if (searchOnly) return;
+  if (searchOnly) {
+    await expect(page.getByRole('button', { name: '取消归档并继续' })).toBeVisible();
+    await page.getByRole('button', { name: '取消归档并继续' }).click();
+    await expect(page.getByRole('alertdialog')).toContainText('其他会话保持归档');
+    await page.getByRole('alertdialog').getByRole('button', { name: '确认', exact: true }).click();
+    await expect(page.getByRole('button', { name: '取消归档并继续' })).toHaveCount(0);
+    return;
+  }
   await page.goto('/agent/conversations/sidebar-root-unread');
 
   const sidebarList = page.locator('.agent-workbench-list');

@@ -1217,6 +1217,7 @@ export interface AgentConversationActivity {
   waiting_user_input_actions?: Record<string, string>;
 }
 export interface AgentConversationSearchHit {
+  archived_at?: string | null;
   binding_id: string;
   event_id: string;
   title: string;

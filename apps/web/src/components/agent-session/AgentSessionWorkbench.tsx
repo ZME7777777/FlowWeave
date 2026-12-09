@@ -885,6 +885,36 @@ function ConversationSearchDialog({ search, hits, hasMore, workDirectories, root
   onOpenHit: (bindingId: string, eventId: string) => void;
 }) {
   const [query, setQuery] = useState(search?.query ?? '');
+  const [pullProgress, setPullProgress] = useState(0);
+  const pullAmount = useRef(0);
+  const pullTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const touchPosition = useRef<number | undefined>(undefined);
+  const loadMoreRef = useRef(onLoadMore);
+  loadMoreRef.current = onLoadMore;
+  useEffect(() => () => { if (pullTimer.current) clearTimeout(pullTimer.current); }, []);
+  const pullResults = (element: HTMLElement, delta: number) => {
+    if (delta < 0) {
+      pullAmount.current = 0;
+      setPullProgress(0);
+      if (pullTimer.current) clearTimeout(pullTimer.current);
+      return;
+    }
+    if (!hasMore || loadingMore || element.scrollHeight - element.clientHeight - element.scrollTop > 2 || delta <= 0) return;
+    pullAmount.current = Math.min(180, pullAmount.current + delta);
+    setPullProgress(pullAmount.current / 180);
+    if (pullTimer.current) clearTimeout(pullTimer.current);
+    // Wheel input has no native release event; a short idle window acts as
+    // release. Touch uses the explicit touchend handler below.
+    if (touchPosition.current !== undefined) return;
+    pullTimer.current = setTimeout(() => finishPull(), 240);
+  };
+  const finishPull = () => {
+    if (pullTimer.current) clearTimeout(pullTimer.current);
+    const ready = pullAmount.current >= 180;
+    pullAmount.current = 0;
+    setPullProgress(0);
+    if (ready && !loadingMore) loadMoreRef.current();
+  };
   const [includeRoot, setIncludeRoot] = useState(true);
   const [selectedWorkDirectoryIds, setSelectedWorkDirectoryIds] = useState<string[]>([]);
   useEscapeClose(onClose);
@@ -948,7 +978,18 @@ function ConversationSearchDialog({ search, hits, hasMore, workDirectories, root
         <small className="agent-conversation-search-scope-summary">当前：{scopeLabel}</small>
       </fieldset>
       <header><div><span className="eyebrow">CONVERSATION SEARCH</span><h2 id="agent-conversation-search-title">{search ? '“' + search.query + '”' : '搜索会话'}</h2></div>{running && <span className="agent-conversation-search-state running"><LoaderCircle size={13}/>后台搜索中</span>}{state === 'SUCCEEDED' && <span className="agent-conversation-search-state done"><Check size={13}/>{search?.is_partial ? '已返回最近结果' : '已完成'}</span>}{state === 'FAILED' && <span className="agent-conversation-search-state failed">搜索失败</span>}</header>
-      <div className="agent-conversation-search-results">
+      <div className="agent-conversation-search-results" onWheel={event => pullResults(event.currentTarget, event.deltaY)} onTouchStart={event => { touchPosition.current = event.touches[0]?.clientY; }} onTouchMove={event => {
+        const position = event.touches[0]?.clientY;
+        if (position !== undefined && touchPosition.current !== undefined) pullResults(event.currentTarget, touchPosition.current - position);
+        touchPosition.current = position;
+      }} onTouchEnd={() => {
+        touchPosition.current = undefined;
+        finishPull();
+      }} onTouchCancel={() => {
+        touchPosition.current = undefined;
+        pullAmount.current = 0;
+        setPullProgress(0);
+      }}>
         {error && <p role="alert">{error}</p>}
         {!search && <p>输入关键词并按回车。关闭窗口不会取消后台搜索。</p>}
         {running && <p>正在逐个搜索所选工作区会话的原生消息记录。你可以关闭窗口，完成后从左上角按钮重新打开结果。</p>}
@@ -956,9 +997,9 @@ function ConversationSearchDialog({ search, hits, hasMore, workDirectories, root
         {state === 'SUCCEEDED' && search?.is_partial && <p>{search.partial_summary || '已按最新消息展示可扫描的结果；较早记录尚未扫描。'}</p>}
         {state === 'SUCCEEDED' && !hits?.length && <p>{search?.is_partial ? '搜索结果尚不完整，暂时没有可读取的匹配消息。' : '没有找到包含该内容的会话消息。'}</p>}
         {hits?.map(hit => <button type="button" className="agent-conversation-search-hit" key={hit.binding_id + ':' + hit.event_id} onClick={() => onOpenHit(hit.binding_id, hit.event_id)}>
-          <span><b>{hit.title}</b><small>{hit.source === 'user' || hit.source === 'human' ? '你的消息' : 'Agent 回复'}{hit.timestamp ? ' · ' + new Date(hit.timestamp).toLocaleString() : ''}</small></span><p>{conversationSearchSnippet(hit.content, search?.query ?? '')}</p><ChevronRight size={16}/>
+          <span><b>{hit.title}{hit.archived_at ? ' · 已归档' : ''}</b><small>{hit.source === 'user' || hit.source === 'human' ? '你的消息' : 'Agent 回复'}{hit.timestamp ? ' · ' + new Date(hit.timestamp).toLocaleString() : ''}</small></span><p>{conversationSearchSnippet(hit.content, search?.query ?? '')}</p><ChevronRight size={16}/>
         </button>)}
-        {state === 'SUCCEEDED' && hasMore && <button type="button" className="secondary" disabled={loadingMore} onClick={onLoadMore}>{loadingMore ? <LoaderCircle className="conversation-activity-spin" size={14}/> : null}加载更多结果</button>}
+        {state === 'SUCCEEDED' && hasMore && <div className="search-pull-more" role="status" aria-label={pullProgress >= 1 ? '松开加载更多结果' : '继续滚动加载更多结果'}><span style={{ display: 'inline-block', width: 22, height: 22, border: '2px solid currentColor', borderRadius: '50%', transform: `scale(${Math.max(0.15, 1 - pullProgress)})` }}/><button type="button" className="search-load-keyboard" disabled={loadingMore} onClick={onLoadMore}>{loadingMore ? '正在加载…' : '加载更多结果'}</button></div>}
       </div>
     </section>
   </div>;
@@ -8473,11 +8514,11 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     }
     return previous ? { ...incoming, used_tokens: previous.used_tokens, view_event_count: previous.view_event_count } : incoming;
   }, [contextQuery.data, selected?.id, storedCurrentContext]);
-  const canWrite = Boolean(selected?.write_available) && !familyDeletionPending;
+  const canWrite = Boolean(selected?.write_available) && !familyDeletionPending && !selected?.archived_at;
   // Interrupting an active native turn is separate from appending a message.
   // The Runtime validates the request again, so this never grants write access
   // to a read-only conversation.
-  const canInterrupt = Boolean(selected && runtime?.state === 'ACTIVE');
+  const canInterrupt = Boolean(selected && !selected.archived_at && runtime?.state === 'ACTIVE');
   // A completed FlowRun keeps its source node Conversation read-only, but it
   // may create the same native Fork available in an ordinary Agent session.
   // The host owns this narrow capability flag; it does not make the composer
@@ -9337,6 +9378,19 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     onError: (error, { workspaceId, scope }) => {
       if (archiveSelectionRef.current.workspaceId === workspaceId && activeComposerScope.current === scope) setOperationError(error);
     },
+  });
+  const restoreSearchConversation = useMutation({
+    mutationFn: async ({ workspaceId, bindingId }: { workspaceId: string; bindingId: string }) => {
+      return agentWorkspaceApi.restoreAgentConversation(workspaceId, bindingId);
+    },
+    onSuccess: (conversation, { workspaceId, bindingId }) => {
+      queryClient.setQueryData(sessionQueryKey(host, 'conversation', workspaceId, bindingId), conversation);
+      void queryClient.invalidateQueries({ queryKey: sessionQueryKey(host, 'conversations', workspaceId) });
+      void queryClient.invalidateQueries({ queryKey: sessionQueryKey(host, 'conversation-search', workspaceId) });
+      void workDirectoriesQuery.refetch();
+      void selectedConversationQuery.refetch();
+    },
+    onError: error => setOperationError(error instanceof Error ? error : new Error('取消归档失败')),
   });
   const synchronizeConversationOrder = useCallback((bindingId: string, orderedBindingIds: string[]) => {
     if (!workspace || !api.reorderConversation) return;
@@ -11526,7 +11580,8 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     conversationSearchTargetBindingId.current = bindingId;
     setConversationSearchTargetEventId(eventId);
     setConversationSearchOpen(false);
-    selectConversation(bindingId, { revealSidebar: true });
+    const archived = conversationSearchHits.some(hit => hit.binding_id === bindingId && hit.archived_at);
+    selectConversation(bindingId, { revealSidebar: !archived });
   };
   const archiveWorkDirectory = async (directory: AgentSessionWorkDirectory) => {
     if (!api.archiveWorkDirectory || !workspace) return;
@@ -11715,6 +11770,10 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       }} onDrop={handleConversationDrop}>
       <header className="agent-workbench-header"><div><nav className="agent-conversation-tabs" aria-label="会话页签"><button type="button" className="active" aria-current="page" title={selected ? conversationName(selected) : undefined} onDoubleClick={() => { if (!selected || !canWrite) return; setTitle(conversationName(selected)); setEditing(true); }}><MessageSquareText size={14}/><span>{selected ? conversationName(selected) : conversationDraft ? '新会话' : '开始一个新的会话'}</span></button></nav>{editing && <div className="agent-title-edit"><input ref={titleInput} aria-label="会话标题" value={title} onChange={event => setTitle(event.target.value)} onBlur={() => { if (!rename.isPending) { setTitle(selected ? conversationName(selected) : ''); setEditing(false); } }} onKeyDown={event => { if (event.nativeEvent.isComposing || event.keyCode === 229) return; if (event.key === 'Enter' && title.trim()) { event.preventDefault(); rename.mutate(); } if (event.key === 'Escape') { setTitle(selected ? conversationName(selected) : ''); setEditing(false); } }}/></div>}</div></header>
       <div className="agent-workbench-content">
+      {selected?.archived_at && <section className="agent-runtime-recover"><span>已归档 · 可以查看历史。取消归档后可继续交互。</span><button type="button" disabled={restoreSearchConversation.isPending} onClick={async () => {
+        const target = { workspaceId: workspace.id, bindingId: selected.id };
+        if (await dialog.confirm({ title: '取消归档并继续？', message: '所属工作区会同时恢复，其他会话保持归档。' })) restoreSearchConversation.mutate(target);
+      }}>{restoreSearchConversation.isPending ? '正在恢复…' : '取消归档并继续'}</button></section>}
       {runtime?.state === 'RECOVERING' && <section className="agent-runtime-recover"><LoaderCircle size={18}/><div><b>运行环境正在恢复</b><span>{runtime.message || '历史会话和工作区文件仍可查看；恢复完成后可继续发送消息和使用终端。'}</span></div></section>}
       {familyDeletionPending && selected ? <ConversationDeletionPanel conversation={selected} hostId={host.id} pending={remove.isPending} onRetry={() => remove.mutate(selected.id)}/> : conversationSnapshotUnavailable ? <div className="conversation-surface-empty"><b>会话暂时无法加载</b></div> : conversationInitialLoading ? <div className="conversation-surface-empty" role="status"><LoaderCircle className="conversation-activity-spin" size={16}/><b>正在加载会话</b><span>正在读取最新消息与会话状态…</span></div> : selected || conversationDraft ? <OpenQuestionContext.Provider value={openQuestionValue}><ConversationSurface
         key={`transcript:${conversationPresentationScope ?? 'conversation'}`}

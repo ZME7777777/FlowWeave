@@ -93,6 +93,19 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 
 ## 6. 任务清单
 
+### SEARCH-ARCHIVE-GESTURE 归档搜索查看与底部释放加载 — DONE
+
+2026-12-09 用户确认归档命中直接在主区查看、无需左栏定位，并提供就地恢复入口；
+搜索页改为到底继续滚动、圆环缩至点后释放才加载。服务端命中增加 archived_at；
+归档命中不触发revealSidebar，会话主区只读并显示取消归档继续入口，使用产品确认弹窗
+调用既有restore，恢复所属目录但不恢复其他会话；成功更新会话缓存并刷新列表/目录。
+已归档会话发送与interrupt门控关闭。恢复请求冻结workspace/binding，避免确认期间切换目标。
+搜索结果底部累计wheel/touch距离，达到180阈值再释放加载；未达到不加载、反向取消，
+touchend显式释放、wheel停止240ms视作释放；loading禁重复，键盘焦点保留加载入口。
+新增浏览器覆盖短滚动不加载、达到阈值后续页、归档标记/主区定位、就地恢复确认与完成。
+Web typecheck通过，定向E2E 1 passed（12s），受影响ESLint零错误（既有bootstrap warning），
+服务端Ruff/diff通过。未部署，不改变Runtime/source lock。更广触控设备实机体验待后续验收。
+
 ### SEARCH-PERSISTED-DEPLOY 纯持久事件读取发布验收 — DONE
 
 2026-12-09 发布平台 c00769ee1d615c2a0964da90044d99f4599b80f0。SDK 固定
