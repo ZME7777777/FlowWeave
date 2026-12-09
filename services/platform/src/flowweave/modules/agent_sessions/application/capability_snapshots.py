@@ -169,14 +169,40 @@ def read_snapshot(reference: AgentConversationCapability) -> dict[str, Any]:
         or material.get("digest") != reference.digest
     ):
         raise DomainError("SESSION_CAPABILITY_SNAPSHOT_INVALID", "会话能力快照身份不一致", 409)
+    assets = snapshot.get("assets")
+    if not isinstance(assets, list):
+        raise DomainError("SESSION_CAPABILITY_SNAPSHOT_INVALID", "会话能力资产清单无效", 409)
+    expected_prefix = f"session-capabilities/{UUID(reference.binding_id)}/"
     store = get_artifact_store()
-    for asset in snapshot.get("assets", []):
+    declared = set()
+    for asset in assets:
+        if not isinstance(asset, dict):
+            raise DomainError("SESSION_CAPABILITY_SNAPSHOT_INVALID", "会话能力资产项无效", 409)
         key = asset["storage_key"]
-        if not key.startswith("session-capabilities/"):
+        if not isinstance(key, str) or not key.startswith(expected_prefix):
             raise DomainError("SESSION_CAPABILITY_SNAPSHOT_INVALID", "会话能力资产路径无效", 409)
+        declared.add(key)
         content = store.read(key)
         if len(content) != asset["size"] or hashlib.sha256(content).hexdigest() != asset["sha256"]:
             raise DomainError("SESSION_CAPABILITY_ASSET_CORRUPT", "会话能力资产校验失败", 409)
+
+    def verify_references(value: Any) -> None:
+        if isinstance(value, dict):
+            for field, child in value.items():
+                if (field == "storage_key" or field.endswith("_storage_key")) and child:
+                    if not isinstance(child, str) or (
+                        not child.startswith("builtin://") and child not in declared
+                    ):
+                        raise DomainError(
+                            "SESSION_CAPABILITY_SNAPSHOT_INVALID", "能力资产未独立冻结", 409
+                        )
+                else:
+                    verify_references(child)
+        elif isinstance(value, list):
+            for child in value:
+                verify_references(child)
+
+    verify_references(material)
     return copy.deepcopy(material)
 
 
@@ -211,7 +237,9 @@ def release_binding_assets(db: Session, binding_id: str) -> None:
 
 def backfill_snapshots(db: Session, *, limit: int = 100) -> dict[str, Any]:
     """Bounded owner-scoped backfill; errors leave the original reference intact."""
-    from flowweave.modules.catalog.public import resolve_version
+
+    if not 1 <= limit <= 1000:
+        raise ValueError("Snapshot backfill limit must be between 1 and 1000")
 
     rows = db.scalars(
         select(AgentConversationCapability)
@@ -223,21 +251,7 @@ def backfill_snapshots(db: Session, *, limit: int = 100) -> dict[str, Any]:
     completed, failed = [], []
     for row in rows:
         try:
-            published = resolve_version(db, row.capability_version_id, include_retired=True)
-            material = {
-                **published.runtime_config(),
-                "capability_type": row.capability_type,
-                "capability_key": published.package.capability_key,
-            }
-            if (
-                published.package.capability_type != row.capability_type
-                or published.package.capability_key != row.capability_key
-                or published.version.digest != row.digest
-            ):
-                raise DomainError("SESSION_CAPABILITY_SNAPSHOT_INVALID", "历史能力身份不一致", 409)
-            fields = snapshot_fields(row.binding_id, material)
-            row.frozen_snapshot_json = fields["frozen_snapshot_json"]
-            row.frozen_snapshot_digest = fields["frozen_snapshot_digest"]
+            ensure_snapshot(db, row)
             completed.append(row.id)
         except (DomainError, OSError, ValueError):
             failed.append(row.id)
