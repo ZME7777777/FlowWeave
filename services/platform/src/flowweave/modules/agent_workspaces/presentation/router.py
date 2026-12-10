@@ -2350,6 +2350,20 @@ async def resumable_agent_workspace_attachment_upload_status(
     )
 
 
+@router.get(
+    "/agent-workspaces/{workspace_id}/conversations/{binding_id}/attachments/uploads/{upload_id}"
+)
+async def resumable_agent_attachment_upload_status(
+    workspace_id: str, binding_id: str, upload_id: str, db: Db
+) -> dict[str, Any]:
+    return await run_sync(
+        db,
+        lambda session: conversations.resumable_attachment_upload_status(
+            session, workspace_id, binding_id, upload_id
+        ),
+    )
+
+
 @router.put("/agent-workspaces/{workspace_id}/workspace/uploads/{upload_id}/parts/{part_number}")
 @router.put("/agent-workspaces/{workspace_id}/attachments/uploads/{upload_id}/parts/{part_number}")
 async def upload_resumable_agent_workspace_attachment_part(
@@ -2359,6 +2373,26 @@ async def upload_resumable_agent_workspace_attachment_part(
     db: Db,
     file: Annotated[UploadFile, File()],
     binding_id: str | None = Query(default=None),
+) -> dict[str, Any]:
+    content = await _resumable_attachment_part(file)
+    return await run_sync(
+        db,
+        lambda session: conversations.upload_resumable_attachment_part(
+            session, workspace_id, binding_id, upload_id, part_number, content
+        ),
+    )
+
+
+@router.put(
+    "/agent-workspaces/{workspace_id}/conversations/{binding_id}/attachments/uploads/{upload_id}/parts/{part_number}"
+)
+async def upload_resumable_agent_attachment_part(
+    workspace_id: str,
+    binding_id: str,
+    upload_id: str,
+    part_number: int,
+    db: Db,
+    file: Annotated[UploadFile, File()],
 ) -> dict[str, Any]:
     content = await _resumable_attachment_part(file)
     return await run_sync(
@@ -2386,10 +2420,41 @@ async def complete_resumable_agent_workspace_attachment_upload(
     )
 
 
+@router.post(
+    "/agent-workspaces/{workspace_id}/conversations/{binding_id}/attachments/uploads/{upload_id}/complete",
+    status_code=201,
+)
+async def complete_resumable_agent_attachment_upload(
+    workspace_id: str, binding_id: str, upload_id: str, db: Db
+) -> dict[str, Any]:
+    return await run_sync(
+        db,
+        lambda session: conversations.complete_resumable_attachment_upload(
+            session, workspace_id, binding_id, upload_id
+        ),
+    )
+
+
 @router.delete("/agent-workspaces/{workspace_id}/workspace/uploads/{upload_id}", status_code=204)
 @router.delete("/agent-workspaces/{workspace_id}/attachments/uploads/{upload_id}", status_code=204)
 async def cancel_resumable_agent_workspace_attachment_upload(
     workspace_id: str, upload_id: str, db: Db, binding_id: str | None = Query(default=None)
+) -> Response:
+    await run_sync(
+        db,
+        lambda session: conversations.cancel_resumable_attachment_upload(
+            session, workspace_id, binding_id, upload_id
+        ),
+    )
+    return Response(status_code=204)
+
+
+@router.delete(
+    "/agent-workspaces/{workspace_id}/conversations/{binding_id}/attachments/uploads/{upload_id}",
+    status_code=204,
+)
+async def cancel_resumable_agent_attachment_upload(
+    workspace_id: str, binding_id: str, upload_id: str, db: Db
 ) -> Response:
     await run_sync(
         db,

@@ -187,9 +187,9 @@ async function uploadFormData<T = AgentAttachment>(createPath: string, operation
   for (let partNumber = 0, offset = 0; offset < file.size; partNumber += 1, offset += chunkSize) {
     if (completed.has(partNumber)) continue;
     const chunk = file.slice(offset, Math.min(offset + chunkSize, file.size));
-    await uploadAttachmentPartWithRetry(`${API_BASE}${ROOT}${operationPath.replace(/\/?$/, '')}/${encodeURIComponent(upload.upload_id)}/parts/${partNumber}${bindingQuery}`, chunk, file.name, offset, file.size, onProgress);
+    await uploadAttachmentPartWithRetry(`${API_BASE}${ROOT}${operationPath}/${encodeURIComponent(upload.upload_id)}/parts/${partNumber}${bindingQuery}`, chunk, file.name, offset, file.size, onProgress);
   }
-  const complete = await fetch(`${API_BASE}${ROOT}${operationPath.replace(/\/?$/, '')}/${encodeURIComponent(upload.upload_id)}/complete${bindingQuery}`, { method: 'POST', credentials: 'include' }).catch(() => { throw new ApiError('无法上传附件，请检查网络后重试。', 'NETWORK_ERROR', {}, 0); });
+  const complete = await fetch(`${API_BASE}${ROOT}${operationPath}/${encodeURIComponent(upload.upload_id)}/complete${bindingQuery}`, { method: 'POST', credentials: 'include' }).catch(() => { throw new ApiError('无法上传附件，请检查网络后重试。', 'NETWORK_ERROR', {}, 0); });
   if (!complete.ok) throw await responseError(complete);
   resumableUploadSessions.delete(sessionKey);
   saveResumableUpload(sessionKey, undefined);
