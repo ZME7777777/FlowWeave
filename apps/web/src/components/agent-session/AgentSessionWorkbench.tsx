@@ -5069,7 +5069,21 @@ function WorkspaceDrawer({
     refetchOnWindowFocus: 'always',
     retry: (count, error) => !(error instanceof ApiError && (error.status < 500 || error.status === 503)) && count < 2,
   });
-  const workspaceRepositoryBranches = useMemo(() => new Map((workspaceGitBranchesQuery.data?.repositories ?? []).filter(item => item.branch).map(item => [item.path.replace(/\/+$/, ''), item] as const)), [workspaceGitBranchesQuery.data?.repositories]);
+  const workspaceRepositoryBranches = useMemo(() => {
+    // The lightweight branch poll reports local metadata only and therefore
+    // resets remote_status to "unverified". Keep the latest verified
+    // ahead/behind projection from the summary query for matching repositories.
+    const verifiedByPath = new Map((workspaceGitSummaryRepositoriesQuery.data?.repositories ?? [])
+      .filter(item => item.remote_status === 'verified')
+      .map(item => [item.path.replace(/\/+$/, ''), item] as const));
+    return new Map((workspaceGitBranchesQuery.data?.repositories ?? []).filter(item => item.branch).map(item => {
+      const path = item.path.replace(/\/+$/, '');
+      const verified = verifiedByPath.get(path);
+      return [path, verified && verified.head === item.head && verified.branch === item.branch
+        ? { ...item, ...verified }
+        : item] as const;
+    }));
+  }, [workspaceGitBranchesQuery.data?.repositories, workspaceGitSummaryRepositoriesQuery.data?.repositories]);
   const workspaceGitRepository = useMemo(
     () => workspaceRootGitRepository(workspaceGitSummaryRepositoriesQuery.data?.repositories ?? [], details?.working_directory),
     [details?.working_directory, workspaceGitSummaryRepositoriesQuery.data?.repositories],
