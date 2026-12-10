@@ -96,3 +96,68 @@ def test_resumable_workspace_file_allows_100_mib_and_has_no_attachment_owner(
                 upload_kind="WORKSPACE_FILE",
                 target_path="/runtime/workspace/project",
             )
+
+
+def test_scoped_lookup_resolves_upload_created_with_a_binding(
+    db_session_factory: sessionmaker[Session],
+) -> None:
+    with db_session_factory() as db:
+        host_id = str(uuid4())
+        binding_id = str(uuid4())
+        upload = resumable_attachments.create_upload(
+            db,
+            host_kind="AGENT_WORKSPACE",
+            host_id=host_id,
+            host_scope_id=None,
+            binding_id=binding_id,
+            work_directory_id=None,
+            attachment_owner_id=None,
+            filename="notes.txt",
+            mime_type="text/plain",
+            total_size=5,
+            upload_kind="WORKSPACE_FILE",
+            target_path="/runtime/workspace/project/notes.txt",
+        )
+        db.commit()
+
+        # Workspace-scoped resume routes omit the binding query, so the stored
+        # scope must still resolve instead of matching an unscoped row.
+        current = resumable_attachments.upload_for_host_scope(
+            db,
+            upload.id,
+            host_kind="AGENT_WORKSPACE",
+            host_id=host_id,
+            host_scope_id=None,
+        )
+        assert current.binding_id == binding_id
+        assert current.status == "ACTIVE"
+
+
+def test_scoped_lookup_still_rejects_another_host(
+    db_session_factory: sessionmaker[Session],
+) -> None:
+    with db_session_factory() as db:
+        upload = resumable_attachments.create_upload(
+            db,
+            host_kind="AGENT_WORKSPACE",
+            host_id=str(uuid4()),
+            host_scope_id=None,
+            binding_id=str(uuid4()),
+            work_directory_id=None,
+            attachment_owner_id=None,
+            filename="notes.txt",
+            mime_type="text/plain",
+            total_size=5,
+            upload_kind="WORKSPACE_FILE",
+            target_path="/runtime/workspace/project/notes.txt",
+        )
+        db.commit()
+
+        with pytest.raises(DomainError, match="上传会话不存在"):
+            resumable_attachments.upload_for_host_scope(
+                db,
+                upload.id,
+                host_kind="AGENT_WORKSPACE",
+                host_id=str(uuid4()),
+                host_scope_id=None,
+            )

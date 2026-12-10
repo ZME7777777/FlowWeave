@@ -18,6 +18,9 @@ MAX_ATTACHMENT_SIZE = 25 * 1024 * 1024
 MAX_WORKSPACE_FILE_SIZE = 100 * 1024 * 1024
 UPLOAD_RETENTION = timedelta(hours=24)
 
+# Sentinel for lookups that must not constrain the stored binding scope.
+_ANY_BINDING = object()
+
 
 def create_upload(
     db: Session,
@@ -85,13 +88,57 @@ def upload_for_host(
     binding_id: str | None,
     lock: bool = False,
 ) -> AgentAttachmentUpload:
+    return _active_upload(
+        db,
+        upload_id,
+        host_kind=host_kind,
+        host_id=host_id,
+        host_scope_id=host_scope_id,
+        binding_id=binding_id,
+        lock=lock,
+    )
+
+
+def upload_for_host_scope(
+    db: Session,
+    upload_id: str,
+    *,
+    host_kind: str,
+    host_id: str,
+    host_scope_id: str | None,
+    lock: bool = False,
+) -> AgentAttachmentUpload:
+    """Resolve one upload by its host scope only, leaving binding checks to the caller."""
+
+    return _active_upload(
+        db,
+        upload_id,
+        host_kind=host_kind,
+        host_id=host_id,
+        host_scope_id=host_scope_id,
+        binding_id=_ANY_BINDING,
+        lock=lock,
+    )
+
+
+def _active_upload(
+    db: Session,
+    upload_id: str,
+    *,
+    host_kind: str,
+    host_id: str,
+    host_scope_id: str | None,
+    binding_id: object,
+    lock: bool = False,
+) -> AgentAttachmentUpload:
     query = select(AgentAttachmentUpload).where(
         AgentAttachmentUpload.id == upload_id,
         AgentAttachmentUpload.host_kind == host_kind,
         AgentAttachmentUpload.host_id == host_id,
         AgentAttachmentUpload.host_scope_id == host_scope_id,
-        AgentAttachmentUpload.binding_id == binding_id,
     )
+    if binding_id is not _ANY_BINDING:
+        query = query.where(AgentAttachmentUpload.binding_id == binding_id)
     if lock:
         query = query.with_for_update()
     upload = db.scalar(query)

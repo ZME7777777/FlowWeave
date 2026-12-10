@@ -5006,14 +5006,27 @@ def _resumable_attachment_upload(
     _workspace(db, workspace_id)
     if binding_id is not None:
         _binding(db, workspace_id, binding_id)
-    return resumable_attachments.upload_for_host(
+        return resumable_attachments.upload_for_host(
+            db,
+            upload_id,
+            host_kind="AGENT_WORKSPACE",
+            host_id=workspace_id,
+            host_scope_id=None,
+            binding_id=binding_id,
+        )
+    # Workspace-scoped routes omit the optional binding query, while creation may
+    # still record the originating conversation. Resolve the stored scope and
+    # re-authorize it instead of matching an unscoped upload row that never exists.
+    upload = resumable_attachments.upload_for_host_scope(
         db,
         upload_id,
         host_kind="AGENT_WORKSPACE",
         host_id=workspace_id,
         host_scope_id=None,
-        binding_id=binding_id,
     )
+    if upload.binding_id is not None:
+        _binding(db, workspace_id, upload.binding_id)
+    return upload
 
 
 def resumable_attachment_upload_status(
@@ -5041,6 +5054,8 @@ def complete_resumable_attachment_upload(
     db: Session, workspace_id: str, binding_id: str | None, upload_id: str
 ) -> dict[str, str | int | None]:
     upload = _resumable_attachment_upload(db, workspace_id, binding_id, upload_id)
+    if binding_id is None:
+        binding_id = upload.binding_id
     content = resumable_attachments.assemble(db, upload)
     if upload.upload_kind == "WORKSPACE_FILE":
         if upload.target_path is None:
