@@ -3368,7 +3368,7 @@ test('fullscreen tools occupy the entire workbench region and restore the conver
   await expect(page.locator('.agent-workspace-summary')).toBeVisible();
   await settleWorkspaceLayout(page);
   expect(await page.locator('.agent-workbench-content').evaluate(element=>element.getBoundingClientRect().width)).toBe(contentWidth);
-  await expect(page.locator('.agent-workspace-summary').getByText('来源', { exact: true })).toBeInViewport();
+  await expect(page.locator('.agent-workspace-summary').getByText('输入', { exact: true })).toBeInViewport();
   await expect(page.locator('.agent-workspace-tab-launcher.active')).toBeHidden();
   await tabs.getByRole('button',{name:'新标签页',exact:true}).click();
   await expect(main).toBeHidden();
@@ -3650,6 +3650,26 @@ test('terminal tabs use the terminal icon', async ({ page }) => {
   await page.locator('.agent-workspace-tab-launcher.active').getByRole('button', { name: '终端', exact: true }).click();
 
   await expect(page.locator('.agent-workspace-tabs > .active .lucide-square-terminal')).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: /打开工作区工具/ }).click();
+  await expect(page.locator('.agent-workspace-tabs .lucide-square-terminal')).toHaveCount(1);
+});
+
+test('double-clicking the root workspace opens tools without a conversation and keeps the rail', async ({ page }) => {
+  await openWorkspace(page);
+  await page.goto('/agent/conversations/scheduled-conversation');
+  await page.getByRole('textbox', { name: '发送 Agent 消息' }).fill('保留工作区切换前的草稿');
+  await page.locator('[data-workspace-group-id="root"] .agent-workspace-group-toggle').dblclick();
+  await expect(page.locator('.agent-workspace-drawer.fullscreen')).toBeVisible();
+  await expect(page.locator('.agent-workbench-rail')).toBeVisible();
+  await expect(page.locator('.agent-workbench-main')).toBeHidden();
+  const launcher = page.locator('.agent-workspace-tab-launcher.active');
+  await expect(launcher.getByRole('button', { name: '文件', exact: true })).toBeVisible();
+  await expect(launcher.getByRole('button', { name: '终端', exact: true })).toBeVisible();
+  await expect(launcher.getByRole('button', { name: 'Git 历史', exact: true })).toHaveCount(0);
+  await expect(page.locator('.agent-workspace-tabs .fixed')).toHaveCount(0);
+  await page.getByRole('button', { name: '日报会话', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: '发送 Agent 消息' })).toHaveValue('保留工作区切换前的草稿');
 });
 
 test('expanded tools squeeze and reflow the transcript and composer without covering them', async ({ page }) => {

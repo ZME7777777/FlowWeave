@@ -703,6 +703,7 @@ interface WorkspaceConversationGroupProps {
   onDelete?: () => void;
   restoredConversationCount?: number;
   onRestoredConversationsVisible?: () => void;
+  onOpenWorkspaceTools?: () => void;
 }
 
 function sessionQueryKey(host: AgentSessionHost, resource: string, ...identifiers: Array<string | undefined>) {
@@ -775,7 +776,7 @@ function readSidebarCollapsePreferences(storageKey: string | undefined): Sidebar
   }
 }
 
-function WorkspaceConversationGroup({ groupId, label, children, conversationCount, hasMore = false, loadingMore = false, onLoadMore, draggable = false, dragging = false, dropPosition, onPointerDragStart, collapsed = false, onCollapsedChange, canCreateConversation = false, onCreateConversation, onConfigureSession, onEdit, onArchive, onDetach, onDelete, restoredConversationCount = 0, onRestoredConversationsVisible, revealConversationIndex, selectedConversationIndex, onRevealConversation }: WorkspaceConversationGroupProps & { revealConversationIndex?: number; selectedConversationIndex?: number; onRevealConversation?: () => void }) {
+function WorkspaceConversationGroup({ groupId, label, children, conversationCount, hasMore = false, loadingMore = false, onLoadMore, draggable = false, dragging = false, dropPosition, onPointerDragStart, collapsed = false, onCollapsedChange, canCreateConversation = false, onCreateConversation, onConfigureSession, onEdit, onArchive, onDetach, onDelete, restoredConversationCount = 0, onRestoredConversationsVisible, revealConversationIndex, selectedConversationIndex, onRevealConversation, onOpenWorkspaceTools }: WorkspaceConversationGroupProps & { revealConversationIndex?: number; selectedConversationIndex?: number; onRevealConversation?: () => void }) {
   const [visibleCount, setVisibleCount] = useState(3);
   const [actionsOpen, setActionsOpen] = useState(false);
   const actionsRef = useRef<HTMLDivElement>(null);
@@ -847,7 +848,7 @@ function WorkspaceConversationGroup({ groupId, label, children, conversationCoun
   </ViewportPopover>;
   return <section data-workspace-group-id={groupId} data-work-directory-id={draggable ? groupId : undefined} className={`agent-workspace-group${collapsed ? ' collapsed' : ''}${dragging ? ' dragging' : ''}${dropPosition ? ` drop-${dropPosition}` : ''}`}>
     <header onPointerDown={draggable ? onPointerDragStart : undefined}>
-      <button type="button" className="agent-workspace-group-toggle" aria-label={toggleLabel} aria-expanded={!collapsed} aria-controls={contentId} onClick={toggleCollapsed}>
+      <button type="button" className="agent-workspace-group-toggle" aria-label={toggleLabel} aria-expanded={!collapsed} aria-controls={contentId} onClick={toggleCollapsed} onDoubleClick={() => onOpenWorkspaceTools?.()} title={onOpenWorkspaceTools ? `双击打开 ${label} 的文件和终端` : undefined}>
         <Folder size={14}/><span>{label}</span>
       </button>
       {(hasOverflowActions || onCreateConversation) && <div ref={actionsRef} className="agent-workspace-group-actions" onPointerDown={event => event.stopPropagation()}>
@@ -2193,7 +2194,7 @@ function WorkspaceTerminal({ workspaceId, terminalInstanceId, bindingId, workDir
     resize();
     void document.fonts?.ready.then(resize);
     return () => { disposed = true; sendTerminalInput.current = () => undefined; closeTerminalPane.current = () => undefined; if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer); if (resizeFrame !== undefined) window.cancelAnimationFrame(resizeFrame); if (remoteResizeTimer !== undefined) window.clearTimeout(remoteResizeTimer); observer.disconnect(); removeForcedSelectionListeners?.(); terminalScreen?.removeEventListener('mousedown', forceTextSelection, true); document.removeEventListener('mousedown', openTerminalContextMenu, true); document.removeEventListener('mousedown', closeTerminalContextMenu, true); document.removeEventListener('mouseup', suppressTerminalRightMouseUp, true); document.removeEventListener('contextmenu', suppressBrowserContextMenu, true); document.removeEventListener('keydown', dismissTerminalContextMenu, true); input.dispose(); socket?.close(1000); terminal.dispose(); };
-  }, [bindingId, terminalInstanceId, terminalUrl, workDirectoryId, workingDirectory, workspaceId]);
+  }, [bindingId, terminalInstanceId, terminalUrl, workDirectoryId, workspaceId]);
 
   const closeMenu = () => setContextMenu(undefined);
   const runTmux = (command: string) => { sendTerminalInput.current(command); closeMenu(); };
@@ -3214,7 +3215,7 @@ type WorkspaceToolTab =
   | { id: 'subagents'; kind: 'subagents' }
   | { id: 'sidebar-chat'; kind: 'sidebar-chat' }
   | { id: string; kind: 'child'; childId: string; title: string }
-  | { id: string; kind: 'terminal'; terminalInstanceId: string };
+  | { id: string; kind: 'terminal'; terminalInstanceId: string; bindingId?: string; workDirectoryId?: string; workingDirectory?: string };
 type WorkspaceToolScopeState = { tabs: WorkspaceToolTab[]; activeTabId?: string; selectedFile?: string; selectedChangeId?: string; selectedGitFile?: string; selectedGitCommit?: string; selectedGitRepositoryPath?: string; gitMode?: 'history' | 'changes'; selectedRuntimeTaskId?: string };
 type MarkdownFileRequest = { key: string; path: string; line?: number };
 
@@ -4108,6 +4109,14 @@ function WorkspaceDrawer({
   const [panelError, setPanelError] = useState('');
   const [closingTerminalId, setClosingTerminalId] = useState<string>();
   const [pendingTerminalClose, setPendingTerminalClose] = useState<Extract<WorkspaceToolTab, { kind: 'terminal' }>>();
+  // Terminals belong to the workspace, not to one conversation. They keep
+  // running across conversation switches, so they are stored outside the
+  // per-conversation scope states.
+  const [workspaceTerminalTabs, setWorkspaceTerminalTabs] = useState<Array<Extract<WorkspaceToolTab, { kind: 'terminal' }>>>(() => {
+    const states = readWorkspaceToolState(toolsStorageKey);
+    const tabs = Object.values(states).flatMap(state => state.tabs).filter((tab): tab is Extract<WorkspaceToolTab, { kind: 'terminal' }> => tab.kind === 'terminal');
+    return [...new Map(tabs.map(tab => [tab.terminalInstanceId, tab])).values()];
+  });
   const [fullScreen, setFullScreen] = useState(false);
   const [fullScreenView, setFullScreenView] = useState<'conversation' | 'tool'>('conversation');
   const [environmentPreferredOpen, setEnvironmentPreferredOpen] = useState(() => localStorage.getItem('flowweave:environment-card-open') !== 'false');
@@ -4160,6 +4169,9 @@ function WorkspaceDrawer({
   useEscapeClose(() => setEntryMenu(undefined), Boolean(entryMenu));
   const isDeletedEntryPath = useCallback((path?: string) => Boolean(path && [...deletedEntryPaths.current].some(deleted => path === deleted || path.startsWith(`${deleted}/`))), []);
   const scopeState = scopeStates[scopeKey] ?? { tabs: [] };
+  // Workspace-owned terminals join the current scope's tabs in the tab bar and
+  // stay visible across conversation switches.
+  const visibleTabs = useMemo(() => [...scopeState.tabs.filter(tab => tab.kind !== 'terminal'), ...workspaceTerminalTabs], [scopeState.tabs, workspaceTerminalTabs]);
   const activeChildTab = scopeState.tabs.find((tab): tab is Extract<WorkspaceToolTab, { kind: 'child' }> => tab.kind === 'child' && tab.id === scopeState.activeTabId);
   const childPaneVisible = drawerToolsOpen && (!fullScreen || fullScreenView === 'tool') && Boolean(activeChildTab);
   const childrenQuery = useQuery({ queryKey: childConversationsQueryKey(host, workspaceId, bindingId),
@@ -4208,8 +4220,9 @@ function WorkspaceDrawer({
     });
   }, [updateScope]);
   useEffect(() => {
-    sessionStorage.setItem(toolsStorageKey, JSON.stringify(persistentWorkspaceToolState(scopeStates)));
-  }, [scopeStates, toolsStorageKey]);
+    const states = Object.fromEntries(Object.entries(scopeStates).map(([key, state]) => [key, { ...state, tabs: state.tabs.filter(tab => tab.kind !== 'terminal') }]));
+    sessionStorage.setItem(toolsStorageKey, JSON.stringify(persistentWorkspaceToolState({ ...states, 'workspace-terminals': { tabs: workspaceTerminalTabs } })));
+  }, [scopeStates, toolsStorageKey, workspaceTerminalTabs]);
   useEffect(() => {
     if (!migrateFromScopeKey || migrateFromScopeKey === scopeKey) return;
     setScopeStates(current => {
@@ -4260,6 +4273,14 @@ function WorkspaceDrawer({
       setFullScreenView('conversation');
     }
   }, [open, scopeKey]);
+  // Without a conversation there is nothing to keep beside the tools, so a
+  // workspace-only drawer always opens expanded.
+  useEffect(() => {
+    if (!open || !scopeKey.startsWith('workspace:')) return;
+    ensureLauncherTab();
+    setFullScreenView('tool');
+    setFullScreen(true);
+  }, [ensureLauncherTab, open, scopeKey]);
   useEffect(() => {
     if (!entryMenu) return;
     const close = () => setEntryMenu(undefined);
@@ -4686,13 +4707,10 @@ function WorkspaceDrawer({
   const openTerminal = useCallback(() => {
     if (!runtimeAvailable) return;
     const terminalInstanceId = randomId();
-    updateScope(current => ({
-      ...current,
-      tabs: [...current.tabs, { id: `terminal:${terminalInstanceId}`, kind: 'terminal', terminalInstanceId }],
-      activeTabId: `terminal:${terminalInstanceId}`,
-    }));
+    setWorkspaceTerminalTabs(current => [...current, { id: `terminal:${terminalInstanceId}`, kind: 'terminal', terminalInstanceId, workDirectoryId: workDirectoryId ?? conversation?.work_directory_id ?? undefined, workingDirectory: details?.working_directory }]);
+    updateScope(current => ({ ...current, activeTabId: `terminal:${terminalInstanceId}` }));
     onOpen();
-  }, [onOpen, runtimeAvailable, updateScope]);
+  }, [conversation?.work_directory_id, details?.working_directory, onOpen, runtimeAvailable, updateScope, workDirectoryId]);
   useEffect(() => {
     if (!sidebarQuestion) {
       updateScope(current => {
@@ -4848,13 +4866,14 @@ function WorkspaceDrawer({
       setPanelError('');
       setClosingTerminalId(tab.terminalInstanceId);
       try {
-        await api.closeTerminal(workspaceId, tab.terminalInstanceId);
+        await api.closeTerminal(workspaceId, tab.terminalInstanceId, { bindingId: tab.bindingId, workDirectoryId: tab.workDirectoryId });
       } catch (error) {
         setPanelError(error instanceof Error ? error.message : '终端关闭失败，请稍后重试。');
         setClosingTerminalId(undefined);
         return;
       }
       setClosingTerminalId(undefined);
+      setWorkspaceTerminalTabs(current => current.filter(candidate => candidate.id !== tab.id));
     }
     updateScope(current => {
       const tabs = current.tabs.filter(candidate => candidate.id !== tab.id);
@@ -4864,13 +4883,15 @@ function WorkspaceDrawer({
       return {
         ...current,
         tabs,
-        activeTabId: current.activeTabId === tab.id ? neighbor?.id : current.activeTabId,
+        activeTabId: current.activeTabId === tab.id
+          ? neighbor?.id ?? workspaceTerminalTabs.filter(candidate => candidate.id !== tab.id).at(-1)?.id
+          : current.activeTabId,
         selectedGitFile: tab.kind === 'git' ? undefined : current.selectedGitFile,
       };
     });
     if (tab.kind === 'sidebar-chat') onCloseSidebarQuestion();
     if (tab.kind === 'git' || tab.kind === 'git-working') setClosedGitDiffEpoch(current => current + 1);
-    if (scopeState.tabs.length === 1 && scopeState.tabs[0]?.id === tab.id) {
+    if (!scopeState.tabs.some(candidate => candidate.id !== tab.id) && !workspaceTerminalTabs.some(candidate => candidate.id !== tab.id)) {
       setFullScreen(false);
       onClose();
     }
@@ -5204,21 +5225,21 @@ function WorkspaceDrawer({
       {!open && (() => {
         // One entry point: "+" opens a new launcher tab; once tabs exist the same
         // button shows their count and restores the previous tabs.
-        const tabCount = scopeState.tabs.length;
+        const tabCount = visibleTabs.length;
         const label = tabCount ? `打开工作区工具（${tabCount} 个页签）` : '新建工作区页签';
         return <button type="button" className={`agent-workspace-new-tab-trigger${tabCount ? ' has-tabs' : ''}`} aria-label={label} title={label} onClick={() => { if (!tabCount) ensureLauncherTab(); else setFullScreenView('tool'); onOpen(); }}>{tabCount ? <b aria-hidden="true">{tabCount > 9 ? '9+' : tabCount}</b> : <SquarePlus size={16}/>}</button>;
       })()}
       {fullScreenConversationActive && <button type="button" aria-label="退出全屏" title="退出全屏（Esc）" onClick={() => setFullScreen(false)}><Minimize size={16} strokeWidth={1.7}/></button>}
     </div>}
     <section className={`agent-workspace-tool-shell ${drawerToolsOpen ? '' : 'panel-hidden'}`}>
-              <header><nav className="agent-workspace-tabs" aria-label="工作区页签">{fullScreen && <div className={fullScreenView === 'conversation' ? 'active fixed' : 'fixed'}><button type="button" className="agent-workspace-tab-select" title={conversationTabLabel} onClick={() => setFullScreenView('conversation')} onDoubleClick={() => setFullScreen(false)}><span>{conversationTabLabel}</span></button></div>}{scopeState.tabs.map(tab => <div key={tab.id} className={scopeState.activeTabId === tab.id && (!fullScreen || fullScreenView === 'tool') ? 'active' : ''}><button type="button" className="agent-workspace-tab-select" aria-label={workspaceTabLabel(tab)} onClick={() => { setFullScreenView('tool'); updateScope(current => ({ ...current, activeTabId: tab.id })); }} onDoubleClick={() => setFullScreen(current => !current)}><i className="agent-workspace-tab-icon">{workspaceTabIcon(tab)}</i><span>{workspaceTabLabel(tab)}</span></button><button type="button" className="agent-workspace-tab-close" aria-label={`关闭${workspaceTabLabel(tab)}页签`} disabled={tab.kind === 'terminal' && closingTerminalId === tab.terminalInstanceId} onClick={() => { if (tab.kind !== 'terminal' || closingTerminalId !== tab.terminalInstanceId) requestCloseTab(tab); }}><X size={12}/></button></div>)}<button type="button" className="agent-workspace-new-tab" aria-label="新建工作区页签" title="新建页签" onClick={openLauncher}><Plus size={15}/></button></nav><div className="agent-workspace-tool-actions">{fullScreen ? <><button type="button" aria-label={environmentOpen ? '隐藏悬浮信息卡' : '显示悬浮信息卡'} title={environmentOpen ? '隐藏悬浮信息卡' : '显示悬浮信息卡'} aria-pressed={environmentOpen} onClick={toggleEnvironment}>{environmentOpen ? <MonitorOff size={15}/> : <MonitorCog size={15}/>}</button><button type="button" aria-label="退出全屏" title="退出全屏（Esc）" onClick={() => setFullScreen(false)}><Minimize size={16} strokeWidth={1.7}/></button><button type="button" aria-label="隐藏工作区工具" title="隐藏工作区工具并返回会话，保留所有页签" onClick={hideWorkspaceTools}><PanelRight size={16} strokeWidth={1.7}/></button></> : <><button type="button" aria-label="全屏查看工作区工具" title="全屏查看" onClick={() => { setFullScreenView('tool'); setFullScreen(true); }}><Maximize size={16} strokeWidth={1.7}/></button><button type="button" aria-label="隐藏工作区工具" title="隐藏工作区工具，保留所有页签" onClick={hideWorkspaceTools}><PanelRight size={16} strokeWidth={1.7}/></button></>}</div></header>
+              <header><nav className="agent-workspace-tabs" aria-label="工作区页签">{fullScreen && conversation && <div className={fullScreenView === 'conversation' ? 'active fixed' : 'fixed'}><button type="button" className="agent-workspace-tab-select" title={conversationTabLabel} onClick={() => setFullScreenView('conversation')} onDoubleClick={() => setFullScreen(false)}><span>{conversationTabLabel}</span></button></div>}{visibleTabs.map(tab => <div key={tab.id} className={scopeState.activeTabId === tab.id && (!fullScreen || fullScreenView === 'tool') ? 'active' : ''}><button type="button" className="agent-workspace-tab-select" aria-label={workspaceTabLabel(tab)} onClick={() => { setFullScreenView('tool'); updateScope(current => ({ ...current, activeTabId: tab.id })); }} onDoubleClick={() => setFullScreen(current => !current)}><i className="agent-workspace-tab-icon">{workspaceTabIcon(tab)}</i><span>{workspaceTabLabel(tab)}</span></button><button type="button" className="agent-workspace-tab-close" aria-label={`关闭${workspaceTabLabel(tab)}页签`} disabled={tab.kind === 'terminal' && closingTerminalId === tab.terminalInstanceId} onClick={() => { if (tab.kind !== 'terminal' || closingTerminalId !== tab.terminalInstanceId) requestCloseTab(tab); }}><X size={12}/></button></div>)}<button type="button" className="agent-workspace-new-tab" aria-label="新建工作区页签" title="新建页签" onClick={openLauncher}><Plus size={15}/></button></nav><div className="agent-workspace-tool-actions">{fullScreen ? <><button type="button" aria-label={environmentOpen ? '隐藏悬浮信息卡' : '显示悬浮信息卡'} title={environmentOpen ? '隐藏悬浮信息卡' : '显示悬浮信息卡'} aria-pressed={environmentOpen} onClick={toggleEnvironment}>{environmentOpen ? <MonitorOff size={15}/> : <MonitorCog size={15}/>}</button><button type="button" aria-label="退出全屏" title="退出全屏（Esc）" onClick={() => setFullScreen(false)}><Minimize size={16} strokeWidth={1.7}/></button><button type="button" aria-label="隐藏工作区工具" title="隐藏工作区工具并返回会话，保留所有页签" onClick={hideWorkspaceTools}><PanelRight size={16} strokeWidth={1.7}/></button></> : <><button type="button" aria-label="全屏查看工作区工具" title="全屏查看" onClick={() => { setFullScreenView('tool'); setFullScreen(true); }}><Maximize size={16} strokeWidth={1.7}/></button><button type="button" aria-label="隐藏工作区工具" title="隐藏工作区工具，保留所有页签" onClick={hideWorkspaceTools}><PanelRight size={16} strokeWidth={1.7}/></button></>}</div></header>
       <div className="agent-workspace-tool-body">
         <ChildConversationPane hostId={host.id} parentId={bindingId} child={activeChild} active={childPaneVisible} onRead={markChildRead} onQuoteParent={onQuoteChildResult} onVisualComplete={onChildVisualComplete} onPreviewAttachment={onPreviewAttachment} onOpenConversationReference={onOpenConversationReference}/>
 
         {panelError && <p className="agent-workspace-panel-error" role="alert"><span>{panelError}</span><button type="button" aria-label="关闭错误提示" onClick={() => setPanelError('')}><X size={13}/></button></p>}
-        {scopeState.tabs.filter((tab): tab is Extract<WorkspaceToolTab, { kind: 'launcher' }> => tab.kind === 'launcher').map(tab => <section key={tab.id} className={`agent-workspace-tab-launcher ${scopeState.activeTabId === tab.id ? 'active' : ''}`}><WorkspaceBrowser tab={{ url: tab.url ?? '', title: tab.title }} workspaceId={workspaceId} bindingId={bindingId} workDirectoryId={workDirectoryId} browserUrl={browserUrl} onUrlChange={(url, title) => navigateLauncherBrowser(tab.id, url, title)} startPage={<div className="agent-workspace-tab-launcher-cards"><p>工具</p><button type="button" onClick={() => chooseLauncherTool(tab.id, () => openFiles())}><FileCode2 size={16}/>文件</button><button type="button" disabled={!runtimeAvailable} onClick={() => chooseLauncherTool(tab.id, openTerminal)}><SquareTerminal size={16}/>终端</button>{onOpenSidebarQuestion && <button type="button" onClick={() => chooseLauncherTool(tab.id, onOpenSidebarQuestion)}><MessageCirclePlus size={16}/>侧边聊天</button>}<button type="button" onClick={() => chooseLauncherTool(tab.id, openGitHistory)}><GitBranch size={16}/>Git 历史</button>{reviewChanges.length > 0 && <button type="button" onClick={() => chooseLauncherTool(tab.id, () => openChanges())}><FileText size={16}/>审查改动</button>}{inputSources.length > 0 && <button type="button" onClick={() => chooseLauncherTool(tab.id, openInputs)}><Link2 size={16}/>输入</button>}{outputSources.length > 0 && <button type="button" onClick={() => chooseLauncherTool(tab.id, openOutputs)}><Link2 size={16}/>输出</button>}{runtimeTasks.length > 0 && <button type="button" onClick={() => chooseLauncherTool(tab.id, () => openRuntimeTasks())}><Bot size={16}/>子智能体</button>}</div>}/></section>)}
+        {scopeState.tabs.filter((tab): tab is Extract<WorkspaceToolTab, { kind: 'launcher' }> => tab.kind === 'launcher').map(tab => <section key={tab.id} className={`agent-workspace-tab-launcher ${scopeState.activeTabId === tab.id ? 'active' : ''}`}><WorkspaceBrowser tab={{ url: tab.url ?? '', title: tab.title }} workspaceId={workspaceId} bindingId={bindingId} workDirectoryId={workDirectoryId} browserUrl={browserUrl} onUrlChange={(url, title) => navigateLauncherBrowser(tab.id, url, title)} startPage={<div className="agent-workspace-tab-launcher-cards"><p>工具</p><button type="button" onClick={() => chooseLauncherTool(tab.id, () => openFiles())}><FileCode2 size={16}/>文件</button><button type="button" disabled={!runtimeAvailable} onClick={() => chooseLauncherTool(tab.id, openTerminal)}><SquareTerminal size={16}/>终端</button>{onOpenSidebarQuestion && <button type="button" onClick={() => chooseLauncherTool(tab.id, onOpenSidebarQuestion)}><MessageCirclePlus size={16}/>侧边聊天</button>}{conversation && <><button type="button" onClick={() => chooseLauncherTool(tab.id, openGitHistory)}><GitBranch size={16}/>Git 历史</button>{reviewChanges.length > 0 && <button type="button" onClick={() => chooseLauncherTool(tab.id, () => openChanges())}><FileText size={16}/>审查改动</button>}{inputSources.length > 0 && <button type="button" onClick={() => chooseLauncherTool(tab.id, openInputs)}><Link2 size={16}/>输入</button>}{outputSources.length > 0 && <button type="button" onClick={() => chooseLauncherTool(tab.id, openOutputs)}><Link2 size={16}/>输出</button>}{runtimeTasks.length > 0 && <button type="button" onClick={() => chooseLauncherTool(tab.id, () => openRuntimeTasks())}><Bot size={16}/>子智能体</button>}</>}</div>}/></section>)}
         {scopeState.tabs.filter((tab): tab is Extract<WorkspaceToolTab, { kind: 'browser' }> => tab.kind === 'browser').map(tab => <div key={tab.id} className={`agent-workspace-browser-tab-panel ${scopeState.activeTabId === tab.id ? 'active' : ''}`}><WorkspaceBrowser tab={tab} workspaceId={workspaceId} bindingId={bindingId} workDirectoryId={workDirectoryId} browserUrl={browserUrl} onUrlChange={(url, title) => updateScope(current => ({ ...current, tabs: current.tabs.map(candidate => candidate.id === tab.id && candidate.kind === 'browser' ? { ...candidate, url, address: url, title, document: undefined } : candidate) }))}/></div>)}
-        {loadingOrError || (!scopeState.tabs.filter(tab => tab.kind !== 'launcher').length ? !browserTabIsActive && <div className="agent-drawer-empty"><b>选择工作区工具</b><span>点击顶部“新建页签”，再选择文件、终端或其他工具。</span></div> : details && <div className={`agent-workspace-tool-content${gitSidebarVisible ? ' fullscreen-git-layout' : ''}`} style={browserTabIsActive ? { display: 'none' } : undefined}>
+        {loadingOrError || (!visibleTabs.filter(tab => tab.kind !== 'launcher').length ? !browserTabIsActive && <div className="agent-drawer-empty"><b>选择工作区工具</b><span>点击顶部“新建页签”，再选择文件、终端或其他工具。</span></div> : details && <div className={`agent-workspace-tool-content${gitSidebarVisible ? ' fullscreen-git-layout' : ''}`} style={browserTabIsActive ? { display: 'none' } : undefined}>
           {scopeState.tabs.some(tab => tab.kind === 'files') && <section className={`agent-workspace-files ${scopeState.activeTabId === 'files' ? 'active' : ''}${gitSidebarVisible ? ' fullscreen-git' : ''}${fileTreeCollapsed ? ' file-tree-collapsed' : ''}`} style={{ '--file-tree-width': `${fileTreeWidth}px` } as CSSProperties}>
             <div className="agent-file-tree-pane" onClick={event => {
               if ((event.target as HTMLElement).closest('button, a, input, [role=treeitem], .agent-workspace-upload-list')) return;
@@ -5248,7 +5269,7 @@ function WorkspaceDrawer({
           {scopeState.tabs.filter((tab): tab is Extract<WorkspaceToolTab, { kind: 'git-working' }> => tab.kind === 'git-working').map(tab => <div key={tab.id} className={`agent-changes-tab-panel agent-git-commit-tab ${scopeState.activeTabId === tab.id ? 'active' : ''}`}><WorkspaceGitWorkingDiffReview tab={tab} onOpenSource={openSourcePath} onSelectFile={(kind, file) => openGitWorkingDiff(tab.repository, kind, file, tab.changes)}/></div>)}
           {scopeState.tabs.some(tab => tab.kind === 'subagents') && <div className={`agent-subagent-tab-panel ${scopeState.activeTabId === 'subagents' ? 'active' : ''}`}><RuntimeTaskTab tasks={runtimeTasks} definitions={agentDefinitions} selectedTaskId={scopeState.selectedRuntimeTaskId} onSelect={taskId => updateScope(current => ({ ...current, selectedRuntimeTaskId: taskId }))} sessionStopped={sessionStopped}/></div>}
           {sidebarQuestion && scopeState.tabs.some(tab => tab.kind === 'sidebar-chat') && <div className={`agent-sidebar-chat-tab-panel ${scopeState.activeTabId === 'sidebar-chat' ? 'active' : ''}`}><SidebarConversationPane key={sidebarQuestion.sourceBindingId} workspaceId={workspaceId} sourceBindingId={sidebarQuestion.sourceBindingId} sidebarBindingId={sidebarQuestion.sidebarBindingId} initialReference={sidebarQuestion.reference} draft={sidebarQuestion.draft} onDraftChange={draft => onSidebarDraftChange(sidebarQuestion.sourceBindingId, draft)} onOpenConversationReference={reference => { setFullScreen(false); setFullScreenView('conversation'); onOpenConversationReference({ ...reference, source_binding_id: reference.source_binding_id ?? sidebarQuestion.sourceBindingId }); }} onBindingCreated={sidebarBindingId => onSidebarBindingCreated(sidebarQuestion.sourceBindingId, sidebarBindingId)} onPreviewAttachment={onPreviewAttachment}/></div>}
-          {scopeState.tabs.filter((tab): tab is Extract<WorkspaceToolTab, { kind: 'terminal' }> => tab.kind === 'terminal').map(tab => <div key={tab.id} className={`agent-terminal-tab-panel ${scopeState.activeTabId === tab.id ? 'active' : ''}`}>{runtimeAvailable ? <WorkspaceTerminal workspaceId={workspaceId} terminalInstanceId={tab.terminalInstanceId} bindingId={bindingId} workDirectoryId={workDirectoryId} workingDirectory={details.working_directory}/> : <div className="agent-drawer-empty"><LoaderCircle className="agent-drawer-spinner" size={20}/><b>终端正在恢复</b><span>文件仍可使用；运行环境恢复后终端会自动可用。</span></div>}</div>)}
+          {workspaceTerminalTabs.map(tab => <div key={tab.id} className={`agent-terminal-tab-panel ${scopeState.activeTabId === tab.id ? 'active' : ''}`}>{runtimeAvailable ? <WorkspaceTerminal workspaceId={workspaceId} terminalInstanceId={tab.terminalInstanceId} bindingId={tab.bindingId} workDirectoryId={tab.workDirectoryId} workingDirectory={details.working_directory}/> : <div className="agent-drawer-empty"><LoaderCircle className="agent-drawer-spinner" size={20}/><b>终端正在恢复</b><span>文件仍可使用；运行环境恢复后终端会自动可用。</span></div>}</div>)}
           {gitSidebarVisible && gitRepository && <WorkspaceGitSidebar key={`${scopeKey}:${gitRepository.path}`} queryScope={sessionQueryKey(host, 'workspace-git-sidebar', workspaceId, bindingId, workDirectoryId, gitRepository.path)}
             onRepositoryRead={recordGitRepositoryStatus}
             loadBranches={() => api.gitBranches(workspaceId, gitRepository.path, gitOptions)}
@@ -5379,6 +5400,9 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   }, [queuedMessageMenuId]);
 
   const [drawerOpenByScope, setDrawerOpenByScope] = useState<Record<string, boolean>>({});
+  // Double-clicking a workspace opens its files and terminal without any
+  // conversation. The scope stays until a conversation is opened again.
+  const [workspaceToolsScope, setWorkspaceToolsScope] = useState<{ scopeKey: string; workDirectoryId?: string }>();
   const [focusedChild, setFocusedChild] = useState<{ parentId: string; childId: string }>();
   const [fullScreenConversationActive, setFullScreenConversationActive] = useState(false);
   const [reviewChanges, setReviewChanges] = useState<WorkspaceFileChange[]>([]);
@@ -6387,7 +6411,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     if (!page || page.items.some(item => item.id === selected.id) || !page.next_cursor) return;
     void loadMoreConversations(scopeKey);
   }, [collapsedConversationGroups, conversationPagesByScope, loadMoreConversations, scheduleRoute, selected, sidebarListMode]);
-  const workspaceToolScopeKey = selected?.id ?? pendingCreatedId ?? conversationDraft?.id ?? 'workspace-root';
+  const workspaceToolScopeKey = selected?.id ?? pendingCreatedId ?? conversationDraft?.id ?? workspaceToolsScope?.scopeKey ?? 'workspace-root';
   const sidebarSourceWorkspaceId = host.id === 'agent-workspace' ? workspace?.id : undefined;
   const selectedSidebarBindingId = selected?.id ? sidebarQuestions[selected.id]?.sidebarBindingId : undefined;
   useEffect(() => {
@@ -6418,6 +6442,12 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     });
     return () => { cancelled = true; };
   }, [selected?.id, selectedSidebarBindingId, sidebarSourceWorkspaceId]);
+  // Opening a workspace from the rail clears any conversation selection so the
+  // tool drawer renders the workspace-only launcher.
+  // Selecting a conversation leaves workspace-only tools mode.
+  useEffect(() => {
+    if (selected?.id || conversationDraft) setWorkspaceToolsScope(undefined);
+  }, [conversationDraft, selected?.id]);
   const drawerOpen = drawerOpenByScope[workspaceToolScopeKey] ?? false;
   const setDrawerOpen = useCallback((open: boolean) => {
     setDrawerOpenByScope(current => current[workspaceToolScopeKey] === open
@@ -6887,6 +6917,16 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     writeConversationDraft(draftPersistence.storageKey, recovery);
     setRecoverableConversationDrafts(current => ({ ...current, [draftKey]: recovery }));
   }, [bootstrapRecovery, clearConversationDraft, host.id, pendingBootstrap, workspace]);
+  const openWorkspaceTools = useCallback((workDirectoryId?: string) => {
+    const scopeKey = workDirectoryId ? `workspace:${workDirectoryId}` : 'workspace:__root__';
+    persistComposerDraft(activeComposerScope.current);
+    setActivityPreviewBindingId(undefined);
+    setConversationDraft(undefined);
+    setPendingCreatedId(undefined);
+    setWorkspaceToolsScope({ scopeKey, workDirectoryId });
+    setDrawerOpenByScope(current => ({ ...current, [scopeKey]: true }));
+    onNavigate(host.rootPath);
+  }, [host.rootPath, onNavigate, persistComposerDraft]);
   const retainSubmission = useCallback((message: QueuedMessage): QueuedMessage | undefined => {
     if (!workspace) return undefined;
     try {
@@ -10768,13 +10808,13 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     }
   }, [attachments, bootstrapRecovery, clearBootstrapRecovery, composerAnnotations, conversationDraft, host, newConversationModelName, newConversationProviderId, newConversationReasoningEffort, onNavigate, pendingBootstrap, persistComposerDraft, queryClient, references, replaceComposerDraft, updateLocalMessageProjections, workspace, workspaceReferences]);
   useEffect(() => {
-    if (!pageActive || !autoOpenDraft || scheduleRoute || !workspace || selectedBindingId || conversationDraft) return;
+    if (!pageActive || !autoOpenDraft || scheduleRoute || !workspace || selectedBindingId || conversationDraft || workspaceToolsScope) return;
     const directory = draftWorkDirectoryId
       ? workDirectoriesQuery.data?.items.find(item => item.id === draftWorkDirectoryId)
       : undefined;
     if (draftWorkDirectoryId && !directory) return;
     openConversationDraft({ workDirectoryId: directory?.id, displayName: directory?.display_name ?? '根工作区' }, { restoreRecovery: true });
-  }, [autoOpenDraft, conversationDraft, draftWorkDirectoryId, openConversationDraft, pageActive, scheduleRoute, selectedBindingId, workDirectoriesQuery.data?.items, workspace]);
+  }, [autoOpenDraft, conversationDraft, draftWorkDirectoryId, openConversationDraft, pageActive, scheduleRoute, selectedBindingId, workDirectoriesQuery.data?.items, workspace, workspaceToolsScope]);
   const resumePendingBootstrap = useCallback(() => {
     const pending = pendingBootstrap;
     if (!pending) return;
@@ -11872,10 +11912,10 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
         {sidebarListMode === 'activity'
           ? <section className="agent-workspace-activity" aria-label="活动会话"><header><div><span className="eyebrow">ACTIVITY</span><b>活动</b></div><button type="button" aria-label="返回工作区列表" title="返回工作区列表" onClick={() => { setActivityPreviewBindingId(undefined); setSidebarListMode('workspaces'); }}><ArrowLeft size={15}/></button></header>{activityConversations.length ? activityConversations.map(item => conversationRow(item, [], { allowDrag: false, workspaceName: activityWorkspaceName(item), onSelect: () => previewActivityConversation(item.id), onDoubleClick: () => openActivityConversation(item.id), onMarkRead: () => markConversationRead(item.id) })) : <p>没有正在运行或未读的会话。</p>}</section>
           : <>{pinnedConversations.length > 0 && <section className={`agent-workspace-pinned${pinnedConversationsCollapsed ? ' collapsed' : ''}`} aria-label="置顶会话"><header><button type="button" aria-label={`${pinnedConversationsCollapsed ? '展开' : '收起'}置顶会话`} aria-expanded={!pinnedConversationsCollapsed} aria-controls="agent-workspace-pinned-content" onClick={() => setPinnedConversationsCollapsed(!pinnedConversationsCollapsed)}><Pin size={13}/><span>置顶</span></button></header><div id="agent-workspace-pinned-content" hidden={pinnedConversationsCollapsed}>{pinnedConversations.map(item => conversationRow(item, pinnedConversations))}</div></section>}
-            <WorkspaceConversationGroup groupId="root" label="根工作区" conversationCount={rootConversations.length} hasMore={Boolean(conversationPagesByScope.__root__?.next_cursor)} loadingMore={loadingConversationScope === '__root__'} onLoadMore={() => loadMoreConversations('__root__')} collapsed={collapsedConversationGroups.has('root')} onCollapsedChange={collapsed => setConversationGroupCollapsed('root', collapsed)} revealConversationIndex={routedRootConversationIndex >= 0 ? routedRootConversationIndex : undefined} selectedConversationIndex={selectedRootConversationIndex >= 0 ? selectedRootConversationIndex : undefined} onRevealConversation={completeSidebarReveal} canCreateConversation={canOpenConversation} onCreateConversation={() => openConversationDraft({ displayName: '根工作区' }, { restoreRecovery: true, selectStandaloneRoot: true })} onConfigureSession={runtimeWritable ? () => { setWorkspaceSessionConfigurationScope(null); setWorkspaceSessionConfigurationOpen(true); } : undefined} restoredConversationCount={restoredConversationCounts.root ?? 0} onRestoredConversationsVisible={() => markRestoredConversationsVisible('root')}>
+            <WorkspaceConversationGroup groupId="root" label="根工作区" onOpenWorkspaceTools={features.workDirectories ? () => openWorkspaceTools() : undefined} conversationCount={rootConversations.length} hasMore={Boolean(conversationPagesByScope.__root__?.next_cursor)} loadingMore={loadingConversationScope === '__root__'} onLoadMore={() => loadMoreConversations('__root__')} collapsed={collapsedConversationGroups.has('root')} onCollapsedChange={collapsed => setConversationGroupCollapsed('root', collapsed)} revealConversationIndex={routedRootConversationIndex >= 0 ? routedRootConversationIndex : undefined} selectedConversationIndex={selectedRootConversationIndex >= 0 ? selectedRootConversationIndex : undefined} onRevealConversation={completeSidebarReveal} canCreateConversation={canOpenConversation} onCreateConversation={() => openConversationDraft({ displayName: '根工作区' }, { restoreRecovery: true, selectStandaloneRoot: true })} onConfigureSession={runtimeWritable ? () => { setWorkspaceSessionConfigurationScope(null); setWorkspaceSessionConfigurationOpen(true); } : undefined} restoredConversationCount={restoredConversationCounts.root ?? 0} onRestoredConversationsVisible={() => markRestoredConversationsVisible('root')}>
               {visibleCount => <>{pendingForkItems()}{pendingBootstrapItem && !pendingBootstrap?.draft.workDirectoryId ? pendingBootstrapItem : recoverableDraftItem(undefined, '根工作区')}{rootConversations.slice(0, visibleCount).map(item => conversationRow(item, rootConversations))}</>}
             </WorkspaceConversationGroup>
-            {features.workDirectories && workDirectories.map(directory => { const group = conversationsForDirectory(directory.id); const routeIndex = sidebarReveal.expandCollapsed || !collapsedConversationGroups.has(directory.id) ? group.findIndex(item => item.id === pendingSidebarRevealBindingId) : -1; const selectedIndex = group.findIndex(item => item.id === selectedBindingId); return <WorkspaceConversationGroup key={directory.id} groupId={directory.id} label={directory.display_name} conversationCount={group.length} hasMore={Boolean(conversationPagesByScope[directory.id]?.next_cursor)} loadingMore={loadingConversationScope === directory.id} onLoadMore={() => loadMoreConversations(directory.id)} draggable dragging={draggedWorkDirectoryId === directory.id} dropPosition={workDirectoryDropTarget?.id === directory.id ? (workDirectoryDropTarget.after ? 'after' : 'before') : undefined} onPointerDragStart={event => startPointerWorkDirectoryDrag(event, directory.id)} collapsed={collapsedConversationGroups.has(directory.id)} onCollapsedChange={collapsed => setConversationGroupCollapsed(directory.id, collapsed)} revealConversationIndex={routeIndex >= 0 ? routeIndex : undefined} selectedConversationIndex={selectedIndex >= 0 ? selectedIndex : undefined} onRevealConversation={completeSidebarReveal} canCreateConversation={canOpenConversation} onCreateConversation={() => openConversationDraft({ workDirectoryId: directory.id, displayName: directory.display_name }, { restoreRecovery: true })} onConfigureSession={runtimeWritable ? () => { setWorkspaceSessionConfigurationScope(directory.id); setWorkspaceSessionConfigurationOpen(true); } : undefined} onEdit={api.updateWorkDirectory && runtimeWritable ? () => setWorkDirectoryEditor(directory) : undefined} onArchive={api.archiveWorkDirectory && runtimeWritable ? () => void archiveWorkDirectory(directory) : undefined} onDetach={api.deleteWorkDirectory && runtimeWritable ? () => void removeWorkDirectory(directory, true) : undefined} onDelete={api.deleteWorkDirectory && runtimeWritable ? () => void removeWorkDirectory(directory) : undefined} restoredConversationCount={restoredConversationCounts[directory.id] ?? 0} onRestoredConversationsVisible={() => markRestoredConversationsVisible(directory.id)}>
+            {features.workDirectories && workDirectories.map(directory => { const group = conversationsForDirectory(directory.id); const routeIndex = sidebarReveal.expandCollapsed || !collapsedConversationGroups.has(directory.id) ? group.findIndex(item => item.id === pendingSidebarRevealBindingId) : -1; const selectedIndex = group.findIndex(item => item.id === selectedBindingId); return <WorkspaceConversationGroup key={directory.id} groupId={directory.id} label={directory.display_name} onOpenWorkspaceTools={() => openWorkspaceTools(directory.id)} conversationCount={group.length} hasMore={Boolean(conversationPagesByScope[directory.id]?.next_cursor)} loadingMore={loadingConversationScope === directory.id} onLoadMore={() => loadMoreConversations(directory.id)} draggable dragging={draggedWorkDirectoryId === directory.id} dropPosition={workDirectoryDropTarget?.id === directory.id ? (workDirectoryDropTarget.after ? 'after' : 'before') : undefined} onPointerDragStart={event => startPointerWorkDirectoryDrag(event, directory.id)} collapsed={collapsedConversationGroups.has(directory.id)} onCollapsedChange={collapsed => setConversationGroupCollapsed(directory.id, collapsed)} revealConversationIndex={routeIndex >= 0 ? routeIndex : undefined} selectedConversationIndex={selectedIndex >= 0 ? selectedIndex : undefined} onRevealConversation={completeSidebarReveal} canCreateConversation={canOpenConversation} onCreateConversation={() => openConversationDraft({ workDirectoryId: directory.id, displayName: directory.display_name }, { restoreRecovery: true })} onConfigureSession={runtimeWritable ? () => { setWorkspaceSessionConfigurationScope(directory.id); setWorkspaceSessionConfigurationOpen(true); } : undefined} onEdit={api.updateWorkDirectory && runtimeWritable ? () => setWorkDirectoryEditor(directory) : undefined} onArchive={api.archiveWorkDirectory && runtimeWritable ? () => void archiveWorkDirectory(directory) : undefined} onDetach={api.deleteWorkDirectory && runtimeWritable ? () => void removeWorkDirectory(directory, true) : undefined} onDelete={api.deleteWorkDirectory && runtimeWritable ? () => void removeWorkDirectory(directory) : undefined} restoredConversationCount={restoredConversationCounts[directory.id] ?? 0} onRestoredConversationsVisible={() => markRestoredConversationsVisible(directory.id)}>
               {visibleCount => <>{pendingForkItems(directory.id)}{pendingBootstrapItem && pendingBootstrap?.draft.workDirectoryId === directory.id ? pendingBootstrapItem : recoverableDraftItem(directory.id, directory.display_name)}{group.slice(0, visibleCount).map(item => conversationRow(item, group))}</>}
             </WorkspaceConversationGroup>; })}<div ref={workspaceGroupAnchorSpacer} aria-hidden="true"/></>}
       </div>
@@ -12077,7 +12117,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       scopeKey={workspaceToolScopeKey}
       migrateFromScopeKey={workspaceScopeMigration}
       bindingId={selected?.id}
-      workDirectoryId={selected ? undefined : conversationDraft?.workDirectoryId}
+      workDirectoryId={selected ? undefined : conversationDraft?.workDirectoryId ?? workspaceToolsScope?.workDirectoryId}
       conversation={selected}
       conversationCumulativeTokens={contextQuery.data?.cumulative_tokens}
       conversationSearch={(selected || conversationDraft) && runtime?.state !== 'RECOVERING' && !conversationInitialLoading && !conversationSnapshotUnavailable ? <InConversationSearch key={selected?.id ?? conversationDraft?.id} events={inConversationSearchEvents} onLocate={locateInConversationSearch}/> : undefined}
@@ -12093,7 +12133,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       reviewRequestId={reviewRequestId}
       sessionChanges={sessionFileChanges}
       onReviewChanges={openChangesReview}
-      runtimeAvailable={Boolean((runtime?.terminal_available ?? runtime?.write_available) && (!features.terminalRequiresConversation || selected))}
+      runtimeAvailable={Boolean(runtime?.terminal_available ?? runtime?.write_available)}
       gitSwitchAvailable={Boolean(runtimeWritable && (!selected || canWrite) && !conversationVisuallyActive && !selectedCondensing)}
       runtimeTasks={runtimeTasks}
       agentDefinitions={agentDefinitionAssets}
