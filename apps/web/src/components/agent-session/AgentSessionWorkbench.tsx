@@ -2871,10 +2871,13 @@ function WorkspaceFileTree({ entries, root, selectedFile, selectedPaths, expande
         {node.kind === 'directory' && (() => {
           const repo = repositoryBranches?.get(node.path.replace(/\/+$/, ''));
           if (!repo) return null;
-          const hasSync = repo.remote_status === 'verified' && repo.ahead !== undefined && repo.behind !== undefined;
+          // ahead/behind compare HEAD with the locally cached upstream ref.
+          // They remain useful when a live remote refresh is unavailable; the
+          // remote_status flag describes freshness, not whether the counts exist.
+          const hasSync = Boolean(repo.upstream) && repo.ahead !== undefined && repo.behind !== undefined;
           return <>
             <em className={`agent-file-tree-branch${repo.dirty ? ' dirty' : ''}`} title={`当前分支：${repo.branch}${repo.dirty ? '（有未提交改动）' : ''}`}><GitBranch size={10}/><span>{repo.branch}</span></em>
-            {hasSync && (repo.ahead || repo.behind) ? <em className="agent-file-tree-sync" title={`${repo.ahead ? `截至最近远端核验，本地领先 ${repo.ahead} 个提交（待推送）` : ''}${repo.ahead && repo.behind ? '；' : ''}${repo.behind ? `截至最近远端核验，远端领先 ${repo.behind} 个提交（待拉取）` : ''}`}>{repo.behind ? <b className="behind">↙{repo.behind}</b> : null}{repo.ahead ? <b className="ahead">↗{repo.ahead}</b> : null}</em> : null}
+            {hasSync && (repo.ahead || repo.behind) ? <em className={`agent-file-tree-sync${repo.remote_status === 'verified' ? '' : ' unverified'}`} title={`${repo.ahead ? `本地跟踪分支显示本地领先 ${repo.ahead} 个提交（待推送）` : ''}${repo.ahead && repo.behind ? '；' : ''}${repo.behind ? `本地跟踪分支显示远端领先 ${repo.behind} 个提交（待拉取）` : ''}${repo.remote_status === 'verified' ? '；最近已核验远端' : '；按本地缓存的远端跟踪分支计算，尚未核验最新远端状态'}`}>{repo.behind ? <b className="behind">↙{repo.behind}</b> : null}{repo.ahead ? <b className="ahead">↗{repo.ahead}</b> : null}</em> : null}
           </>;
         })()}
       </button>

@@ -6148,15 +6148,21 @@ for (const scenario of ['local', 'remote', 'conflict'] as const) {
 }
 
 for (const remoteStatus of ['verified', 'unverified'] as const) {
-  test(`Git only marks unpushed commits after checking the live remote (${remoteStatus})`, async ({ page }) => {
+  test(`Git file-tree arrows show cached divergence when remote status is ${remoteStatus}`, async ({ page }) => {
     await openWorkspace(page);
-    const repository = { path: '/runtime/workspace/project', branch: 'main', head: 'a'.repeat(40), upstream: 'origin/main', ahead: 2, behind: 0, remote_status: remoteStatus };
+    const root = '/runtime/workspace/project';
+    const repository = { path: `${root}/repo`, branch: 'main', head: 'a'.repeat(40), upstream: 'origin/main', ahead: 2, behind: 0, remote_status: remoteStatus };
     await page.route('**/workspace?**', route => json(route, {
-      root: repository.path, working_directory: repository.path,
-      scope: { kind: 'ROOT', display_name: '根工作区' }, files: [], repositories: [repository], runtime: {}, ide: { gateway: { supported: false } },
+      root, working_directory: root,
+      scope: { kind: 'ROOT', display_name: '根工作区' }, files: [], repositories: [], runtime: {}, ide: { gateway: { supported: false } },
     }));
     await page.route('**/workspace/git/repositories?**', route => json(route, { repositories: [repository] }));
     await page.route('**/workspace/git/branches?**', route => json(route, { repository, branches: [{ ref: 'refs/heads/main', name: 'main', remote: false }] }));
+    await page.route('**/workspace/directory**', route => json(route, {
+      parent_path: root,
+      entries: [{ path: repository.path, kind: 'directory', size: 0 }],
+      next_cursor: null,
+    }));
     let refreshed = false;
     await page.route('**/workspace/git/sync?**', route => {
       refreshed = true;
@@ -6169,20 +6175,11 @@ for (const remoteStatus of ['verified', 'unverified'] as const) {
     }));
     await page.goto('/agent/conversations/scheduled-conversation');
     await page.getByRole('button', { name: '新建工作区页签', exact: true }).first().click();
-    await page.locator('.agent-workspace-tab-launcher.active').getByRole('button', { name: 'Git 历史', exact: true }).click();
-    const sidebar = page.getByRole('complementary', { name: 'Git', exact: true });
-    await expect(sidebar.getByText('已存在的提交', { exact: true })).toBeVisible();
-    if (remoteStatus === 'unverified') {
-      await expect(sidebar.getByRole('region', { name: '分支同步状态' })).toContainText('远端状态待确认');
-      await expect(sidebar.getByText('待推送', { exact: true })).toHaveCount(0);
-      await expect(sidebar.getByRole('button', { name: '仅看待推送' })).toHaveCount(0);
-      await sidebar.getByRole('button', { name: '同步远端 Git 状态', exact: true }).click();
-      await expect(sidebar.getByRole('region', { name: '分支同步状态' })).toContainText('已与远端同步');
-      await expect(sidebar.getByText('待推送', { exact: true })).toHaveCount(0);
-    } else {
-      await expect(sidebar.getByRole('region', { name: '分支同步状态' })).toContainText('2 个提交待推送');
-      await expect(sidebar.getByText('待推送', { exact: true })).toHaveCount(1);
-    }
+    await page.locator('.agent-workspace-tab-launcher.active').getByRole('button', { name: '文件', exact: true }).click();
+    const fileTree = page.getByRole('tree', { name: '工作区目录树' });
+    await expect(fileTree.locator('.agent-file-tree-sync')).toContainText('↗2');
+    if (remoteStatus === 'unverified') await expect(fileTree.locator('.agent-file-tree-sync')).toHaveClass(/unverified/);
+    else await expect(fileTree.locator('.agent-file-tree-sync')).not.toHaveClass(/unverified/);
   });
 }
 
