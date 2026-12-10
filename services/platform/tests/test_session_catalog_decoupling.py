@@ -12,6 +12,9 @@ from flowweave.shared.artifact_store import artifact_store_context
 from flowweave.shared.models import (
     AgentConversationBinding,
     AgentConversationCapability,
+    AgentWorkDirectory,
+    AgentWorkspace,
+    AgentWorkspaceCapability,
     CapabilityVersion,
 )
 
@@ -27,6 +30,28 @@ def test_live_session_survives_catalog_version_deletion(
     binding_id = str(uuid4())
     with db_session_factory() as db:
         published = resolve_version(db, version_id)
+        workspace_id = str(uuid4())
+        db.add(AgentWorkspace(id=workspace_id, scope_key=f"defaults:{workspace_id}"))
+        db.add(
+            AgentWorkspaceCapability(
+                workspace_id=workspace_id,
+                capability_version_id=version_id,
+                capability_type="SKILL",
+                capability_key=published.package.capability_key,
+                digest=published.version.digest,
+                position=0,
+            )
+        )
+        directory_id = str(uuid4())
+        db.add(
+            AgentWorkDirectory(
+                id=directory_id,
+                workspace_id=workspace_id,
+                display_name="defaults",
+                session_capability_ids_json=[version_id, "keep-other"],
+                session_credential_ids_json=["keep-credential"],
+            )
+        )
         db.add(
             AgentConversationBinding(
                 id=binding_id,
@@ -54,6 +79,17 @@ def test_live_session_survives_catalog_version_deletion(
     assert result.status_code == 204, result.text
     with db_session_factory() as db:
         assert db.get(CapabilityVersion, version_id) is None
+        assert (
+            db.scalar(
+                select(AgentWorkspaceCapability).where(
+                    AgentWorkspaceCapability.workspace_id == workspace_id
+                )
+            )
+            is None
+        )
+        directory = db.get(AgentWorkDirectory, directory_id)
+        assert directory.session_capability_ids_json == ["keep-other"]
+        assert directory.session_credential_ids_json == ["keep-credential"]
         row = db.scalar(
             select(AgentConversationCapability).where(
                 AgentConversationCapability.binding_id == binding_id

@@ -3081,6 +3081,39 @@ def _governance_references(db: Session, capability_version_id: str) -> list[dict
     return references
 
 
+def _detach_workspace_defaults(db: Session, version_ids: list[str]) -> None:
+    """Remove selection defaults atomically with shared catalog deletion.
+
+    This touches only future-session choices, never frozen conversation inputs.
+    Catalog deletion is shared, so remove matching defaults for every owner;
+    no private configuration is returned to the requester.
+    """
+    if not version_ids:
+        return
+    from flowweave.modules.users.application.security import tenant_bypass
+
+    removed = set(version_ids)
+    with tenant_bypass():
+        db.execute(
+            delete(AgentWorkspaceCapability).where(
+                AgentWorkspaceCapability.capability_version_id.in_(version_ids)
+            )
+        )
+        for directory in db.scalars(
+            select(AgentWorkDirectory)
+            .where(AgentWorkDirectory.workspace_id.is_not(None))
+            .with_for_update()
+        ):
+            configured = directory.session_capability_ids_json
+            if configured is not None and removed.intersection(configured):
+                directory.session_capability_ids_json = [
+                    version for version in configured if version not in removed
+                ]
+        # Flush under the same privileged scope; normal tenant write guards
+        # must remain enabled everywhere else in the request.
+        db.flush()
+
+
 def delete_capabilities(db: Session, capability_ids: list[str]) -> dict[str, Any]:
     from flowweave.modules.agent_sessions.application.capability_snapshots import (
         lock_catalog_version,
@@ -3103,12 +3136,11 @@ def delete_capabilities(db: Session, capability_ids: list[str]) -> dict[str, Any
                 }
             )
             continue
-        workspaces = _workspace_references(db, capability_id)
         nodes = _node_context_references(db, capability_id)
         conversations = _conversation_references(db, capability_id)
         automatic_runs = _automatic_run_references(db, capability_id)
         governance = _governance_references(db, capability_id)
-        if workspaces or nodes or conversations or automatic_runs or governance:
+        if nodes or conversations or automatic_runs or governance:
             reference: dict[str, Any] = {
                 "id": capability_id,
                 "name": published.package.capability_key,
@@ -3119,11 +3151,9 @@ def delete_capabilities(db: Session, capability_ids: list[str]) -> dict[str, Any
                     if automatic_runs
                     else "AGENT_CONVERSATION"
                     if conversations
-                    else "AGENT_WORKSPACE"
-                    if workspaces
                     else "CAPABILITY_GOVERNANCE"
                 ),
-                "workspaces": workspaces,
+                "workspaces": [],
                 "nodes": nodes,
                 "conversations": conversations,
                 "automatic_runs": automatic_runs,
@@ -3135,6 +3165,7 @@ def delete_capabilities(db: Session, capability_ids: list[str]) -> dict[str, Any
             deletable.append(published.version)
 
     collection_changes = _detach_collection_members(db, [version.id for version in deletable])
+    _detach_workspace_defaults(db, [version.id for version in deletable])
     deleted_ids: list[str] = []
     for version in deletable:
         version_id = version.id
