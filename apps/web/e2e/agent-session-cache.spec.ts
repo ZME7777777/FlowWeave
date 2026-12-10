@@ -4938,11 +4938,11 @@ test(searchOnly ? 'Native conversation search opens and highlights a formal resu
   await expect(page).toHaveURL(/\/agent\/conversations\/sidebar-search-target$/);
   await expect(page.locator('[data-conversation-event-id="sidebar-search-event"]')).toHaveClass(/conversation-search-target/);
   if (searchOnly) {
-    await expect(page.getByRole('button', { name: '取消归档并继续' })).toBeVisible();
-    await page.getByRole('button', { name: '取消归档并继续' }).click();
+    await expect(page.getByRole('button', { name: '恢复会话' })).toBeVisible();
+    await page.getByRole('button', { name: '恢复会话' }).click();
     await expect(page.getByRole('alertdialog')).toContainText('其他会话保持归档');
-    await page.getByRole('alertdialog').getByRole('button', { name: '确认', exact: true }).click();
-    await expect(page.getByRole('button', { name: '取消归档并继续' })).toHaveCount(0);
+    await page.getByRole('alertdialog').getByRole('button', { name: '恢复并继续', exact: true }).click();
+    await expect(page.getByRole('button', { name: '恢复会话' })).toHaveCount(0);
     return;
   }
   await page.goto('/agent/conversations/sidebar-root-unread');
