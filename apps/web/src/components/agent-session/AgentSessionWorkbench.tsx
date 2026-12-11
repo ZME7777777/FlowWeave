@@ -778,6 +778,8 @@ function readSidebarCollapsePreferences(storageKey: string | undefined): Sidebar
 
 function WorkspaceConversationGroup({ groupId, label, children, conversationCount, hasMore = false, loadingMore = false, onLoadMore, draggable = false, dragging = false, dropPosition, onPointerDragStart, collapsed = false, onCollapsedChange, canCreateConversation = false, onCreateConversation, onConfigureSession, onEdit, onArchive, onDetach, onDelete, restoredConversationCount = 0, onRestoredConversationsVisible, revealConversationIndex, selectedConversationIndex, onRevealConversation, onOpenWorkspaceTools }: WorkspaceConversationGroupProps & { revealConversationIndex?: number; selectedConversationIndex?: number; onRevealConversation?: () => void }) {
   const [visibleCount, setVisibleCount] = useState(3);
+  const collapseClickTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(collapseClickTimer.current), []);
   const [actionsOpen, setActionsOpen] = useState(false);
   const actionsRef = useRef<HTMLDivElement>(null);
   const actionsMenuRef = useRef<HTMLDivElement>(null);
@@ -848,7 +850,11 @@ function WorkspaceConversationGroup({ groupId, label, children, conversationCoun
   </ViewportPopover>;
   return <section data-workspace-group-id={groupId} data-work-directory-id={draggable ? groupId : undefined} className={`agent-workspace-group${collapsed ? ' collapsed' : ''}${dragging ? ' dragging' : ''}${dropPosition ? ` drop-${dropPosition}` : ''}`}>
     <header onPointerDown={draggable ? onPointerDragStart : undefined}>
-      <button type="button" className="agent-workspace-group-toggle" aria-label={toggleLabel} aria-expanded={!collapsed} aria-controls={contentId} onClick={toggleCollapsed} onDoubleClick={() => onOpenWorkspaceTools?.()} title={onOpenWorkspaceTools ? `双击打开 ${label} 的文件和终端` : undefined}>
+      <button type="button" className="agent-workspace-group-toggle" aria-label={toggleLabel} aria-expanded={!collapsed} aria-controls={contentId} onClick={event => {
+        clearTimeout(collapseClickTimer.current);
+        if (!onOpenWorkspaceTools || event.detail === 0) { toggleCollapsed(); return; }
+        if (event.detail === 1) collapseClickTimer.current = setTimeout(toggleCollapsed, 350);
+      }} onDoubleClick={() => { clearTimeout(collapseClickTimer.current); onOpenWorkspaceTools?.(); }} title={onOpenWorkspaceTools ? `双击打开 ${label} 的文件和终端` : undefined}>
         <Folder size={14}/><span>{label}</span>
       </button>
       {(hasOverflowActions || onCreateConversation) && <div ref={actionsRef} className="agent-workspace-group-actions" onPointerDown={event => event.stopPropagation()}>

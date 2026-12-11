@@ -3659,7 +3659,17 @@ test('double-clicking the root workspace opens tools without a conversation and 
   await openWorkspace(page);
   await page.goto('/agent/conversations/scheduled-conversation');
   await page.getByRole('textbox', { name: '发送 Agent 消息' }).fill('保留工作区切换前的草稿');
-  await page.locator('[data-workspace-group-id="root"] .agent-workspace-group-toggle').dblclick();
+  const workspaceToggle = page.locator('[data-workspace-group-id="root"] .agent-workspace-group-toggle');
+  await expect(workspaceToggle).toHaveAttribute('aria-expanded', 'true');
+  await workspaceToggle.evaluate(button => {
+    (window as unknown as { workspaceExpansionChanges: string[] }).workspaceExpansionChanges = [];
+    new MutationObserver(records => {
+      for (const record of records) if (record.attributeName === 'aria-expanded') {
+        (window as unknown as { workspaceExpansionChanges: string[] }).workspaceExpansionChanges.push(button.getAttribute('aria-expanded')!);
+      }
+    }).observe(button, { attributes: true });
+  });
+  await workspaceToggle.dblclick();
   await expect(page.locator('.agent-workspace-drawer.fullscreen')).toBeVisible();
   await expect(page.locator('.agent-workbench-rail')).toBeVisible();
   await expect(page.locator('.agent-workbench-main')).toBeHidden();
@@ -3668,6 +3678,7 @@ test('double-clicking the root workspace opens tools without a conversation and 
   await expect(launcher.getByRole('button', { name: '终端', exact: true })).toBeVisible();
   await expect(launcher.getByRole('button', { name: 'Git 历史', exact: true })).toHaveCount(0);
   await expect(page.locator('.agent-workspace-tabs .fixed')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { workspaceExpansionChanges: string[] }).workspaceExpansionChanges)).toEqual([]);
   await page.getByRole('button', { name: '日报会话', exact: true }).click();
   await expect(page.getByRole('textbox', { name: '发送 Agent 消息' })).toHaveValue('保留工作区切换前的草稿');
 });
