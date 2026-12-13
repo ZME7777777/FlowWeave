@@ -8,6 +8,8 @@
 > Agent 工作台设计：`docs/agent-workbench-technical-design.md`
 > 子会话设计：`docs/agent-child-conversations-design.md`
 
+> 部署状态（2026-12-13）：远端生产环境已下线。本文中有关 SSH、远端发布、受管发布上下文和生产服务器的描述均为历史实施记录，不能作为当前操作指令；后续部署只在 Windows 开发主机按 `docs/deployment.md` 执行。
+
 ## 1. 跟踪边界
 
 本文是 FlowRun OpenHands Runtime 重构的唯一任务进度来源，从零开始记录本次架构的决策、任务、依赖、

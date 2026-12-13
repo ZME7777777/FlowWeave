@@ -53,7 +53,7 @@ infra/                 Compose 与受控镜像 Dockerfile
 contracts/             跨进程 JSON Schema
 packages/cli/          Node.js CLI 包
 skills/                FlowWeave 能力包
-scripts/               检查、远端预检和运维脚本
+scripts/               检查、Windows 开发运维脚本与保留的历史迁移工具
 ```
 
 ## 运行时原则
@@ -62,6 +62,6 @@ scripts/               检查、远端预检和运维脚本
 2. 用户选择并发布 Environment Version；运行时只使用已冻结的 image digest。
 3. Runtime 容器可被替换；工作区、Conversation/Event 持久化和 Secret Reference 不随容器丢失。
 4. 明文密钥不写入镜像、Snapshot、日志或浏览器响应。
-5. 生产部署按变更范围更新；不要用删除 volume 或 Workspace 来处理发布故障。
+5. Windows 开发部署按变更范围更新；不要用删除 volume 或 Workspace 来处理发布故障。
 
 继续阅读：[本地启动](getting-started.md)、[环境配置](environment-reference.md)、[部署与运维](deployment.md)。

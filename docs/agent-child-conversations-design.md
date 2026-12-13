@@ -6,6 +6,7 @@
 > FlowWeave 仅接入 shared 子会话，沿用父工作目录。Git 初始化遵循固定 OpenHands 原生生命周期。
 > 本轮代码保留在独立工作树，发布和已有 Runtime 升级由用户另行决策。
 > 后续任务及唯一执行状态见 [Runtime 任务进度](flowrun-runtime-task-progress.md)。
+> 部署状态（2026-12-13）：本文中任何远端发布说明仅为历史验收边界；远端生产环境已下线，后续部署只在 Windows 开发主机按 `docs/deployment.md` 执行。
 
 ## 1. 产品边界
 

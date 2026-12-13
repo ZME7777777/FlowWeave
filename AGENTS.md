@@ -9,32 +9,19 @@
 - 浏览器地址栏由 `apps/web/src/components/agent-session/AgentSessionWorkbench.tsx` 的 `WorkspaceBrowser` 渲染；新工作区标签页本身就是浏览器，不要在启动页重复提供“浏览器”工具卡片。
 - 浏览器与启动页视觉样式集中于 `apps/web/src/pages/agent-workbench.css`；修改后至少运行 `pnpm --filter @flowweave/web typecheck`，并运行 `agent-conversation-schedules.spec.ts` 中对应的定向端到端用例。
 
-## 远程部署与私有配置
+## Windows 本地开发部署
 
-生产服务器地址、域名、账号、SSH 配置、部署根目录、网络拓扑和运行时路径都不得提交到 Git，亦不得写入公开文档、Issue、PR、聊天记录或构建日志。将此类信息仅保存在本机受权限保护且被 Git 忽略的 `.local/remote-deploy.env` 中；从 `deploy/remote-deploy.env.example` 创建该文件。
+FlowWeave 当前只部署到用户管理的 Windows 开发主机。所有构建、迁移、排障和服务重建均直接在该主机使用仓库的 `infra/compose.yaml` 和本机 `.env` 执行；不再使用 SSH、远端发布脚本、受管发布上下文或生产服务器流程。
 
-任何远程部署、发布、远端镜像、生产、SSH 或远端排障，先完整读取 `docs/deployment.md` 和 `docs/local-build-and-deploy.md`，然后运行：
+部署前阅读 `docs/deployment.md` 和 `docs/local-build-and-deploy.md`，并先执行：
 
 ```bash
-scripts/verify-remote-deploy.sh --config .local/remote-deploy.env \
-  --commit <已提交的完整或短 SHA> --scope <web|platform|runtime|other>
+docker compose --env-file .env -f infra/compose.yaml config --quiet
 ```
 
-预检必须复述从本地配置读取的目标、部署根、主 Compose/env、构建/镜像目录、可选 stream-api Compose/env、发布范围和 commit，并通过只读 SSH 验证其 Compose 拓扑。未提供有效本地配置，或声明入口未通过预检时停止，不得猜测 SSH 别名、目标环境、Compose 入口或 stream-api 所属项目。普通部署严禁 `docker compose down -v`、删除 volume/Workspace、覆盖远端 Compose 或环境文件。`make rebuild-deploy` 和 `infra/compose.yaml` 仅用于本地；绝不可当作远端部署入口。
+按变更范围重建服务。更新 API 时，必须从同一工作树同步更新并 recreate `stream-api`；不得以 orphan 或 `--remove-orphans` 忽略它。发生故障时先保留日志和数据库错误状态，再仅回滚受影响服务；禁止使用删除 volume、清空 Workspace、`reset --hard` 或 `clean -f` 代替回滚。
 
-### 受管内部服务器的配置变更
-
-仅当请求人在当前会话明确确认目标是其受管内部服务器，并明确授权本次变更时，发布人员可以在已通过预检的唯一目标上更新服务器侧 Compose 或环境文件。该例外仅用于让已提交版本新增或变更的服务可部署，且必须同时满足：
-
-- 先在服务器侧为原 Compose 和环境文件创建带时间戳、权限保持不变的备份；绝不将其复制到仓库、日志或聊天中。
-- Compose 改动必须是明确的服务级补丁，沿用已验证的网络、卷、镜像命名和健康检查约定；不得用本地 `infra/compose.yaml` 覆盖远端文件，或改变无关服务。
-- 新增密钥只能在目标服务器通过安全随机源生成并直接写入受保护环境文件；不得回显、记录、提交或在任何 URL／镜像层中传递明文。密钥变更只限本次新增服务所需变量。
-- 修改后必须先运行 `docker compose config --quiet`，再按受影响服务执行构建、迁移、健康检查和路由验证；若任一步失败，保留日志并从刚创建的备份仅恢复本次触及的文件或服务。
-- 即使适用本例外，仍禁止删除卷、工作区或持久数据，禁止 `docker compose down -v`、`--remove-orphans`、`docker system prune`、`reset --hard` 或任何未经单独明确授权的清理操作。
-
-远程 Compose、环境文件、持久数据路径和私有入口均为服务器侧资产，不得复制进仓库。更新 API 时，必须从同一已提交版本同步更新并 recreate `stream-api`；不得以 orphan 或 `--remove-orphans` 忽略它。发生故障时先保留日志和数据库错误状态，再仅回滚受影响服务；禁止使用删除 volume、清空 Workspace、`reset --hard` 或 `clean -f` 代替回滚。
-
-普通 `web`／`platform` 发布必须按 `docs/deployment.md` 使用 `make remote-release-prepare` 的 commit-bound 最小上下文，并在健康、版本与路由验收后执行 `make remote-release-finish`，保留最近三份成功上下文、最近 24 小时的受管上下文、所有实际路径引用和每仓库一个回滚镜像，避免继续创建无人管理的源码副本和 tar 包。该收尾只回收受管发布上下文与精确平台／Web 历史 image tags，不得扩大为共享 BuildKit、卷、Workspace 或数据库备份清理；Runtime 发布继续遵守独立预检与活跃会话门禁。
+这是局域网开发环境，不需要生产发布审批或远端部署预检。真实局域网地址、端口和路径可按开发需要在本机配置和沟通，但 `.env`、密码、令牌和密钥仍不得提交、回显到日志或写入镜像。普通重建仍禁止 `docker compose down -v`、删除 volume 或工作区；任何清理持久数据的操作必须先获得明确授权。
 
 ## OpenHands-first 架构原则
 

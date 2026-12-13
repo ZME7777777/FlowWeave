@@ -7,7 +7,7 @@ FlowWeave 是研发团队的 Agent 控制面：将可复用的节点能力、模
 - [平台概览](docs/platform-overview.md)：产品模型、系统边界和仓库结构。
 - [本地启动](docs/getting-started.md)：开发环境和 Docker Compose 的最短可用路径。
 - [环境配置](docs/environment-reference.md)：`.env` 变量、密钥和工作区说明。
-- [部署与运维](docs/deployment.md)：本地重建、定向更新、远端发布和验证。
+- [部署与运维](docs/deployment.md)：Windows 开发主机上的重建、定向更新、局域网访问和验证。
 
 ## 快速启动
 

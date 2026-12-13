@@ -1,6 +1,6 @@
 # 环境配置参考
 
-从 `.env.example` 创建 `.env` 后按部署环境填写。本文件只说明需要理解或调整的变量；完整默认值以 `.env.example` 与 `infra/compose.yaml` 为准。
+从 `.env.example` 创建 `.env` 后按 Windows 开发主机填写。本文件只说明需要理解或调整的变量；完整默认值以 `.env.example` 与 `infra/compose.yaml` 为准。
 
 ## 必填项
 
@@ -15,9 +15,9 @@
 
 | 变量 | 用途 |
 | --- | --- |
-| `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` | PostgreSQL 数据库和账号。共享或生产环境必须替换示例密码。 |
-| `CREDENTIALS_MASTER_KEY` | 加密保存的模型服务凭据主密钥；生产必须设置安全随机值。 |
-| `OPENHANDS_SESSION_API_KEY` | Runtime 会话访问密钥；生产必须替换示例值。 |
+| `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` | PostgreSQL 数据库和账号。局域网共享的开发主机应替换示例密码。 |
+| `CREDENTIALS_MASTER_KEY` | 加密保存的模型服务凭据主密钥；使用真实凭据时必须设置安全随机值。 |
+| `OPENHANDS_SESSION_API_KEY` | Runtime 会话访问密钥；必须替换示例值。 |
 | `FLOWWEAVE_ADMIN_PASSWORD` / `FLOWWEAVE_USER_PASSWORD` | 本地认证账号配置。LDAP 模式仍保留 `flowweave` 超级管理员密码；普通用户由 LDAP 验证。 |
 | `AUTH_PROVIDER` | `local`（默认）或 `ldap`。LDAP 模式下仅本地 `flowweave` 超级管理员可进入用户管理并授权目录用户。 |
 | `LDAP_URL` / `LDAP_BASE_DN` | LDAP 服务地址和搜索根，必须通过受保护的部署配置显式提供，不设私有默认值。生产应优先使用 LDAPS 或启用 StartTLS。 |
@@ -85,7 +85,7 @@ API blocking 预算小于 `5` 时没有额外预留空间，工作区仍与 hist
 
 | 变量 | 用途 |
 | --- | --- |
-| `VITE_API_BASE_URL` | Web 构建时 API 基础地址。本地默认 `http://localhost:8080`；前缀部署必须使用正确的前缀地址。 |
+| `VITE_API_BASE_URL` | Web 镜像构建时的 API 基础地址。本机默认 `http://localhost:8080`；局域网访问时填写 Windows 主机的 `http://<Windows-LAN-IP>:8080`，修改后必须重建 `web`。 |
 | `MAVEN_SHARED_HOST_ROOT` | 可选的只读 Maven 根目录，需含 `Repository/` 和 `conf/settings.xml`，且必须是绝对路径。 |
 | `IDE_SSH_HOST` / `IDE_SSH_USER` / `IDE_SSH_PORT` | 可选 JetBrains Gateway SSH Remote 入口。 |
 | `PLUGIN_RESOLVER_ALLOWED_HOSTS` | Plugin resolver 可访问的来源域名白名单。 |
@@ -96,7 +96,7 @@ API blocking 预算小于 `5` 时没有额外预留空间，工作区仍与 hist
 
 三类请求分别计数，页面轮询不会消耗普通操作或会话消息额度。超限响应为 HTTP `429`，并携带 `Retry-After: 60`。
 
-`egress` 只代表 Runtime 可以使用 Docker NAT；它不是出站白名单或代理策略。生产环境应在 Docker 主机或独立网络层施加出站控制。
+`egress` 只代表 Runtime 可以使用 Docker NAT；它不是出站白名单或代理策略。需要限制出站时，在 Windows 主机或局域网网关配置网络规则。
 
 ## 环境版本与凭据
 

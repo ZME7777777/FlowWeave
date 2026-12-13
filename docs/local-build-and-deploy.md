@@ -1,6 +1,6 @@
 # 本地构建与部署
 
-这是 FlowWeave 本地 Docker Compose 部署的兼容入口，保留该文件路径供仓库检查和运维流程使用。当前说明在[部署与运维](deployment.md)；本地首次启动见[本地启动](getting-started.md)，环境变量见[环境配置](environment-reference.md)。
+这是 FlowWeave 在 Windows 开发主机直接使用 Docker Compose 部署的兼容入口，保留该文件路径供仓库检查和运维流程使用。日常更新统一遵循[部署与运维](deployment.md#标准开发部署流程)：开发电脑提交并推送，Windows 主机使用 `git pull --ff-only` 拉取已提交代码，再按变更范围重建服务。不要传输源码压缩包、镜像或持久数据。本地首次启动见[本地启动](getting-started.md)，环境变量见[环境配置](environment-reference.md)。
 
 ## 最短命令
 
