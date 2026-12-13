@@ -1,0 +1,2 @@
+# WSL executes these scripts directly from a Windows NTFS worktree.
+*.sh text eol=lf

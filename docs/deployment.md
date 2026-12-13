@@ -24,6 +24,7 @@
    git status --short --branch
    git fetch origin
    git pull --ff-only origin <branch>
+   git checkout -- scripts/deploy-wsl-web.sh
    git rev-parse --short HEAD
    ```
 
