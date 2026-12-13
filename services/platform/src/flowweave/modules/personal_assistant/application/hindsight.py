@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 from urllib.parse import quote
 
 import httpx
@@ -25,17 +26,38 @@ def configured(settings: Settings) -> bool:
     return bool(settings.hindsight_api_url.strip())
 
 
-def retain(settings: Settings, document: HindsightDocument) -> None:
-    """Synchronously upsert one document without logging its content or URL."""
+def _headers(settings: Settings) -> dict[str, str]:
+    headers = {"Accept": "application/json"}
+    if settings.hindsight_api_key:
+        headers["Authorization"] = f"Bearer {settings.hindsight_api_key}"
+    return headers
 
+
+def _bank_url(settings: Settings, bank_id: str, suffix: str) -> str:
     base_url = settings.hindsight_api_url.rstrip("/")
     if not base_url:
         raise DomainError(
             "HINDSIGHT_NOT_CONFIGURED", "Hindsight memory service is not configured", 503
         )
-    headers = {"Accept": "application/json"}
-    if settings.hindsight_api_key:
-        headers["Authorization"] = f"Bearer {settings.hindsight_api_key}"
+    return f"{base_url}/v1/default/banks/{quote(bank_id, safe='')}{suffix}"
+
+
+def _request_error(operation: str, exc: httpx.HTTPError) -> DomainError:
+    if isinstance(exc, httpx.TimeoutException):
+        return DomainError("HINDSIGHT_TIMEOUT", f"Hindsight {operation} timed out", 503)
+    if isinstance(exc, httpx.HTTPStatusError):
+        return DomainError(
+            f"HINDSIGHT_{operation.upper()}_REJECTED",
+            f"Hindsight rejected the memory {operation}",
+            502,
+            {"status_code": exc.response.status_code},
+        )
+    return DomainError("HINDSIGHT_UNAVAILABLE", "Hindsight is unavailable", 503)
+
+
+def retain(settings: Settings, document: HindsightDocument) -> None:
+    """Synchronously upsert one document without logging its content or URL."""
+
     item: dict[str, object] = {
         "content": document.content,
         "context": "FlowWeave user conversation. Speaker labels identify the user and assistant.",
@@ -50,22 +72,72 @@ def retain(settings: Settings, document: HindsightDocument) -> None:
     try:
         with httpx.Client(timeout=httpx.Timeout(connect=5, read=300, write=30, pool=5)) as client:
             response = client.post(
-                f"{base_url}/v1/default/banks/{quote(document.bank_id, safe='')}/memories",
+                _bank_url(settings, document.bank_id, "/memories"),
                 json={"items": [item], "async": False},
-                headers=headers,
+                headers=_headers(settings),
             )
             response.raise_for_status()
-    except httpx.TimeoutException as exc:
-        raise DomainError("HINDSIGHT_TIMEOUT", "Hindsight retain timed out", 503) from exc
-    except httpx.HTTPStatusError as exc:
-        raise DomainError(
-            "HINDSIGHT_RETAIN_REJECTED",
-            "Hindsight rejected the memory document",
-            502,
-            {"status_code": exc.response.status_code},
-        ) from exc
     except httpx.HTTPError as exc:
-        raise DomainError("HINDSIGHT_UNAVAILABLE", "Hindsight is unavailable", 503) from exc
+        raise _request_error("retain", exc) from exc
 
 
-__all__ = ("HindsightDocument", "configured", "retain")
+def list_memories(
+    settings: Settings,
+    bank_id: str,
+    *,
+    query: str | None = None,
+    state: str | None = None,
+    fact_type: str | None = None,
+    limit: int = 100,
+) -> dict[str, Any]:
+    """Read a bounded inspection page. The caller must project its contents."""
+
+    params: dict[str, str | int] = {"limit": limit}
+    if query:
+        params["q"] = query
+    if state:
+        params["state"] = state
+    if fact_type:
+        params["type"] = fact_type
+    try:
+        with httpx.Client(timeout=httpx.Timeout(connect=5, read=30, write=10, pool=5)) as client:
+            response = client.get(
+                _bank_url(settings, bank_id, "/memories/list"),
+                params=params,
+                headers=_headers(settings),
+            )
+            response.raise_for_status()
+            payload = response.json()
+    except httpx.HTTPError as exc:
+        raise _request_error("list", exc) from exc
+    return payload if isinstance(payload, dict) else {"items": []}
+
+
+def recall(
+    settings: Settings, bank_id: str, query: str, *, fact_type: str | None = None
+) -> dict[str, Any]:
+    """Run Hindsight's semantic recall; query text is never logged or persisted."""
+
+    payload: dict[str, object] = {
+        "query": query,
+        "budget": "mid",
+        "max_tokens": 1_500,
+        "prefer_observations": True,
+    }
+    if fact_type:
+        payload["types"] = [fact_type]
+    try:
+        with httpx.Client(timeout=httpx.Timeout(connect=5, read=45, write=10, pool=5)) as client:
+            response = client.post(
+                _bank_url(settings, bank_id, "/memories/recall"),
+                json=payload,
+                headers=_headers(settings),
+            )
+            response.raise_for_status()
+            result = response.json()
+    except httpx.HTTPError as exc:
+        raise _request_error("recall", exc) from exc
+    return result if isinstance(result, dict) else {"results": []}
+
+
+__all__ = ("HindsightDocument", "configured", "list_memories", "recall", "retain")

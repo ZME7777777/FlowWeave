@@ -1,4 +1,4 @@
-export type ViewName = 'nodes' | 'capabilities' | 'environments' | 'credentials' | 'models' | 'model-capabilities' | 'ldap-users' | 'conversation-management' | 'flows' | 'runs' | 'cases' | 'schedules' | 'workbench' | 'agent-workbench';
+export type ViewName = 'nodes' | 'capabilities' | 'environments' | 'credentials' | 'models' | 'personal-assistant' | 'model-capabilities' | 'ldap-users' | 'conversation-management' | 'flows' | 'runs' | 'cases' | 'schedules' | 'workbench' | 'agent-workbench';
 
 export interface NodeDirectory {
   id: string; parent_id?: string | null; name: string; position: number; row_version: number;
@@ -247,6 +247,27 @@ export interface ModelProvider {
   row_version: number; models: ProviderModel[];
   created_at: string; updated_at: string;
 }
+
+export interface PersonalAssistantProfile {
+  default_model_provider_id: string | null;
+  default_model_name: string | null;
+  default_reasoning_effort: string | null;
+  instructions: string;
+  capability_version_ids: string[];
+  credential_ids: string[];
+  proactive_mode: 'OFF' | 'SUGGEST_ONLY' | 'IMPORTANT_ONLY' | 'AUTOMATIC';
+  quiet_hours: Record<string, unknown>;
+  daily_message_limit: number;
+  minimum_interval_minutes: number;
+}
+
+export interface PersonalAssistantMemory {
+  id: string; text: string; type: string; state: string; entities: string[];
+  occurred_start: string | null; mentioned_at: string | null; document_id: string | null;
+  binding_id: string | null;
+}
+
+export interface PersonalAssistantMemoryPage { items: PersonalAssistantMemory[]; total: number; }
 export interface ModelProviderWrite {
   name: string; auth_type: 'API_KEY' | 'CODEX_OAUTH'; base_url: string;
   api_key?: string | null; row_version?: number | null;

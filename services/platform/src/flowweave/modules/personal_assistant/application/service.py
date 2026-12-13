@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -12,9 +13,11 @@ from sqlalchemy.orm import Session
 from flowweave.modules.agent_sessions.application import conversations
 from flowweave.modules.agent_sessions.infrastructure.models import AgentConversationBinding
 from flowweave.modules.model_providers.infrastructure.models import ModelProvider
+from flowweave.modules.personal_assistant.application import hindsight
 from flowweave.modules.personal_assistant.infrastructure.models import (
     PersonalAssistantConversation,
     PersonalAssistantProfile,
+    PersonalMemorySearchAudit,
 )
 from flowweave.modules.users.application.security import current_user_id
 from flowweave.shared.errors import DomainError, not_found
@@ -248,10 +251,75 @@ def require_conversation(db: Session, binding_id: str) -> AgentConversationBindi
     return item
 
 
+def _memory_projection(item: object) -> dict[str, Any] | None:
+    if not isinstance(item, dict) or not isinstance(item.get("id"), str):
+        return None
+    metadata = item.get("metadata")
+    metadata = metadata if isinstance(metadata, dict) else {}
+    binding_id = metadata.get("binding_id")
+    return {
+        "id": item["id"],
+        "text": str(item.get("text") or ""),
+        "type": str(item.get("type") or item.get("fact_type") or "experience"),
+        "state": str(item.get("state") or "valid"),
+        "entities": [str(value) for value in item.get("entities", []) if isinstance(value, str)][
+            :20
+        ],
+        "occurred_start": (
+            item.get("occurred_start") if isinstance(item.get("occurred_start"), str) else None
+        ),
+        "mentioned_at": (
+            item.get("mentioned_at") if isinstance(item.get("mentioned_at"), str) else None
+        ),
+        "document_id": (
+            item.get("document_id") if isinstance(item.get("document_id"), str) else None
+        ),
+        "binding_id": binding_id if isinstance(binding_id, str) else None,
+    }
+
+
+def list_memories(
+    db: Session,
+    settings: Any,
+    *,
+    query: str | None = None,
+    state: str | None = None,
+    fact_type: str | None = None,
+    semantic: bool = False,
+) -> dict[str, Any]:
+    """Read only the current user's Hindsight bank and record private search metadata."""
+
+    owner_user_id = current_user_id()
+    if not hindsight.configured(settings):
+        raise DomainError("HINDSIGHT_NOT_CONFIGURED", "记忆服务尚未配置", 503)
+    normalized_query = (query or "").strip()
+    bank_id = f"flowweave-user-{owner_user_id}"
+    result = (
+        hindsight.recall(settings, bank_id, normalized_query, fact_type=fact_type)
+        if semantic and normalized_query
+        else hindsight.list_memories(
+            settings, bank_id, query=normalized_query or None, state=state, fact_type=fact_type
+        )
+    )
+    candidates = result.get("results" if semantic and normalized_query else "items", [])
+    memories = [projected for item in candidates if (projected := _memory_projection(item))]
+    if normalized_query:
+        db.add(
+            PersonalMemorySearchAudit(
+                owner_user_id=owner_user_id,
+                query_digest=hashlib.sha256(normalized_query.encode("utf-8")).hexdigest(),
+                result_count=len(memories),
+            )
+        )
+        db.flush()
+    return {"items": memories, "total": result.get("total", len(memories))}
+
+
 __all__ = (
     "attach_conversation",
     "create_conversation",
     "get_profile",
+    "list_memories",
     "list_conversations",
     "require_conversation",
     "session_conversation_page",

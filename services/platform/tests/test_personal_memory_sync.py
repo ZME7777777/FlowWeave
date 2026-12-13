@@ -2,9 +2,14 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
+from sqlalchemy import select
+
 from flowweave.modules.agent_sessions.infrastructure.models import AgentConversationBinding
-from flowweave.modules.personal_assistant.application import hindsight, memory_sync
-from flowweave.modules.personal_assistant.infrastructure.models import PersonalMemorySyncState
+from flowweave.modules.personal_assistant.application import hindsight, memory_sync, service
+from flowweave.modules.personal_assistant.infrastructure.models import (
+    PersonalMemorySearchAudit,
+    PersonalMemorySyncState,
+)
 from flowweave.modules.users.application.security import USER_USER_ID, tenant_bypass, tenant_user
 from flowweave.runtime.base import RuntimeEvent
 
@@ -136,3 +141,54 @@ def test_memory_claims_never_synced_bindings_before_due_checkpoints(db_session_f
         db.commit()
 
     assert claims == (memory_sync.MemorySyncClaim(pending_initial.id, USER_USER_ID),)
+
+
+def test_memory_library_derives_the_bank_from_current_user_and_audits_hash_only(
+    db_session_factory, settings, monkeypatch
+) -> None:
+    calls: list[tuple[str, str]] = []
+    monkeypatch.setattr(hindsight, "configured", lambda _settings: True)
+    monkeypatch.setattr(
+        hindsight,
+        "recall",
+        lambda _settings, bank_id, query, **_kwargs: (
+            calls.append((bank_id, query))
+            or {
+                "results": [
+                    {
+                        "id": "memory-1",
+                        "text": "The user prefers concise Chinese replies.",
+                        "type": "observation",
+                        "state": "valid",
+                        "metadata": {"binding_id": "binding-1"},
+                    }
+                ]
+            }
+        ),
+    )
+    with db_session_factory() as db:
+        with tenant_user(USER_USER_ID):
+            result = service.list_memories(
+                db, settings, query="How should I reply?", semantic=True
+            )
+            db.commit()
+        with tenant_bypass():
+            audit = db.scalar(select(PersonalMemorySearchAudit))
+
+    assert calls == [(f"flowweave-user-{USER_USER_ID}", "How should I reply?")]
+    assert audit is not None
+    assert audit.query_digest != "How should I reply?"
+    assert audit.result_count == 1
+    assert result["items"] == [
+        {
+            "id": "memory-1",
+            "text": "The user prefers concise Chinese replies.",
+            "type": "observation",
+            "state": "valid",
+            "entities": [],
+            "occurred_start": None,
+            "mentioned_at": None,
+            "document_id": None,
+            "binding_id": "binding-1",
+        }
+    ]

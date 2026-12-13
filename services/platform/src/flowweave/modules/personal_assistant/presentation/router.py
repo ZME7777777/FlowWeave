@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from flowweave.bootstrap.container import Container
@@ -42,6 +42,28 @@ class PersonalAssistantProfileWrite(_Write):
 class PersonalAssistantConversationCreateWrite(_Write):
     title: str | None = Field(default=None, max_length=160)
     model_provider_id: str | None = Field(default=None, min_length=1, max_length=36)
+
+
+@router.get("/personal-assistant/memories")
+async def get_personal_assistant_memories(
+    container: ContainerDep,
+    db: Db,
+    query: str | None = Query(default=None, max_length=4_000),
+    state: Literal["valid", "invalidated"] | None = None,
+    fact_type: Literal["world", "experience", "observation"] | None = None,
+    semantic: bool = False,
+) -> dict[str, object]:
+    return await run_sync(
+        db,
+        lambda session: service.list_memories(
+            session,
+            container.settings,
+            query=query,
+            state=state,
+            fact_type=fact_type,
+            semantic=semantic,
+        ),
+    )
 
 
 @router.get("/personal-assistant/profile")

@@ -571,6 +571,17 @@ export const api = {
     request<import('../types').AgentConversationPage>('/personal-assistant/session-conversations'),
   personalAssistantConversationGroups: () =>
     request<{ groups: Array<{ date: string; conversations: Array<{ id: string; display_title: string | null; lifecycle: string; unread: boolean; unread_origin: 'MANUAL' | 'SYSTEM' | null; origin: 'USER' | 'PROACTIVE'; conversation_kind: 'STANDARD' | 'DAILY_FOCUS'; created_at: string; last_message_at: string | null }> }> }>('/personal-assistant/conversations'),
+  personalAssistantProfile: () => request<import('../types').PersonalAssistantProfile>('/personal-assistant/profile'),
+  updatePersonalAssistantProfile: (body: Partial<import('../types').PersonalAssistantProfile>) =>
+    request<import('../types').PersonalAssistantProfile>('/personal-assistant/profile', json('PUT', body)),
+  personalAssistantMemories: (params: { query?: string; state?: 'valid' | 'invalidated'; fact_type?: 'world' | 'experience' | 'observation'; semantic?: boolean }) => {
+    const query = new URLSearchParams();
+    if (params.query) query.set('query', params.query);
+    if (params.state) query.set('state', params.state);
+    if (params.fact_type) query.set('fact_type', params.fact_type);
+    if (params.semantic) query.set('semantic', 'true');
+    return request<import('../types').PersonalAssistantMemoryPage>(`/personal-assistant/memories${query.size ? `?${query}` : ''}`);
+  },
   attachPersonalAssistantConversation: (bindingId: string) =>
     request<AgentConversation>(
       `/personal-assistant/conversations/${encodeURIComponent(bindingId)}/attach`,
