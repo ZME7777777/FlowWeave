@@ -150,6 +150,39 @@ def test_memory_claims_never_synced_bindings_before_due_checkpoints(db_session_f
     assert claims == (memory_sync.MemorySyncClaim(pending_initial.id, USER_USER_ID),)
 
 
+def test_memory_failure_keeps_existing_success_visible(db_session_factory) -> None:
+    with db_session_factory() as db:
+        with tenant_user(USER_USER_ID):
+            binding = _binding(owner_user_id=USER_USER_ID, identity="previous-success")
+            db.add(binding)
+            db.flush()
+            db.add(
+                PersonalMemorySyncState(
+                    owner_user_id=USER_USER_ID,
+                    binding_id=binding.id,
+                    document_id=f"flowweave-conversation-{binding.id}",
+                    state="SYNCED",
+                    content_digest="a" * 64,
+                    synced_head_event_id="previous-event",
+                )
+            )
+            db.commit()
+        with tenant_bypass():
+            memory_sync.record_failure(
+                db,
+                memory_sync.MemorySyncClaim(binding.id, USER_USER_ID),
+                retry_seconds=60,
+                code="EXECUTOR_UNAVAILABLE",
+            )
+        db.commit()
+        with tenant_bypass():
+            state = db.scalar(select(PersonalMemorySyncState))
+
+    assert state is not None
+    assert state.state == "SYNCED"
+    assert state.last_error_code == "EXECUTOR_UNAVAILABLE"
+
+
 def test_memory_library_derives_the_bank_from_current_user_and_audits_hash_only(
     db_session_factory, settings, monkeypatch
 ) -> None:

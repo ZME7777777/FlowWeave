@@ -276,7 +276,11 @@ def record_failure(db: Session, claim: MemorySyncClaim, *, retry_seconds: int, c
     state = _state(db, claim)
     if state is None:
         return
-    state.state = "RETRY"
+    # A maintenance re-read can fail after Hindsight has already accepted the
+    # current document. Keep that durable success visible instead of making
+    # backfill progress regress. The next due checkpoint still retries and a
+    # future changed transcript will replace the document normally.
+    state.state = "SYNCED" if state.content_digest is not None else "RETRY"
     state.last_error_code = code[:100]
     state.sync_after = now() + timedelta(seconds=retry_seconds)
     db.flush()
