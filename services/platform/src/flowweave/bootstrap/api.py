@@ -54,6 +54,9 @@ from flowweave.modules.event_automations.presentation.router import (
 )
 from flowweave.modules.flows.presentation.router import router as flows_router
 from flowweave.modules.model_providers.presentation.router import router as providers_router
+from flowweave.modules.personal_assistant.presentation.router import (
+    router as personal_assistant_router,
+)
 from flowweave.modules.runs.presentation.router import artifact_content_router
 from flowweave.modules.runs.presentation.router import router as runs_router
 from flowweave.modules.users.application import service as users
@@ -573,6 +576,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         environments_router,
         event_automations_router,
         providers_router,
+        personal_assistant_router,
         flows_router,
         runs_router,
         conversations_router,

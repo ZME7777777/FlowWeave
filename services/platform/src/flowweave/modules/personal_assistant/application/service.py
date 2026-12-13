@@ -1,0 +1,197 @@
+"""User-facing personal assistant profile and formal-conversation projections."""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from flowweave.modules.agent_sessions.application import conversations
+from flowweave.modules.agent_sessions.infrastructure.models import AgentConversationBinding
+from flowweave.modules.model_providers.infrastructure.models import ModelProvider
+from flowweave.modules.personal_assistant.infrastructure.models import (
+    PersonalAssistantConversation,
+    PersonalAssistantProfile,
+)
+from flowweave.modules.users.application.security import current_user_id
+from flowweave.shared.errors import DomainError, not_found
+
+
+def _profile(db: Session, owner_user_id: str) -> PersonalAssistantProfile:
+    profile = db.get(PersonalAssistantProfile, owner_user_id)
+    if profile is None:
+        profile = PersonalAssistantProfile(owner_user_id=owner_user_id)
+        db.add(profile)
+        db.flush()
+    return profile
+
+
+def _profile_dict(profile: PersonalAssistantProfile) -> dict[str, Any]:
+    return {
+        "default_model_provider_id": profile.default_model_provider_id,
+        "default_model_name": profile.default_model_name,
+        "default_reasoning_effort": profile.default_reasoning_effort,
+        "instructions": profile.instructions or "",
+        "capability_version_ids": profile.capability_version_ids_json,
+        "credential_ids": profile.credential_ids_json,
+        "proactive_mode": profile.proactive_mode,
+        "quiet_hours": profile.quiet_hours_json,
+        "daily_message_limit": profile.daily_message_limit,
+        "minimum_interval_minutes": profile.minimum_interval_minutes,
+    }
+
+
+def get_profile(db: Session) -> dict[str, Any]:
+    return _profile_dict(_profile(db, current_user_id()))
+
+
+def update_profile(db: Session, payload: dict[str, Any]) -> dict[str, Any]:
+    owner_user_id = current_user_id()
+    profile = _profile(db, owner_user_id)
+    provider_id = payload.get("default_model_provider_id")
+    if provider_id is not None:
+        provider = db.get(ModelProvider, provider_id)
+        if provider is None:
+            raise not_found("model_provider", provider_id)
+        profile.default_model_provider_id = provider_id
+    for field in (
+        "default_model_name",
+        "default_reasoning_effort",
+        "instructions",
+        "proactive_mode",
+        "daily_message_limit",
+        "minimum_interval_minutes",
+    ):
+        if field in payload:
+            setattr(profile, field, payload[field])
+    if "capability_version_ids" in payload:
+        profile.capability_version_ids_json = list(payload["capability_version_ids"])
+    if "credential_ids" in payload:
+        profile.credential_ids_json = list(payload["credential_ids"])
+    if "quiet_hours" in payload:
+        profile.quiet_hours_json = dict(payload["quiet_hours"])
+    db.flush()
+    return _profile_dict(profile)
+
+
+def _date_bucket(value: datetime) -> datetime.date:
+    return value.astimezone(ZoneInfo("Asia/Shanghai")).date()
+
+
+def list_conversations(db: Session) -> dict[str, Any]:
+    owner_user_id = current_user_id()
+    items = list(
+        db.execute(
+            select(PersonalAssistantConversation, AgentConversationBinding)
+            .join(
+                AgentConversationBinding,
+                AgentConversationBinding.id == PersonalAssistantConversation.binding_id,
+            )
+            .where(
+                PersonalAssistantConversation.owner_user_id == owner_user_id,
+                AgentConversationBinding.lifecycle.in_(("ACTIVE", "DELETE_PENDING")),
+            )
+            .order_by(
+                PersonalAssistantConversation.date_bucket.desc(),
+                AgentConversationBinding.last_message_at.desc().nullslast(),
+                AgentConversationBinding.created_at.desc(),
+            )
+        )
+    )
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for personal, binding in items:
+        day = personal.date_bucket.isoformat()
+        groups.setdefault(day, []).append(
+            {
+                "id": binding.id,
+                "display_title": binding.display_title,
+                "lifecycle": binding.lifecycle,
+                "unread": binding.unread,
+                "unread_origin": binding.unread_origin,
+                "origin": personal.origin,
+                "conversation_kind": personal.conversation_kind,
+                "created_at": binding.created_at.isoformat(),
+                "last_message_at": (
+                    binding.last_message_at.isoformat() if binding.last_message_at else None
+                ),
+            }
+        )
+    return {
+        "groups": [
+            {"date": date, "conversations": conversations} for date, conversations in groups.items()
+        ]
+    }
+
+
+def create_conversation(
+    db: Session,
+    *,
+    title: str | None,
+    model_provider_id: str | None,
+    idempotency_key: str,
+) -> dict[str, Any]:
+    owner_user_id = current_user_id()
+    profile = _profile(db, owner_user_id)
+    provider_id = model_provider_id or profile.default_model_provider_id
+    if not provider_id:
+        raise DomainError(
+            "PERSONAL_ASSISTANT_MODEL_CONFIGURATION_REQUIRED",
+            "请先在个人助手设置中选择可用的模型供应商",
+            409,
+        )
+    workspace = conversations.default_workspace(db)
+    created = conversations.create_conversation(
+        db,
+        str(workspace["id"]),
+        title,
+        provider_id,
+        idempotency_key,
+    )
+    binding_id = str(created["id"])
+    existing = db.scalar(
+        select(PersonalAssistantConversation).where(
+            PersonalAssistantConversation.binding_id == binding_id
+        )
+    )
+    if existing is None:
+        binding = db.get(AgentConversationBinding, binding_id)
+        if binding is None:
+            raise DomainError("PERSONAL_ASSISTANT_BINDING_MISSING", "个人助手会话创建失败", 500)
+        db.add(
+            PersonalAssistantConversation(
+                owner_user_id=owner_user_id,
+                binding_id=binding_id,
+                date_bucket=_date_bucket(binding.created_at),
+            )
+        )
+        db.flush()
+    return created
+
+
+def require_conversation(db: Session, binding_id: str) -> AgentConversationBinding:
+    item = db.scalar(
+        select(AgentConversationBinding)
+        .join(
+            PersonalAssistantConversation,
+            PersonalAssistantConversation.binding_id == AgentConversationBinding.id,
+        )
+        .where(
+            PersonalAssistantConversation.binding_id == binding_id,
+            PersonalAssistantConversation.owner_user_id == current_user_id(),
+        )
+    )
+    if item is None:
+        raise not_found("personal_assistant_conversation", binding_id)
+    return item
+
+
+__all__ = (
+    "create_conversation",
+    "get_profile",
+    "list_conversations",
+    "require_conversation",
+    "update_profile",
+)
