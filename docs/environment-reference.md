@@ -94,6 +94,9 @@ API blocking 预算小于 `5` 时没有额外预留空间，工作区仍与 hist
 | `HINDSIGHT_API_LLM_BASE_URL` | OpenAI 兼容模型网关的 `/v1` 根地址。仅传给 Hindsight 容器，不传给 FlowWeave API、浏览器或 OpenHands Runtime。 |
 | `HINDSIGHT_API_LLM_API_KEY` | Hindsight 专用模型密钥，只能写入受保护 Compose `.env`。 |
 | `HINDSIGHT_API_LLM_MODEL` | Hindsight 使用的模型 ID，例如网关要求的 `hst-llm/gpt-5.6-luna`。 |
+| `HINDSIGHT_API_EMBEDDINGS_PROVIDER` | 记忆语义检索的 embedding 提供商。首版固定为本地 `local`，不需要额外 API Key。 |
+| `HINDSIGHT_API_EMBEDDINGS_LOCAL_MODEL` | 本地 embedding 模型。首版固定为多语言的 `hindsight-ai/hs-embed-1`。首次启动会下载模型到 Hindsight 持久卷。 |
+| `HINDSIGHT_API_EMBEDDINGS_LOCAL_FORCE_CPU` / `HINDSIGHT_API_EMBEDDINGS_LOCAL_MAX_CONCURRENT` | Windows WSL 开发机默认强制 CPU、单并发，避免 embedding 与数据库、OpenHands Runtime 争抢内存。 |
 | `HINDSIGHT_API_WORKER_ID` | Hindsight 稳定 Worker 身份。容器重启后保持不变，避免处理中任务遗留在旧容器 ID 下。 |
 
 配置 `HINDSIGHT_API_URL` 后，Worker 会从 OpenHands 的正式事件树读取每个当前有效会话的完整活动分支，
@@ -105,6 +108,9 @@ Hindsight 文档的保留与删除由后续记忆保留策略处理，不能通�
 Hindsight 容器只加入 FlowWeave 默认 Docker 网络，未发布 `8888` API 端口或 `9999` 控制面端口到宿主机。启用时将
 `HINDSIGHT_API_URL` 设为 `http://hindsight:8888`，并以 `docker compose --profile hindsight ... up -d hindsight`
 启动。模型网关必须支持 OpenAI Chat Completions 兼容接口与 JSON Schema 结构化输出。
+
+embedding 模型必须在第一次写入记忆前确定。后续变更模型时，需按 Hindsight 的正式 `reembed` 流程重建既有向量，
+不能让不同模型生成的向量混在同一个索引中。
 
 ## 网络、集成与开发体验
 

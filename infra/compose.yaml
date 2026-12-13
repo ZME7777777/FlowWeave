@@ -371,6 +371,12 @@ services:
       HINDSIGHT_API_LLM_API_KEY: ${HINDSIGHT_API_LLM_API_KEY:-}
       HINDSIGHT_API_LLM_MODEL: ${HINDSIGHT_API_LLM_MODEL:-}
       HINDSIGHT_API_LLM_BASE_URL: ${HINDSIGHT_API_LLM_BASE_URL:-}
+      # Keep embeddings local and multilingual. This is independent from the
+      # LLM used for retain/consolidation and avoids a second provider key.
+      HINDSIGHT_API_EMBEDDINGS_PROVIDER: ${HINDSIGHT_API_EMBEDDINGS_PROVIDER:-local}
+      HINDSIGHT_API_EMBEDDINGS_LOCAL_MODEL: ${HINDSIGHT_API_EMBEDDINGS_LOCAL_MODEL:-hindsight-ai/hs-embed-1}
+      HINDSIGHT_API_EMBEDDINGS_LOCAL_FORCE_CPU: ${HINDSIGHT_API_EMBEDDINGS_LOCAL_FORCE_CPU:-true}
+      HINDSIGHT_API_EMBEDDINGS_LOCAL_MAX_CONCURRENT: ${HINDSIGHT_API_EMBEDDINGS_LOCAL_MAX_CONCURRENT:-1}
       HINDSIGHT_API_WORKER_ID: ${HINDSIGHT_API_WORKER_ID:-flowweave-hindsight-1}
     volumes:
       - hindsight-data:/home/hindsight/.pg0
