@@ -867,7 +867,11 @@ class TaskWorker:
 
         while not self._stopping.is_set():
             try:
-                await self.run_personal_memory_reconciliation()
+                settings, runtime, artifacts, dependency_builder, plugin_resolver, sandbox = (
+                    self._contexts()
+                )
+                with settings, runtime, artifacts, dependency_builder, plugin_resolver, sandbox:
+                    await self.run_personal_memory_reconciliation()
             except Exception:
                 logger.exception("Personal memory reconciliation failed")
             try:

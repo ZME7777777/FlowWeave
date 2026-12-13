@@ -305,6 +305,7 @@ async def test_personal_memory_loop_runs_immediately_and_independently() -> None
         return 0
 
     worker.run_personal_memory_reconciliation = synchronize  # type: ignore[method-assign]
+    worker._contexts = lambda: (nullcontext(),) * 6  # type: ignore[method-assign]
     loop = asyncio.create_task(worker._personal_memory_loop())
     try:
         await asyncio.wait_for(reconciled.wait(), 1)
