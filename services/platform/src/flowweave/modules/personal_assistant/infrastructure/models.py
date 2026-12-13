@@ -6,9 +6,9 @@ never copies a conversation body into FlowWeave's database.
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import CheckConstraint, DateTime, String, UniqueConstraint
+from sqlalchemy import JSON, CheckConstraint, Date, DateTime, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from flowweave.shared.database import Base, now, uid
@@ -42,4 +42,138 @@ class PersonalMemorySyncState(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
 
 
-__all__ = ("PersonalMemorySyncState",)
+class PersonalAssistantProfile(Base):
+    """One user-owned configuration boundary for the personal assistant."""
+
+    __tablename__ = "personal_assistant_profiles"
+
+    owner_user_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    default_model_provider_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    default_model_name: Mapped[str | None] = mapped_column(String(240))
+    default_reasoning_effort: Mapped[str | None] = mapped_column(String(30))
+    instructions: Mapped[str | None] = mapped_column(Text)
+    capability_version_ids_json: Mapped[list[str]] = mapped_column(JSON, default=list)
+    credential_ids_json: Mapped[list[str]] = mapped_column(JSON, default=list)
+    proactive_mode: Mapped[str] = mapped_column(String(30), default="SUGGEST_ONLY")
+    quiet_hours_json: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    daily_message_limit: Mapped[int] = mapped_column(default=3)
+    minimum_interval_minutes: Mapped[int] = mapped_column(default=120)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+    __table_args__ = (
+        CheckConstraint(
+            "proactive_mode IN ('OFF', 'SUGGEST_ONLY', 'IMPORTANT_ONLY', 'AUTOMATIC')",
+            name="ck_personal_assistant_profile_proactive_mode",
+        ),
+        CheckConstraint(
+            "daily_message_limit >= 0", name="ck_personal_assistant_profile_daily_limit"
+        ),
+        CheckConstraint(
+            "minimum_interval_minutes >= 0", name="ck_personal_assistant_profile_minimum_interval"
+        ),
+    )
+
+
+class PersonalAssistantConversation(Base):
+    """A personal-assistant view over one formal Agent conversation binding."""
+
+    __tablename__ = "personal_assistant_conversations"
+    __table_args__ = (
+        UniqueConstraint("binding_id", name="uq_personal_assistant_conversation_binding"),
+        CheckConstraint(
+            "origin IN ('USER', 'PROACTIVE')", name="ck_personal_assistant_conversation_origin"
+        ),
+        CheckConstraint(
+            "conversation_kind IN ('STANDARD', 'DAILY_FOCUS')",
+            name="ck_personal_assistant_conversation_kind",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    owner_user_id: Mapped[str] = mapped_column(String(36), index=True)
+    binding_id: Mapped[str] = mapped_column(String(36), index=True)
+    date_bucket: Mapped[date] = mapped_column(Date, index=True)
+    origin: Mapped[str] = mapped_column(String(20), default="USER")
+    conversation_kind: Mapped[str] = mapped_column(String(20), default="STANDARD")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class PersonalAssistantSignal(Base):
+    """A durable, deduplicable reason to assess whether outreach is useful."""
+
+    __tablename__ = "personal_assistant_signals"
+    __table_args__ = (
+        UniqueConstraint(
+            "owner_user_id", "dedupe_key", name="uq_personal_assistant_signal_owner_dedupe"
+        ),
+        CheckConstraint(
+            "state IN ('PENDING', 'EVALUATING', 'CONSUMED', 'SUPPRESSED')",
+            name="ck_personal_assistant_signal_state",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    owner_user_id: Mapped[str] = mapped_column(String(36), index=True)
+    source_binding_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    source_event_id: Mapped[str | None] = mapped_column(String(200))
+    signal_type: Mapped[str] = mapped_column(String(60))
+    dedupe_key: Mapped[str] = mapped_column(String(200))
+    state: Mapped[str] = mapped_column(String(20), default="PENDING", index=True)
+    payload_json: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class PersonalAssistantProposal(Base):
+    """Auditable candidate outreach, created only through the governed MCP path."""
+
+    __tablename__ = "personal_assistant_proposals"
+    __table_args__ = (
+        UniqueConstraint(
+            "owner_user_id", "dedupe_key", name="uq_personal_assistant_proposal_owner_dedupe"
+        ),
+        CheckConstraint(
+            "state IN ('PENDING', 'DELIVERED', 'SUPPRESSED', 'DISMISSED', 'FAILED')",
+            name="ck_personal_assistant_proposal_state",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    owner_user_id: Mapped[str] = mapped_column(String(36), index=True)
+    signal_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    target_binding_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    category: Mapped[str] = mapped_column(String(40))
+    priority: Mapped[str] = mapped_column(String(20), default="NORMAL")
+    dedupe_key: Mapped[str] = mapped_column(String(200))
+    content: Mapped[str] = mapped_column(Text)
+    source_refs_json: Mapped[list[dict[str, str]]] = mapped_column(JSON, default=list)
+    state: Mapped[str] = mapped_column(String(20), default="PENDING", index=True)
+    policy_reason: Mapped[str | None] = mapped_column(String(240))
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class PersonalMemorySearchAudit(Base):
+    """Privacy-preserving audit metadata for a user-initiated memory search."""
+
+    __tablename__ = "personal_memory_search_audits"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    owner_user_id: Mapped[str] = mapped_column(String(36), index=True)
+    query_digest: Mapped[str] = mapped_column(String(64))
+    result_count: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+__all__ = (
+    "PersonalAssistantConversation",
+    "PersonalAssistantProfile",
+    "PersonalAssistantProposal",
+    "PersonalAssistantSignal",
+    "PersonalMemorySearchAudit",
+    "PersonalMemorySyncState",
+)
