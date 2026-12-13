@@ -140,7 +140,7 @@ def deliver_proposal(db: Session, proposal_id: str) -> None:
         return
     workspace = conversations.default_workspace(db)
     local_day = now().astimezone(_SHANGHAI).date()
-    mapped = db.scalar(
+    mapped = db.execute(
         select(PersonalAssistantConversation, AgentConversationBinding)
         .join(
             AgentConversationBinding,
@@ -153,7 +153,7 @@ def deliver_proposal(db: Session, proposal_id: str) -> None:
             AgentConversationBinding.lifecycle == "ACTIVE",
         )
         .order_by(AgentConversationBinding.created_at.desc())
-    )
+    ).first()
     references = tuple(
         {"source_binding_id": item["binding_id"], "source_event_id": item.get("event_id", "")}
         for item in proposal.source_refs_json
@@ -162,6 +162,7 @@ def deliver_proposal(db: Session, proposal_id: str) -> None:
     prompt = (
         "这是 FlowWeave 个人助手的后台关注请求。"
         + proposal.content
+        + (f"\n用户补充指令：{profile.instructions}" if profile.instructions else "")
         + "只在确有价值时给出简洁、可执行的中文提醒；没有值得提醒的内容时明确说明无需打扰。"
     )
     if mapped is None:
