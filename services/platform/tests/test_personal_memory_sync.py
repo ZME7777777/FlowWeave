@@ -7,6 +7,7 @@ from sqlalchemy import select
 from flowweave.modules.agent_sessions.infrastructure.models import AgentConversationBinding
 from flowweave.modules.personal_assistant.application import hindsight, memory_sync, service
 from flowweave.modules.personal_assistant.infrastructure.models import (
+    PersonalAssistantSignal,
     PersonalMemorySearchAudit,
     PersonalMemorySyncState,
 )
@@ -97,6 +98,12 @@ def test_memory_sync_is_user_scoped_and_idempotent(
     assert document.bank_id == f"flowweave-user-{USER_USER_ID}"
     assert document.document_id == f"flowweave-conversation-{binding_id}"
     assert document.metadata["flowweave_user_id"] == USER_USER_ID
+    with db_session_factory() as db:
+        with tenant_bypass():
+            signal = db.scalar(select(PersonalAssistantSignal))
+    assert signal is not None
+    assert signal.source_binding_id == binding_id
+    assert signal.source_event_id == "user-1"
 
 
 def test_memory_claims_archived_and_provisioning_bindings(db_session_factory) -> None:
@@ -168,9 +175,7 @@ def test_memory_library_derives_the_bank_from_current_user_and_audits_hash_only(
     )
     with db_session_factory() as db:
         with tenant_user(USER_USER_ID):
-            result = service.list_memories(
-                db, settings, query="How should I reply?", semantic=True
-            )
+            result = service.list_memories(db, settings, query="How should I reply?", semantic=True)
             db.commit()
         with tenant_bypass():
             audit = db.scalar(select(PersonalMemorySearchAudit))

@@ -22,7 +22,10 @@ from flowweave.modules.agent_sessions.application.event_branch import complete_a
 from flowweave.modules.agent_sessions.application.usage_reconciliation import resolve_handle
 from flowweave.modules.agent_sessions.infrastructure.models import AgentConversationBinding
 from flowweave.modules.personal_assistant.application import hindsight
-from flowweave.modules.personal_assistant.infrastructure.models import PersonalMemorySyncState
+from flowweave.modules.personal_assistant.infrastructure.models import (
+    PersonalAssistantSignal,
+    PersonalMemorySyncState,
+)
 from flowweave.modules.users.application.security import tenant_user
 from flowweave.runtime.base import RuntimeEvent
 from flowweave.runtime.dependencies import get_runtime
@@ -232,8 +235,41 @@ def sync_transcript(
     state.synced_at = now()
     state.state = "SYNCED"
     state.last_error_code = None
+    _record_memory_signal(db, binding, transcript)
     db.flush()
     return True
+
+
+def _record_memory_signal(
+    db: Session, binding: AgentConversationBinding, transcript: MemoryTranscript
+) -> None:
+    """Create a durable outreach-evaluation input without retaining transcript text.
+
+    A signal is deliberately not a notification. The later proposal policy owns
+    quiet hours, quotas, deduplication and whether an assistant is allowed to
+    contact the user at all.
+    """
+
+    if not transcript.head_event_id:
+        return
+    dedupe_key = f"memory-sync:{binding.id}:{transcript.head_event_id}"
+    existing = db.scalar(
+        select(PersonalAssistantSignal.id).where(
+            PersonalAssistantSignal.owner_user_id == binding.owner_user_id,
+            PersonalAssistantSignal.dedupe_key == dedupe_key,
+        )
+    )
+    if existing is None:
+        db.add(
+            PersonalAssistantSignal(
+                owner_user_id=binding.owner_user_id,
+                source_binding_id=binding.id,
+                source_event_id=transcript.head_event_id,
+                signal_type="MEMORY_UPDATED",
+                dedupe_key=dedupe_key,
+                payload_json={"host_kind": binding.host_kind},
+            )
+        )
 
 
 def record_failure(db: Session, claim: MemorySyncClaim, *, retry_seconds: int, code: str) -> None:
