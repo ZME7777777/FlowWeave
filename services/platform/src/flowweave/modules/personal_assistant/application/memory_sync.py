@@ -1,0 +1,245 @@
+"""Resumable synchronization of formal OpenHands messages into Hindsight.
+
+Hindsight never pulls from OpenHands.  FlowWeave first authorizes and reads a
+conversation through the established Runtime adapter, then sends a derived
+document through its private Hindsight gateway.  This keeps both Runtime
+credentials and tenant authorization inside FlowWeave.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import timedelta
+
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session
+
+from flowweave.bootstrap.settings import Settings
+from flowweave.modules.agent_sessions.application.event_branch import complete_active_branch
+from flowweave.modules.agent_sessions.application.usage_reconciliation import resolve_handle
+from flowweave.modules.agent_sessions.infrastructure.models import AgentConversationBinding
+from flowweave.modules.personal_assistant.application import hindsight
+from flowweave.modules.personal_assistant.infrastructure.models import PersonalMemorySyncState
+from flowweave.modules.users.application.security import tenant_user
+from flowweave.runtime.base import RuntimeEvent
+from flowweave.runtime.dependencies import get_runtime
+from flowweave.shared.database import now
+
+_MEMORY_MESSAGE_SOURCES = frozenset({"user", "human", "agent", "assistant"})
+_INTERNAL_MESSAGE = re.compile(r"^\s*\[FLOWWEAVE_[A-Z0-9_]+\](?:\r?\n|$)")
+_APPENDED_PROTOCOL = re.compile(r"\n\s*---FLOWWEAVE_MESSAGE_CONTEXT_V\d+---\n", re.DOTALL)
+
+
+@dataclass(frozen=True, slots=True)
+class MemorySyncClaim:
+    binding_id: str
+    owner_user_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class MemoryTranscript:
+    content: str
+    head_event_id: str | None
+    occurred_at: str | None
+
+
+def claim_due_bindings(
+    db: Session, *, interval_seconds: int, limit: int
+) -> tuple[MemorySyncClaim, ...]:
+    """Claim a bounded page before external reads, without holding it open."""
+
+    current = now()
+    rows = list(
+        db.execute(
+            select(AgentConversationBinding, PersonalMemorySyncState)
+            .outerjoin(
+                PersonalMemorySyncState,
+                (PersonalMemorySyncState.binding_id == AgentConversationBinding.id)
+                & (PersonalMemorySyncState.owner_user_id == AgentConversationBinding.owner_user_id),
+            )
+            .where(
+                AgentConversationBinding.lifecycle == "ACTIVE",
+                or_(
+                    PersonalMemorySyncState.id.is_(None),
+                    PersonalMemorySyncState.sync_after.is_(None),
+                    PersonalMemorySyncState.sync_after <= current,
+                ),
+            )
+            .order_by(
+                PersonalMemorySyncState.sync_after,
+                AgentConversationBinding.created_at,
+                AgentConversationBinding.id,
+            )
+            .limit(limit)
+            .with_for_update(of=AgentConversationBinding, skip_locked=True)
+        )
+    )
+    claimed: list[MemorySyncClaim] = []
+    for binding, state in rows:
+        if state is None:
+            state = PersonalMemorySyncState(
+                owner_user_id=binding.owner_user_id,
+                binding_id=binding.id,
+                document_id=f"flowweave-conversation-{binding.id}",
+            )
+            db.add(state)
+        state.sync_after = current + timedelta(seconds=interval_seconds)
+        claimed.append(MemorySyncClaim(binding.id, binding.owner_user_id))
+    db.flush()
+    return tuple(claimed)
+
+
+def _clean_content(raw: object) -> str | None:
+    if not isinstance(raw, str):
+        return None
+    value = raw.strip()
+    if not value or _INTERNAL_MESSAGE.match(value):
+        return None
+    # Product transport context may be appended to a user's visible text. It
+    # is neither a user memory nor content that should reach a third party.
+    value = _APPENDED_PROTOCOL.split(value, maxsplit=1)[0].strip()
+    return value or None
+
+
+def _message_lines(events: Iterable[RuntimeEvent]) -> tuple[list[str], str | None]:
+    lines: list[str] = []
+    occurred_at: str | None = None
+    for event in events:
+        if event.event_type != "MESSAGE":
+            continue
+        payload = event.payload
+        source = str(payload.get("source") or "").lower()
+        if source not in _MEMORY_MESSAGE_SOURCES or payload.get("goal_followup") is True:
+            continue
+        content = _clean_content(payload.get("content"))
+        if content is None:
+            continue
+        label = "User" if source in {"user", "human"} else "Assistant"
+        event_id = event.cursor
+        timestamp = next(
+            (
+                value
+                for key in ("timestamp", "created_at", "occurred_at")
+                if isinstance((value := payload.get(key)), str) and value
+            ),
+            None,
+        )
+        if timestamp:
+            occurred_at = timestamp
+            lines.append(f"{label} ({timestamp}, event_id={event_id}): {content}")
+        else:
+            lines.append(f"{label} (event_id={event_id}): {content}")
+    return lines, occurred_at
+
+
+def read_transcript(db: Session, claim: MemorySyncClaim) -> MemoryTranscript:
+    """Read the complete current formal OpenHands branch for one binding."""
+
+    binding = db.get(AgentConversationBinding, claim.binding_id)
+    if (
+        binding is None
+        or binding.owner_user_id != claim.owner_user_id
+        or binding.lifecycle != "ACTIVE"
+    ):
+        return MemoryTranscript(content="", head_event_id=None, occurred_at=None)
+    with tenant_user(claim.owner_user_id):
+        handle = resolve_handle(db, binding.id)
+    # The locator query must not keep a transaction open while the Runtime
+    # hydrates historical pages.
+    db.rollback()
+    runtime = get_runtime()
+    runtime.reload_conversation(handle)
+    batch = complete_active_branch(runtime.read_active_events, handle)
+    lines, occurred_at = _message_lines(batch.events)
+    return MemoryTranscript("\n\n".join(lines), batch.cursor, occurred_at)
+
+
+def _state(db: Session, claim: MemorySyncClaim) -> PersonalMemorySyncState | None:
+    return db.scalar(
+        select(PersonalMemorySyncState).where(
+            PersonalMemorySyncState.binding_id == claim.binding_id,
+            PersonalMemorySyncState.owner_user_id == claim.owner_user_id,
+        )
+    )
+
+
+def sync_transcript(
+    db: Session, claim: MemorySyncClaim, transcript: MemoryTranscript, settings: Settings
+) -> bool:
+    """Upsert changed content and record success only after Hindsight accepts it."""
+
+    state = _state(db, claim)
+    if state is None:
+        return False
+    digest = hashlib.sha256(transcript.content.encode("utf-8")).hexdigest()
+    if state.content_digest == digest and state.synced_head_event_id == transcript.head_event_id:
+        state.state = "SYNCED"
+        state.last_error_code = None
+        state.synced_at = now()
+        db.flush()
+        return False
+    # Hindsight correctly rejects an empty retain item. An empty native
+    # conversation still gets a checkpoint so it is not selected forever; its
+    # first real MESSAGE changes the head/digest and is then retained.
+    if not transcript.content:
+        state.content_digest = digest
+        state.synced_head_event_id = transcript.head_event_id
+        state.synced_at = now()
+        state.state = "SYNCED"
+        state.last_error_code = None
+        db.flush()
+        return False
+    binding = db.get(AgentConversationBinding, claim.binding_id)
+    if binding is None or binding.owner_user_id != claim.owner_user_id:
+        return False
+    document = hindsight.HindsightDocument(
+        bank_id=f"flowweave-user-{claim.owner_user_id}",
+        document_id=state.document_id,
+        content=transcript.content,
+        timestamp=transcript.occurred_at
+        or (binding.last_message_at.isoformat() if binding.last_message_at else None),
+        metadata={
+            "flowweave_user_id": claim.owner_user_id,
+            "binding_id": binding.id,
+            "host_kind": binding.host_kind,
+            "head_event_id": transcript.head_event_id or "",
+        },
+        tags=(f"flowweave-user:{claim.owner_user_id}", f"binding:{binding.id}"),
+    )
+    # Caller owns a short persistence transaction. Release it before the
+    # bounded remote operation, then re-open for the durable success marker.
+    db.rollback()
+    hindsight.retain(settings, document)
+    state = _state(db, claim)
+    if state is None:
+        return False
+    state.content_digest = digest
+    state.synced_head_event_id = transcript.head_event_id
+    state.synced_at = now()
+    state.state = "SYNCED"
+    state.last_error_code = None
+    db.flush()
+    return True
+
+
+def record_failure(db: Session, claim: MemorySyncClaim, *, retry_seconds: int, code: str) -> None:
+    state = _state(db, claim)
+    if state is None:
+        return
+    state.state = "RETRY"
+    state.last_error_code = code[:100]
+    state.sync_after = now() + timedelta(seconds=retry_seconds)
+    db.flush()
+
+
+__all__ = (
+    "MemorySyncClaim",
+    "MemoryTranscript",
+    "claim_due_bindings",
+    "read_transcript",
+    "record_failure",
+    "sync_transcript",
+)

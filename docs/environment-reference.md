@@ -81,6 +81,21 @@ API blocking 预算小于 `5` 时没有额外预留空间，工作区仍与 hist
 一次返回早于首屏窗口的用户消息 ID 和限长预览，不等待浏览器逐页预取。点击未缓存的刻度时，
 浏览器仍逐页读取正文并让前台事件读取优先，但跳过页间等待，直到找到目标消息。
 
+## 个人助手长期记忆
+
+| 变量 | 用途 |
+| --- | --- |
+| `HINDSIGHT_API_URL` | FlowWeave Worker 可访问的内部 Hindsight API 根地址。留空时不进行任何记忆同步或历史回填。浏览器和 OpenHands Runtime 不得配置或访问此地址。 |
+| `HINDSIGHT_API_KEY` | 可选 Hindsight Gateway 凭据，只能写入受保护 Compose `.env`。 |
+| `HINDSIGHT_SYNC_SECONDS` | Worker 扫描正式会话变更的间隔，默认 `60` 秒，范围 `10`–`3600`。 |
+| `HINDSIGHT_SYNC_BATCH_SIZE` | 每轮最多处理的会话数，默认 `5`，范围 `1`–`50`。 |
+
+配置 `HINDSIGHT_API_URL` 后，Worker 会从 OpenHands 的正式事件树读取每个当前有效会话的完整活动分支，
+再通过 FlowWeave Gateway 写入对应用户独立的 Hindsight bank。首次启用时，未建立同步水位的现有会话自动
+分批回填；同一会话固定使用一个 Hindsight `document_id`，成功重试会替换该文档，不会累积重复记忆。
+FlowWeave 只在本地保存同步水位、正式事件身份和正文摘要，不复制会话正文。会话删除时会删除本地同步水位；
+Hindsight 文档的保留与删除由后续记忆保留策略处理，不能通过删除本地行假装已清除外部记忆。
+
 ## 网络、集成与开发体验
 
 | 变量 | 用途 |

@@ -31,6 +31,7 @@ def delete_binding_records(db: Session, binding_id: str) -> None:
     """
 
     from flowweave.modules.agent_sessions.application.history_sessions import delete_binding_access
+    from flowweave.modules.personal_assistant.infrastructure.models import PersonalMemorySyncState
 
     require_unlinked_deletion(db, binding_id)
     from flowweave.modules.agent_sessions.application.capability_snapshots import (
@@ -98,6 +99,12 @@ def delete_binding_records(db: Session, binding_id: str) -> None:
     )
     db.execute(
         delete(AgentConversationCommand).where(AgentConversationCommand.binding_id == binding_id)
+    )
+    # Hindsight document deletion is handled by the memory-retention workflow;
+    # remove only the local synchronization projection here so a replacement
+    # binding never inherits an old checkpoint.
+    db.execute(
+        delete(PersonalMemorySyncState).where(PersonalMemorySyncState.binding_id == binding_id)
     )
     db.execute(delete(AgentConversationBinding).where(AgentConversationBinding.id == binding_id))
 

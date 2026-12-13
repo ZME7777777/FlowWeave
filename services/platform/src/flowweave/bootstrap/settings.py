@@ -30,6 +30,14 @@ class Settings(BaseSettings):
         "OH_FW_V1", "OH_FW_V3", "OH_FW_V4", "OH_FW_V5"
     ] = "OH_FW_V1"
     agent_child_gateway_base_url: str = ""
+    # Hindsight is an internal, FlowWeave-owned memory service.  The browser
+    # and OpenHands Runtime never receive this endpoint or its credential.
+    # Leaving the URL empty keeps memory ingestion disabled until the service
+    # has been explicitly deployed and configured.
+    hindsight_api_url: str = ""
+    hindsight_api_key: str = ""
+    hindsight_sync_seconds: int = Field(default=60, ge=10, le=3_600)
+    hindsight_sync_batch_size: int = Field(default=5, ge=1, le=50)
     # Runtime-reachable origin plus deployment prefix of this platform (for example
     # "http://platform.internal:3000/flowweave"). The platform-managed Case MCP
     # versions are installed from it, so no version id is configured by hand.

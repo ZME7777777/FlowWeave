@@ -15,6 +15,9 @@ from flowweave.modules.event_automations.infrastructure import (
 )
 from flowweave.modules.flows.infrastructure import models as flow_models  # noqa: F401
 from flowweave.modules.model_providers.infrastructure import models as provider_models  # noqa: F401
+from flowweave.modules.personal_assistant.infrastructure import (
+    models as personal_assistant_models,  # noqa: F401
+)
 from flowweave.modules.runs.infrastructure import models as run_models  # noqa: F401
 from flowweave.modules.sandboxes.infrastructure import models as sandbox_models  # noqa: F401
 from flowweave.modules.tasks.infrastructure import models as task_models  # noqa: F401
