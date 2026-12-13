@@ -567,6 +567,15 @@ export const api = {
     if (workDirectoryId) query.set('work_directory_id', workDirectoryId);
     return request<import('../types').AgentConversationPage>(`/agent-workspaces/${encodeURIComponent(workspaceId)}/conversations?${query}`);
   },
+  personalAssistantConversations: () =>
+    request<import('../types').AgentConversationPage>('/personal-assistant/session-conversations'),
+  personalAssistantConversationGroups: () =>
+    request<{ groups: Array<{ date: string; conversations: Array<{ id: string; display_title: string | null; lifecycle: string; unread: boolean; unread_origin: 'MANUAL' | 'SYSTEM' | null; origin: 'USER' | 'PROACTIVE'; conversation_kind: 'STANDARD' | 'DAILY_FOCUS'; created_at: string; last_message_at: string | null }> }> }>('/personal-assistant/conversations'),
+  attachPersonalAssistantConversation: (bindingId: string) =>
+    request<AgentConversation>(
+      `/personal-assistant/conversations/${encodeURIComponent(bindingId)}/attach`,
+      json('POST', {}),
+    ),
   pinnedAgentConversations: (workspaceId: string) =>
     request<import('../types').AgentConversation[]>(`/agent-workspaces/${encodeURIComponent(workspaceId)}/pinned-conversations`),
   sendAgentChildMessage: (parentId: string, childId: string, submissionId: string, content: string, attachments: AgentAttachment[] = [], references: AgentConversationReference[] = [], workspaceReferences: AgentWorkspaceReference[] = [], annotations: AgentConversationAnnotation[] = []) =>

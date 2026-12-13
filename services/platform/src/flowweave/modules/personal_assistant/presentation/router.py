@@ -61,6 +61,11 @@ async def get_personal_assistant_conversations(db: Db) -> dict[str, object]:
     return await run_sync(db, service.list_conversations)
 
 
+@router.get("/personal-assistant/session-conversations")
+async def get_personal_assistant_session_conversations(db: Db) -> dict[str, object]:
+    return await run_sync(db, service.session_conversation_page)
+
+
 @router.post("/personal-assistant/conversations", status_code=201)
 async def create_personal_assistant_conversation(
     payload: PersonalAssistantConversationCreateWrite,
@@ -78,4 +83,13 @@ async def create_personal_assistant_conversation(
             model_provider_id=payload.model_provider_id,
             idempotency_key=key,
         ),
+    )
+
+
+@router.post("/personal-assistant/conversations/{binding_id}/attach")
+async def attach_personal_assistant_conversation(
+    binding_id: str, container: ContainerDep
+) -> dict[str, object]:
+    return await run_blocking_lifecycle(
+        container, lambda session: service.attach_conversation(session, binding_id)
     )

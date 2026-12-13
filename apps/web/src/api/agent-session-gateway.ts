@@ -294,6 +294,26 @@ export const agentWorkspaceSessionGateway: AgentSessionGateway = {
 };
 
 /**
+ * Personal assistant uses the same formal Workspace Runtime and conversation
+ * surface, but its rail is limited to bindings explicitly classified by the
+ * personal-assistant product API.
+ */
+export const personalAssistantSessionGateway: AgentSessionGateway = {
+  ...agentWorkspaceSessionGateway,
+  id: 'personal-assistant',
+  api: {
+    ...agentWorkspaceSessionGateway.api,
+    conversations: async () => api.personalAssistantConversations(),
+    pinnedConversations: async () => [],
+    bootstrapConversation: async (...args) => {
+      const created = await agentWorkspaceSessionGateway.api.bootstrapConversation(...args);
+      await api.attachPersonalAssistantConversation(created.conversation.id);
+      return created;
+    },
+  },
+};
+
+/**
  * Transport for one immutable FlowRun node-Attempt scope. Every browser
  * request carries the same server-authorized Run/Attempt lineage; binding IDs
  * never become globally addressable through this adapter.

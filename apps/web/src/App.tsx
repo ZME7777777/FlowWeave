@@ -360,7 +360,7 @@ export function App() {
     window.history.pushState(state, '', withDeploymentBase(flowRunPath({ runId: selectedRunId, mode: selection.selectedWorkbenchMode, recordId })));
     setRouteVersion(value => value + 1);
   }, [flowRunRouteId, nodeSessionRoute, selectedRunId, view]);
-  const personalAssistantRoute = routePathname === '/agent/assistant';
+  const personalAssistantRoute = routePathname === '/agent/assistant' || routePathname.startsWith('/agent/assistant/conversations/');
   const directAgentRoute = routePathname === '/agent' || routePathname === '/agent/schedules' || personalAssistantRoute || routePathname.startsWith('/agent/conversations/') || routePathname.startsWith('/agent/schedules/conversations/');
   const canUseAgentSessions = user?.can_use_agent_sessions !== false;
   const isAgentRoute = (directAgentRoute && canUseAgentSessions) || Boolean(nodeSessionRoute);

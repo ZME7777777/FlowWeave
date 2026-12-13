@@ -126,6 +126,37 @@ def list_conversations(db: Session) -> dict[str, Any]:
     }
 
 
+def session_conversation_page(db: Session) -> dict[str, Any]:
+    """Return the shared workbench DTO restricted to personal-assistant bindings."""
+
+    owner_user_id = current_user_id()
+    bindings = list(
+        db.scalars(
+            select(AgentConversationBinding)
+            .join(
+                PersonalAssistantConversation,
+                PersonalAssistantConversation.binding_id == AgentConversationBinding.id,
+            )
+            .where(
+                PersonalAssistantConversation.owner_user_id == owner_user_id,
+                AgentConversationBinding.lifecycle.in_(("ACTIVE", "DELETE_PENDING")),
+                AgentConversationBinding.archived_at.is_(None),
+            )
+            .order_by(
+                AgentConversationBinding.last_message_at.desc().nullslast(),
+                AgentConversationBinding.created_at.desc(),
+            )
+        )
+    )
+    return {
+        "items": [
+            conversations._dict(db, item, write_available=True)  # noqa: SLF001
+            for item in bindings
+        ],
+        "next_cursor": None,
+    }
+
+
 def create_conversation(
     db: Session,
     *,
@@ -171,6 +202,35 @@ def create_conversation(
     return created
 
 
+def attach_conversation(db: Session, binding_id: str) -> dict[str, Any]:
+    """Classify a just-bootstrapped formal conversation as personal-assistant-owned."""
+
+    owner_user_id = current_user_id()
+    workspace = conversations.default_workspace(db)
+    binding = db.get(AgentConversationBinding, binding_id)
+    if (
+        binding is None
+        or binding.workspace_id != str(workspace["id"])
+        or binding.lifecycle not in {"ACTIVE", "PROVISIONING"}
+    ):
+        raise not_found("agent_conversation", binding_id)
+    existing = db.scalar(
+        select(PersonalAssistantConversation).where(
+            PersonalAssistantConversation.binding_id == binding_id
+        )
+    )
+    if existing is None:
+        db.add(
+            PersonalAssistantConversation(
+                owner_user_id=owner_user_id,
+                binding_id=binding_id,
+                date_bucket=_date_bucket(binding.created_at),
+            )
+        )
+        db.flush()
+    return conversations.get_conversation(db, str(workspace["id"]), binding_id)
+
+
 def require_conversation(db: Session, binding_id: str) -> AgentConversationBinding:
     item = db.scalar(
         select(AgentConversationBinding)
@@ -189,9 +249,11 @@ def require_conversation(db: Session, binding_id: str) -> AgentConversationBindi
 
 
 __all__ = (
+    "attach_conversation",
     "create_conversation",
     "get_profile",
     "list_conversations",
     "require_conversation",
+    "session_conversation_page",
     "update_profile",
 )

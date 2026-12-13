@@ -44,6 +44,13 @@ export const agentWorkspaceSessionHost: AgentSessionHost = {
   },
 };
 
+export const personalAssistantSessionHost: AgentSessionHost = scopedSessionHost(
+  'personal-assistant',
+  '个人助手',
+  '/agent/assistant/conversations',
+  'flowweave.personal-assistant',
+);
+
 function scopedSessionHost(
   identity: string,
   displayName: string,
