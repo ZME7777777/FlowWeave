@@ -2,8 +2,8 @@
 
 > 创建日期：2026-08-21
 > 状态：`FORK LOCAL VERIFIED`
-> 当前执行切片：`CAP-SNAP-05`
-> 下一可执行切片：`CAP-SNAP-05`（原 SEARCH-10 保留）
+> 当前执行切片：无
+> 下一可执行切片：`PERSONAL-ASSISTANT-02`（用户级宿主与按日会话契约）
 > 架构设计：`docs/flowrun-openhands-runtime-design.md`
 > Agent 工作台设计：`docs/agent-workbench-technical-design.md`
 > 子会话设计：`docs/agent-child-conversations-design.md`
@@ -95,7 +95,26 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 
 ## 6. 任务清单
 
-### CAP-SNAP-05 删除门禁与完整验收 — CURRENT
+### PERSONAL-ASSISTANT-01 个人助手前端入口与日期会话形态 — DONE
+
+用户于 2026-12-13 明确要求将当前 `CAP-SNAP-05` 视为结束，并开始个人助手。本切片仅实现
+用户级个人助手的前端产品形态：Agent 工作台窄导航入口、独立路由、按日期倒序的会话栏、
+经典会话主区域和配置入口。页面不读取或复用普通 Agent Workspace 会话作为个人助手事实，
+因为服务端尚未提供隔离的个人助手宿主、会话绑定和按日唯一会话契约。
+
+本切片不实现 Hindsight 记忆摄取与召回、主动消息判断或投递、配置持久化、个人助手后端模型和
+消息发送。上述能力必须在用户隔离的服务端宿主落地后，再将页面接入正式数据与 OpenHands 会话。
+
+实现完成：增加 Agent 工作台“主页”下方的个人助手入口与 `/agent/assistant` 独立路由；页面提供
+日期会话栏、今日会话空态、经典会话主区域、禁用的发送框以及包含会话、模型与主动提醒策略的配置
+入口。页面不读取普通 Agent Workspace 会话。Web TypeScript typecheck 与新增个人助手 Playwright
+定向用例通过，diff 检查通过。未实现后端数据、Hindsight 或主动发送。
+
+### CAP-SNAP-05 删除门禁与完整验收 — USER-CLOSED
+
+2026-12-13 用户明确要求将本切片视为结束，并授权开始个人助手工作；已记录的验收缺口仍保留，
+不得将本项解释为完成全量删除门禁或 Runtime 验证。后续若恢复能力快照工作，须新建独立切片，
+不能重新占用个人助手切片的 `CURRENT` 状态。
 
 #### CAP-SNAP-05B3 删除后解除工作区默认能力选择 — DONE
 
