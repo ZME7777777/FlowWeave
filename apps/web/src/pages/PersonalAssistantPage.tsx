@@ -1,4 +1,4 @@
-import { Bot, CalendarClock, Ellipsis, Home, MessageSquareText, Send, Settings, Sparkles } from 'lucide-react';
+import { BrainCircuit, CalendarClock, Ellipsis, Folder, Home, MessageSquareText, Orbit, Send, Settings } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { ViewportPopover } from '../components/ViewportPopover';
 import { useEscapeClose } from '../components/useEscapeClose';
@@ -41,20 +41,20 @@ export function PersonalAssistantPage({ onNavigate }: PersonalAssistantPageProps
   return <main className="personal-assistant-page" aria-label="个人助手">
     <nav className="agent-workbench-app-nav personal-assistant-nav" aria-label="个人助手导航">
       <button type="button" aria-label="主页" title="主页" onClick={() => onNavigate('/agent')}><Home size={17}/></button>
-      <button type="button" className="active" aria-current="page" aria-label="个人助手" title="个人助手"><Bot size={17}/></button>
+      <button type="button" className="active" aria-current="page" aria-label="个人助手" title="个人助手"><Orbit size={18}/></button>
       <button type="button" aria-label="定时任务" title="定时任务" onClick={() => onNavigate('/agent/schedules')}><CalendarClock size={17}/></button>
       <button type="button" aria-label="会话管理" title="会话管理" onClick={() => onNavigate('/agent')}><MessageSquareText size={17}/></button>
     </nav>
 
     <aside className="personal-assistant-rail" aria-label="按日期浏览个人助手会话">
-      <header>
-        <div><span className="eyebrow">PERSONAL ASSISTANT</span><h1>个人助手</h1></div>
-        <p>会话按日期归档</p>
-      </header>
+      <h1 className="personal-assistant-visually-hidden">个人助手</h1>
       <div className="personal-assistant-days">
-        <section aria-labelledby="personal-assistant-today">
-          <h2 id="personal-assistant-today">今天</h2>
-          <div className="personal-assistant-day-empty"><span>{todayLabel()}</span><small>今日会话将在首次服务端消息后创建</small></div>
+        <section className="personal-assistant-day-group" aria-labelledby="personal-assistant-today">
+          <h2 id="personal-assistant-today"><button type="button" className="personal-assistant-day-toggle" aria-expanded="true"><Folder size={14}/><span>今天</span></button></h2>
+          <button type="button" className="personal-assistant-conversation-row active" aria-label={`今天的会话，${todayLabel()}`}>
+            <MessageSquareText size={14}/>
+            <span><b>{todayLabel()}</b><small>首次服务端消息后开始</small></span>
+          </button>
         </section>
       </div>
     </aside>
@@ -70,7 +70,7 @@ export function PersonalAssistantPage({ onNavigate }: PersonalAssistantPageProps
         </div>
       </header>
       <div className="personal-assistant-empty">
-        <span className="personal-assistant-avatar"><Sparkles size={23}/></span>
+        <span className="personal-assistant-avatar"><BrainCircuit size={23}/></span>
         <div>
           <h3>个人助手正在准备中</h3>
           <p>它会在每天的独立会话中整理你的上下文、待办和需要关注的信息。</p>
