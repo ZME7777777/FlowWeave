@@ -24,7 +24,6 @@
    git status --short --branch
    git fetch origin
    git pull --ff-only origin <branch>
-   git -c core.autocrlf=false checkout --force -- scripts/deploy-wsl-web.sh
    git rev-parse --short HEAD
    ```
 
@@ -32,7 +31,9 @@
 
    ```bash
    cd <Windows 工作树的 WSL 挂载路径>
-   sudo bash scripts/deploy-wsl-web.sh --config .local/windows-wsl-deploy.env
+   tr -d '\r' < scripts/deploy-wsl-web.sh | \
+     sudo FLOWWEAVE_REPO_ROOT="$PWD" bash -s -- \
+       --config .local/windows-wsl-deploy.env
    ```
 
 4. 验证容器状态、首页和发布的静态资源。失败时保留日志，使用脚本输出的回滚镜像标签仅重建 `web`；不要删除卷、工作区或数据库。

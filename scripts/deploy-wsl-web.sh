@@ -52,7 +52,8 @@ web_image="$(read_config_value FLOWWEAVE_WSL_WEB_IMAGE)"
 [[ -n "$web_image" ]] || { echo "FLOWWEAVE_WSL_WEB_IMAGE is required" >&2; exit 1; }
 [[ $EUID -eq 0 ]] || { echo "Run this script as root inside WSL" >&2; exit 1; }
 
-repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+repo_root="${FLOWWEAVE_REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)}"
+[[ -d "$repo_root/apps/web" ]] || { echo "FlowWeave source root is invalid" >&2; exit 1; }
 compose_file="$runtime_config_dir/docker-compose.yaml"
 runtime_env_file="$runtime_config_dir/.env"
 [[ -f "$compose_file" && -f "$runtime_env_file" ]] || {

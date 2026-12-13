@@ -5,8 +5,11 @@
 ## 最短命令
 
 ```bash
-# 在 Windows 工作树的 WSL 挂载路径中执行。
-sudo bash scripts/deploy-wsl-web.sh --config .local/windows-wsl-deploy.env
+# 在 Windows 工作树的 WSL 挂载路径中执行。管道仅在内存中规范化
+# Windows Git 的 CRLF，不会修改工作树。
+tr -d '\r' < scripts/deploy-wsl-web.sh | \
+  sudo FLOWWEAVE_REPO_ROOT="$PWD" bash -s -- \
+    --config .local/windows-wsl-deploy.env
 ```
 
 该命令仅更新 Web。受保护 Compose 目录与其中 `.env` 不在 Git 工作树中，不能用 `infra/compose.yaml` 或工作树 `.env` 替换。创建全新且没有待恢复数据的本地栈，才使用 `infra/compose.yaml`、`.env.example` 和 `make infra-up`。
