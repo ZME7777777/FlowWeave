@@ -359,10 +359,19 @@ def _deliver_case_feedback(
     deliver_feedback(db, aggregate_id, lease)
 
 
+def _deliver_personal_assistant_proposal(
+    db: Session, aggregate_id: str, _payload: dict[str, Any], _lease: Lease
+) -> None:
+    from flowweave.modules.personal_assistant.application.proactive import deliver_proposal
+
+    deliver_proposal(db, aggregate_id)
+
+
 HANDLERS: dict[str, Handler] = {
     "DELETE_AGENT_CONVERSATION_FAMILY": _delete_agent_conversation_family,
     "CLEANUP_DELETED_CONVERSATION_ATTACHMENTS": _cleanup_deleted_conversation_attachments,
     "DELIVER_CASE_FEEDBACK": _deliver_case_feedback,
+    "DELIVER_PERSONAL_ASSISTANT_PROPOSAL": _deliver_personal_assistant_proposal,
     "BOOTSTRAP_CASE_CONTROL_ROUND": _bootstrap_case_control_round,
     "EVALUATE_READINESS": _readiness,
     "RUN_GATE_POLICY": _gates,

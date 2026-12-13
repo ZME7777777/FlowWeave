@@ -118,6 +118,7 @@ _DELIVERY_TASK_TYPES = frozenset(
         "START_AUTOMATIC_ATTEMPT",
         "ADVANCE_AUTOMATIC_ATTEMPT",
         "DELIVER_AGENT_CONVERSATION_SCHEDULE",
+        "DELIVER_PERSONAL_ASSISTANT_PROPOSAL",
         "BOOTSTRAP_CASE_CONTROL_ROUND",
         "DELIVER_CASE_FEEDBACK",
         "WATCH_AGENT_TASK_TIMEOUT",
@@ -293,6 +294,7 @@ class TaskWorker:
             "CLEANUP_AGENT_WORK_DIRECTORY",
             "DELETE_MANAGED_AGENT_CONVERSATIONS",
             "DELIVER_AGENT_CONVERSATION_SCHEDULE",
+            "DELIVER_PERSONAL_ASSISTANT_PROPOSAL",
             "BOOTSTRAP_CASE_CONTROL_ROUND",
             "DELIVER_CASE_FEEDBACK",
             "WATCH_AGENT_TASK_TIMEOUT",
@@ -872,6 +874,14 @@ class TaskWorker:
                 )
                 with settings, runtime, artifacts, dependency_builder, plugin_resolver, sandbox:
                     await self.run_personal_memory_reconciliation()
+                    from flowweave.modules.personal_assistant.application.proactive import (
+                        reconcile_signals,
+                    )
+
+                    async with self.container.database.session() as session:
+                        with tenant_bypass():
+                            await session.run_sync(reconcile_signals)
+                        await session.commit()
             except Exception:
                 logger.exception("Personal memory reconciliation failed")
             try:
