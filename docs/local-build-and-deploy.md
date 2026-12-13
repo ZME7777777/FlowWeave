@@ -1,22 +1,21 @@
 # 本地构建与部署
 
-这是 FlowWeave 在 Windows 开发主机直接使用 Docker Compose 部署的兼容入口，保留该文件路径供仓库检查和运维流程使用。日常更新统一遵循[部署与运维](deployment.md#标准开发部署流程)：开发电脑提交并推送，Windows 主机使用 `git pull --ff-only` 拉取已提交代码，再按变更范围重建服务。不要传输源码压缩包、镜像或持久数据。本地首次启动见[本地启动](getting-started.md)，环境变量见[环境配置](environment-reference.md)。
+这是 FlowWeave 在 Windows 开发主机部署的兼容入口。日常更新统一遵循[部署与运维](deployment.md#标准开发部署流程)：开发电脑提交并推送，Windows 原生 Git 使用 `git pull --ff-only` 拉取已提交代码，WSL Docker 使用受保护的 Compose 配置重建受影响服务。不要传输源码压缩包、镜像或持久数据。本地首次启动见[本地启动](getting-started.md)，环境变量见[环境配置](environment-reference.md)。
 
 ## 最短命令
 
 ```bash
-cp .env.example .env
-# 设置工作区绝对路径、网络模式和两个不同的控制器密钥
-make install
-make infra-up
+# 在 Windows 工作树的 WSL 挂载路径中执行。
+sudo bash scripts/deploy-wsl-web.sh --config .local/windows-wsl-deploy.env
 ```
+
+该命令仅更新 Web。受保护 Compose 目录与其中 `.env` 不在 Git 工作树中，不能用 `infra/compose.yaml` 或工作树 `.env` 替换。创建全新且没有待恢复数据的本地栈，才使用 `infra/compose.yaml`、`.env.example` 和 `make infra-up`。
 
 验证：
 
 ```bash
-docker compose --env-file .env -f infra/compose.yaml ps -a
-curl -fsS http://127.0.0.1:8080/health/ready
-curl -I http://127.0.0.1:5173/
+docker compose --env-file <受保护环境文件> -f <受保护 Compose 文件> ps -a
+curl -I http://<Windows 局域网地址>:<Web 端口>/
 ```
 
 日常停止使用 `make infra-down`。不要使用 `docker compose down -v`，它会删除持久数据。

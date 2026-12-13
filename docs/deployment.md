@@ -1,94 +1,54 @@
 # 部署与运维
 
-本指南定义 Windows 个人主机上的 FlowWeave 开发部署。该 Windows 主机是当前唯一部署目标；所有构建、迁移、服务重建和排障均直接在该主机的工作树中进行，不使用 SSH、远端发布流程或生产发布上下文。始终先检查工作树，并按实际改动范围更新服务。
+本指南定义 Windows 个人主机上的 FlowWeave 开发部署。该 Windows 主机是当前唯一部署目标；Docker Engine 运行在该主机的 WSL 中。开发电脑只负责提交和推送，Windows 原生 Git 负责更新工作树，WSL 负责构建镜像和运行 Compose。
+
+已恢复的开发栈使用 WSL 中受保护的 Compose 配置目录。该目录包含 `docker-compose.yaml` 和 `.env`，并持有现有 PostgreSQL、Artifact 与工作区数据。它不在 Git 工作树中，不得复制、提交、打印或用 `infra/compose.yaml` 覆盖。
 
 ## 标准开发部署流程
 
-日常开发电脑负责修改、验证、提交和推送代码；Windows 开发主机只负责拉取已提交的代码、在本机构建镜像并运行 Compose 服务。不要复制源码压缩包、传输 Docker 镜像或手工同步数据目录。Windows 的 PostgreSQL、Artifact volume 和宿主机工作区是持久开发数据，正常更新服务时保留它们。
+日常开发电脑负责修改、验证、提交和推送代码；Windows 开发主机只负责拉取已提交的代码、在 WSL 中构建镜像并运行现有 Compose 服务。不要复制源码压缩包、传输 Docker 镜像或手工同步数据目录。PostgreSQL、Artifact volume 和宿主机工作区是持久开发数据，正常更新服务时保留它们。
 
-### Windows 首次准备
+### 运行配置
 
-在 Windows 主机克隆目标分支，并在该工作树创建仅供本机使用的 `.env`。`.env` 包含密码和密钥，必须保持 Git 忽略，不能从其他机器覆盖或提交。
+在 Windows 工作树创建 `.local/windows-wsl-deploy.env`，内容从 `deploy/windows-wsl-deploy.env.example` 复制并按本机 WSL 的受保护 Compose 目录填写。该文件只包含本机路径和 Web 镜像标签，已被 Git 忽略。
 
-```powershell
-git clone <repository-url> FlowWeave
-cd FlowWeave
-git switch <branch>
-Copy-Item .env.example .env
-# 按 docs/environment-reference.md 填写 .env
-docker compose --env-file .env -f infra/compose.yaml config --quiet
-make rebuild-deploy
-```
+运行时 `.env` 只保留在受保护 Compose 目录中。它包含密码和密钥，不能复制到工作树、开发电脑、Git 或日志。`infra/compose.yaml` 是源码中的全新本地栈定义，不是已恢复 WSL 栈的更新入口。
 
-首次构建完成后，Windows 主机上的卷和工作区会持续保留；后续代码更新不需要重新传输数据集或镜像。
+### 每次 Web 更新
 
-### 每次代码更新
-
-1. 在开发电脑完成修改和必要验证，确认只提交预期变更后推送目标分支：
-
-   ```bash
-   git status --short --branch
-   git add <changed-files>
-   git commit -m "<change summary>"
-   git push origin <branch>
-   ```
-
-2. 在 Windows 开发主机确认部署工作树没有本地修改，再只进行快进更新。若 `git status` 显示修改，先停止并处理这些修改；不要在部署工作树中制造合并提交。
+1. 在开发电脑完成修改、验证、提交并推送目标分支。
+2. 在 Windows 的 **PowerShell** 中使用 Windows 原生 Git 快进更新工作树。若 Git 配置了代理，先确保该代理可用；不要为了部署永久改写系统代理配置。
 
    ```powershell
+   Set-Location <FlowWeave 工作树>
    git status --short --branch
    git fetch origin
    git pull --ff-only origin <branch>
    git rev-parse --short HEAD
-   docker compose --env-file .env -f infra/compose.yaml config --quiet
    ```
 
-3. 按以下变更范围在 Windows 本机构建并重建服务。拉取 Git 代码本身不会更新已运行容器。
+3. 在 Windows 的 **WSL** 中，以 root 调用定向部署脚本。脚本先验证受保护 Compose 配置，为当前 Web 镜像创建回滚标签，再无缓存构建并只重建 `web`。
 
-   - **只改 Web**：重建并替换 `web`。
-   - **改 Platform API、stream-api、Worker 或 Alembic 迁移**：先运行 `migration`，再替换 `api`、`stream-api` 和 `worker`。
-   - **改 Runtime Provider、Docker Provider、Runtime 协议或 `infra/openhands/**`**：先确认没有不允许中断的活跃会话，再按 Runtime 流程同步更新受影响服务和 Runtime。
-   - **改 Dockerfile、基础镜像、依赖构建逻辑，或无法可靠判断范围**：执行全量重建。
+   ```bash
+   cd <Windows 工作树的 WSL 挂载路径>
+   sudo bash scripts/deploy-wsl-web.sh --config .local/windows-wsl-deploy.env
+   ```
 
-4. 完成对应的健康检查和页面访问验证。失败时保留日志，只恢复受影响服务；不要删除卷、工作区或数据库来处理更新失败。
+4. 验证容器状态、首页和发布的静态资源。失败时保留日志，使用脚本输出的回滚镜像标签仅重建 `web`；不要删除卷、工作区或数据库。
 
-## Windows Compose
+### 首次创建全新开发栈
 
-部署前先确认环境文件和 Compose 配置：
+只有在没有需要恢复的持久数据的新主机上，才从 `infra/compose.yaml` 与工作树 `.env` 创建全新栈。该初始化流程不能用于覆盖已恢复的 WSL Compose 配置。
 
-```bash
+```powershell
+Copy-Item .env.example .env
 docker compose --env-file .env -f infra/compose.yaml config --quiet
-```
-
-### 全量重建
-
-```bash
 make rebuild-deploy
 ```
 
-该命令无缓存重建 Sandbox、Dependency Builder、固定 OpenHands Runtime 以及平台/Web 镜像，然后重建 Windows 开发栈；它保留 PostgreSQL named volume、Artifact volume 和宿主机工作区。
+## 其他服务更新
 
-### 定向更新
-
-只改 Web：
-
-```bash
-docker compose --env-file .env -f infra/compose.yaml build --no-cache web
-docker compose --env-file .env -f infra/compose.yaml up -d --no-deps --force-recreate web
-```
-
-普通 Platform API、stream-api、Worker 代码或 Alembic 迁移变更，先运行迁移，确认退出码为 0，再仅替换这些常驻服务：
-
-```bash
-docker compose --env-file .env -f infra/compose.yaml build --no-cache \
-  migration api stream-api worker
-docker compose --env-file .env -f infra/compose.yaml \
-  up --no-deps --force-recreate migration
-docker compose --env-file .env -f infra/compose.yaml \
-  up -d --no-deps --force-recreate api stream-api worker
-```
-
-**不要**因普通 Platform 发布重建 `runtime-provider`：它负责与正在运行的 Agent Workspace / FlowRun Runtime 的连接。只有修改 `runtime-provider`、Docker Provider、Runtime 协议，或 `infra/openhands/**` 时，才使用 `runtime` 范围；该范围先迁移，然后同步重建 `runtime-provider`、`api`、`stream-api` 与 `worker`。发布前必须确认没有不允许中断的活跃会话；即使已运行 Runtime 镜像不原地更新，Provider 重启也会短暂中断正在进行的工具调用。
+平台 API、stream-api、Worker、Alembic 迁移和 Runtime 的更新仍必须使用同一个受保护 Compose 配置，不得改用工作树的 `infra/compose.yaml`。平台更新先迁移，再更新 `api`、`stream-api` 和 `worker`；Runtime 更新先确认没有不允许中断的活跃会话，并同步处理 `runtime-provider`。这些范围必须在执行前完成单独预检，不能以 Web 脚本替代。
 
 更新 `infra/openhands/**` 后，新镜像只会影响之后创建或正式 replacement 的 Runtime；已运行 Runtime 不会原地变更。发布新的 Environment Version 或通过正式 Runtime 生命周期替换 generation。
 
@@ -131,35 +91,28 @@ Runtime 生命周期更新。仅升级独立 Agent Runtime 镜像和 generation 
 ### 部署后验证
 
 ```bash
-docker compose --env-file .env -f infra/compose.yaml ps -a
-docker compose --env-file .env -f infra/compose.yaml logs --tail=100 \
+CONFIG_DIR=<受保护 Compose 配置目录>
+docker compose --env-file "$CONFIG_DIR/.env" -f "$CONFIG_DIR/docker-compose.yaml" ps -a
+docker compose --env-file "$CONFIG_DIR/.env" -f "$CONFIG_DIR/docker-compose.yaml" logs --tail=100 \
   migration runtime-provider api stream-api worker web
-curl -fsS http://127.0.0.1:8080/health
-curl -fsS http://127.0.0.1:8080/health/ready
-curl -I http://127.0.0.1:5173/
+docker compose --env-file "$CONFIG_DIR/.env" -f "$CONFIG_DIR/docker-compose.yaml" ps -q api \
+  | xargs docker inspect --format '{{.State.Health.Status}}'
+docker compose --env-file "$CONFIG_DIR/.env" -f "$CONFIG_DIR/docker-compose.yaml" port web 80
 ```
 
 不要用 `docker compose down -v`、删除 volume 或清空 Workspace 解决发布故障。保留日志，恢复上一个已知镜像并仅重建受影响服务。
 
 ## 局域网访问
 
-Windows 主机本机可访问 `http://localhost:5173`。需要让同一局域网的设备访问时，在 Windows 主机的
-`.env` 设置可访问的绑定地址和 API 地址，再重建 `web`：
-
-```dotenv
-FLOWWEAVE_BIND_ADDRESS=0.0.0.0
-VITE_API_BASE_URL=http://<Windows-LAN-IP>:8080
-```
+使用受保护 Compose 配置公布的 Web 主机端口。先在 WSL 查询映射，再从 Windows 或同一局域网设备访问该端口：
 
 ```bash
-docker compose --env-file .env -f infra/compose.yaml build --no-cache web
-docker compose --env-file .env -f infra/compose.yaml up -d --no-deps --force-recreate web
+CONFIG_DIR=<受保护 Compose 配置目录>
+docker compose --env-file "$CONFIG_DIR/.env" -f "$CONFIG_DIR/docker-compose.yaml" port web 80
 ```
 
-在 PowerShell 使用 `Get-NetIPAddress -AddressFamily IPv4` 确认 Windows 的局域网 IP，然后通过
-`http://<Windows-LAN-IP>:5173` 访问 Web。`FLOWWEAVE_BIND_ADDRESS=0.0.0.0` 会同时向局域网发布
-Compose 中的 API 和 PostgreSQL 端口；仅应在受信任局域网使用，并按需要在 Windows 防火墙限制访问来源。
-`.env` 仍包含密码、令牌和密钥，必须保持 Git 忽略。
+在 PowerShell 使用 `Get-NetIPAddress -AddressFamily IPv4` 确认 Windows 的局域网 IP，再通过
+`http://<Windows-LAN-IP>:<Web 端口>/` 访问。改变绑定地址、端口或编译期 `VITE_*` 变量前，先备份受保护 Compose 配置并单独验收；不得为暴露 Web 而顺带向局域网开放 PostgreSQL 或其他内部服务。
 
 ### Alembic 版本号容量检查
 
