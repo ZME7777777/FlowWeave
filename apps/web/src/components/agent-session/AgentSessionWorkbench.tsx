@@ -9556,7 +9556,43 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       return agentWorkspaceApi.restoreAgentConversation(workspaceId, bindingId);
     },
     onSuccess: (conversation, { workspaceId, bindingId }) => {
+      const scope = conversation.work_directory_id ?? '__root__';
       queryClient.setQueryData(sessionQueryKey(host, 'conversation', workspaceId, bindingId), conversation);
+      // The archived row was deliberately removed from loaded sidebar pages.
+      // A query invalidation alone cannot put it back until a browser refresh,
+      // because those pages use an infinite stale time. Restore the confirmed
+      // record into both the local projection and its scoped query cache now.
+      setOptimisticallyRemovedConversationIds(current => {
+        if (!current.has(bindingId)) return current;
+        const next = new Set(current);
+        next.delete(bindingId);
+        return next;
+      });
+      archivedConversationDirectoryIds.current.delete(bindingId);
+      const restorePage = (page: AgentConversationPage | undefined) => {
+        if (!page) return { items: [conversation], next_cursor: null };
+        const exists = page.items.some(item => item.id === bindingId);
+        return {
+          ...page,
+          items: exists
+            ? page.items.map(item => item.id === bindingId ? conversation : item)
+            : [conversation, ...page.items],
+        };
+      };
+      setConversationPagesByScope(current => ({ ...current, [scope]: restorePage(current[scope]) }));
+      queryClient.setQueryData<AgentConversationPage>(
+        sessionQueryKey(host, 'conversations', workspaceId, scope),
+        restorePage,
+      );
+      if (conversation.pinned) {
+        queryClient.setQueryData<AgentConversation[]>(
+          sessionQueryKey(host, 'pinned-conversations', workspaceId),
+          current => current?.some(item => item.id === bindingId)
+            ? current.map(item => item.id === bindingId ? conversation : item)
+            : [conversation, ...(current ?? [])],
+        );
+      }
+      revealRestoredConversation(conversation);
       void queryClient.invalidateQueries({ queryKey: sessionQueryKey(host, 'conversations', workspaceId) });
       void queryClient.invalidateQueries({ queryKey: sessionQueryKey(host, 'conversation-search', workspaceId) });
       void workDirectoriesQuery.refetch();

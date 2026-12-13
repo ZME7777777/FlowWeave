@@ -4943,6 +4943,7 @@ test(searchOnly ? 'Native conversation search opens and highlights a formal resu
     await expect(page.getByRole('alertdialog')).toContainText('其他会话保持归档');
     await page.getByRole('alertdialog').getByRole('button', { name: '恢复并继续', exact: true }).click();
     await expect(page.getByRole('button', { name: '恢复会话' })).toHaveCount(0);
+    await expect(page.locator('[data-conversation-binding-id="sidebar-search-target"]')).toBeVisible();
     return;
   }
   await page.goto('/agent/conversations/sidebar-root-unread');
