@@ -319,6 +319,13 @@ services:
     command: ["python", "-m", "flowweave.bootstrap.worker"]
     environment:
       <<: [*platform-env, *docker-client-env]
+      # Hindsight is internal to the control plane.  Only the Worker receives
+      # its endpoint and credential; API, stream-api, browsers and OpenHands
+      # runtimes never receive access to the memory service.
+      HINDSIGHT_API_URL: ${HINDSIGHT_API_URL:-}
+      HINDSIGHT_API_KEY: ${HINDSIGHT_API_KEY:-}
+      HINDSIGHT_SYNC_SECONDS: ${HINDSIGHT_SYNC_SECONDS:-60}
+      HINDSIGHT_SYNC_BATCH_SIZE: ${HINDSIGHT_SYNC_BATCH_SIZE:-5}
       # One Worker process: 4 async + 4 control/read + 1 poll + 1 history
       # + 1 recovery control = 12. API + stream-api + worker steady state is
       # 88 connections, leaving the configured 20-connection PostgreSQL
@@ -349,6 +356,27 @@ services:
     networks:
       - default
       - docker-control
+
+  # Long-term-memory index. It has no published host port: only the Worker
+  # reaches it through the Compose control network at http://hindsight:8888.
+  # The profile prevents an unconfigured fresh stack from starting it.
+  hindsight:
+    image: ${HINDSIGHT_IMAGE:-images.hindsight.ai/hindsight:latest}
+    profiles: ["hindsight"]
+    init: true
+    cpus: "2.0"
+    mem_limit: 4g
+    environment:
+      HINDSIGHT_API_LLM_PROVIDER: ${HINDSIGHT_API_LLM_PROVIDER:-openai}
+      HINDSIGHT_API_LLM_API_KEY: ${HINDSIGHT_API_LLM_API_KEY:-}
+      HINDSIGHT_API_LLM_MODEL: ${HINDSIGHT_API_LLM_MODEL:-}
+      HINDSIGHT_API_LLM_BASE_URL: ${HINDSIGHT_API_LLM_BASE_URL:-}
+      HINDSIGHT_API_WORKER_ID: ${HINDSIGHT_API_WORKER_ID:-flowweave-hindsight-1}
+    volumes:
+      - hindsight-data:/home/hindsight/.pg0
+    restart: unless-stopped
+    networks:
+      - default
 
   dependency-builder-image:
     image: flowweave-dependency-builder:1
@@ -461,6 +489,7 @@ services:
 volumes:
   postgres-data:
   artifacts:
+  hindsight-data:
 
 networks:
   default:
