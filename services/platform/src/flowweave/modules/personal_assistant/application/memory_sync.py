@@ -61,7 +61,13 @@ def claim_due_bindings(
                 & (PersonalMemorySyncState.owner_user_id == AgentConversationBinding.owner_user_id),
             )
             .where(
-                AgentConversationBinding.lifecycle == "ACTIVE",
+                # Archival is a presentation state (`archived_at`), not a
+                # retention decision. Every persisted conversation remains a
+                # memory candidate until its binding is actually deleted.
+                # Provisioning bindings receive an empty checkpoint until
+                # their first formal message arrives, so they do not fall
+                # outside an initial full-history backfill.
+                AgentConversationBinding.lifecycle.in_(("ACTIVE", "PROVISIONING")),
                 or_(
                     PersonalMemorySyncState.id.is_(None),
                     PersonalMemorySyncState.sync_after.is_(None),

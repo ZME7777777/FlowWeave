@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 from flowweave.modules.agent_sessions.infrastructure.models import AgentConversationBinding
 from flowweave.modules.personal_assistant.application import hindsight, memory_sync
 from flowweave.modules.personal_assistant.infrastructure.models import PersonalMemorySyncState
@@ -90,3 +92,23 @@ def test_memory_sync_is_user_scoped_and_idempotent(
     assert document.bank_id == f"flowweave-user-{USER_USER_ID}"
     assert document.document_id == f"flowweave-conversation-{binding_id}"
     assert document.metadata["flowweave_user_id"] == USER_USER_ID
+
+
+def test_memory_claims_archived_and_provisioning_bindings(db_session_factory) -> None:
+    with db_session_factory() as db:
+        with tenant_user(USER_USER_ID):
+            archived = _binding(owner_user_id=USER_USER_ID, identity="archived")
+            archived.archived_at = datetime(2026, 12, 13, tzinfo=UTC)
+            provisioning = _binding(owner_user_id=USER_USER_ID, identity="provisioning")
+            provisioning.lifecycle = "PROVISIONING"
+            db.add_all((archived, provisioning))
+            db.commit()
+
+        with tenant_bypass():
+            claims = memory_sync.claim_due_bindings(db, interval_seconds=60, limit=10)
+        db.commit()
+
+    assert {(claim.binding_id, claim.owner_user_id) for claim in claims} == {
+        (archived.id, USER_USER_ID),
+        (provisioning.id, USER_USER_ID),
+    }

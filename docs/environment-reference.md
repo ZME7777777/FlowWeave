@@ -99,9 +99,10 @@ API blocking 预算小于 `5` 时没有额外预留空间，工作区仍与 hist
 | `HINDSIGHT_API_EMBEDDINGS_LOCAL_FORCE_CPU` / `HINDSIGHT_API_EMBEDDINGS_LOCAL_MAX_CONCURRENT` | Windows WSL 开发机默认强制 CPU、单并发，避免 embedding 与数据库、OpenHands Runtime 争抢内存。 |
 | `HINDSIGHT_API_WORKER_ID` | Hindsight 稳定 Worker 身份。容器重启后保持不变，避免处理中任务遗留在旧容器 ID 下。 |
 
-配置 `HINDSIGHT_API_URL` 后，Worker 会从 OpenHands 的正式事件树读取每个当前有效会话的完整活动分支，
-再通过 FlowWeave Gateway 写入对应用户独立的 Hindsight bank。首次启用时，未建立同步水位的现有会话自动
-分批回填；同一会话固定使用一个 Hindsight `document_id`，成功重试会替换该文档，不会累积重复记忆。
+配置 `HINDSIGHT_API_URL` 后，Worker 会从 OpenHands 的正式事件树读取每个未删除会话的完整活动分支，
+再通过 FlowWeave Gateway 写入对应用户独立的 Hindsight bank。已归档会话同样会回填；尚在创建中的会话先
+建立空水位，首条正式消息出现后自动同步。首次启用时，未建立同步水位的现有会话自动分批回填；同一会话固定
+使用一个 Hindsight `document_id`，成功重试会替换该文档，不会累积重复记忆。
 FlowWeave 只在本地保存同步水位、正式事件身份和正文摘要，不复制会话正文。会话删除时会删除本地同步水位；
 Hindsight 文档的保留与删除由后续记忆保留策略处理，不能通过删除本地行假装已清除外部记忆。
 
