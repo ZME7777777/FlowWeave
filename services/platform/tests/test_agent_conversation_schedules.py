@@ -11,15 +11,18 @@ from flowweave.bootstrap.worker import _DELIVERY_TASK_TYPES
 from flowweave.modules.agent_sessions.application import schedules
 from flowweave.modules.agent_sessions.infrastructure.models import (
     AgentConversationBinding,
+    AgentConversationCommand,
     AgentConversationSchedule,
     AgentConversationScheduleOccurrence,
 )
+from flowweave.modules.tasks.application import handlers
 from flowweave.modules.agent_workspaces.application import work_directories
 from flowweave.modules.agent_workspaces.application.service import ensure_default_agent_workspace
 from flowweave.modules.credentials.application.service import save_credential
 from flowweave.modules.tasks.infrastructure.models import BackgroundTask
 from flowweave.modules.users.application.security import FLOWWEAVE_USER_ID, tenant_user
 from flowweave.shared.database import now
+from flowweave.shared.models import TaskState
 from flowweave.shared.errors import DomainError
 from flowweave.shared.schemas import WebsiteCredentialWrite
 from flowweave.shared.settings import settings_context
@@ -255,6 +258,207 @@ def test_failed_schedule_occurrence_with_conversation_is_not_deleted(settings, d
         db.flush()
 
         with pytest.raises(DomainError, match="已有可管理会话"):
+            schedules.delete_failed_occurrence(db, workspace.id, created["id"], occurrence.id)
+
+        assert db.get(AgentConversationScheduleOccurrence, occurrence.id) is not None
+
+
+def test_terminal_schedule_delivery_failure_marks_occurrence_failed(settings, db_session_factory):
+    with db_session_factory() as db:
+        workspace = ensure_default_agent_workspace(db)
+        created = schedules.create_schedule(
+            db,
+            workspace.id,
+            name="耗尽重试记录",
+            prompt="生成报告。",
+            cron_expression="0 9 * * *",
+            workspace_mode="AUTOMATION",
+            work_directory_id=None,
+            conversation_mode="NEW",
+            model_provider_id="provider-1",
+            model_name="model-1",
+            reasoning_effort=None,
+            capability_version_ids=(),
+            credential_ids=(),
+        )
+        occurrence = AgentConversationScheduleOccurrence(
+            schedule_id=created["id"], binding_id="exhausted-delivery", state="PENDING"
+        )
+        db.add(occurrence)
+        db.flush()
+        task = BackgroundTask(
+            owner_user_id=FLOWWEAVE_USER_ID,
+            task_type="DELIVER_AGENT_CONVERSATION_SCHEDULE",
+            aggregate_type="AGENT_CONVERSATION_SCHEDULE_OCCURRENCE",
+            aggregate_id=occurrence.id,
+            idempotency_key=f"deliver-schedule:{occurrence.id}",
+            state=TaskState.DEAD,
+        )
+        db.add(task)
+        db.flush()
+
+        handlers.record_terminal_failure(db, task.id, "Fernet key is invalid")
+
+        assert occurrence.state == "FAILED"
+        assert occurrence.error_detail == "AGENT_SCHEDULE_DELIVERY_EXHAUSTED: Fernet key is invalid"
+        assert schedules.occurrence_dict(db, occurrence)["can_delete"] is True
+
+
+def test_exhausted_pending_schedule_occurrence_without_conversation_can_be_deleted(
+    settings, db_session_factory
+):
+    with db_session_factory() as db:
+        workspace = ensure_default_agent_workspace(db)
+        created = schedules.create_schedule(
+            db,
+            workspace.id,
+            name="遗留待处理记录",
+            prompt="生成报告。",
+            cron_expression="0 9 * * *",
+            workspace_mode="AUTOMATION",
+            work_directory_id=None,
+            conversation_mode="NEW",
+            model_provider_id="provider-1",
+            model_name="model-1",
+            reasoning_effort=None,
+            capability_version_ids=(),
+            credential_ids=(),
+        )
+        occurrence = AgentConversationScheduleOccurrence(
+            schedule_id=created["id"], binding_id="dead-delivery", state="PENDING"
+        )
+        db.add(occurrence)
+        db.flush()
+        task = BackgroundTask(
+            owner_user_id=FLOWWEAVE_USER_ID,
+            task_type="DELIVER_AGENT_CONVERSATION_SCHEDULE",
+            aggregate_type="AGENT_CONVERSATION_SCHEDULE_OCCURRENCE",
+            aggregate_id=occurrence.id,
+            idempotency_key=f"deliver-schedule:{occurrence.id}",
+            state=TaskState.DEAD,
+        )
+        db.add(task)
+        db.flush()
+        occurrence_id = occurrence.id
+
+        schedules.delete_failed_occurrence(db, workspace.id, created["id"], occurrence_id)
+
+        assert db.get(AgentConversationScheduleOccurrence, occurrence_id) is None
+
+
+def test_failed_schedule_occurrence_with_provisioning_reservation_is_deleted(
+    settings, db_session_factory, monkeypatch
+):
+    from uuid import uuid4
+
+    deleted: list[tuple[str, str, str]] = []
+
+    def delete_conversation(db, workspace_id, binding_id, idempotency_key, **_kwargs):
+        del db
+        deleted.append((workspace_id, binding_id, idempotency_key))
+
+    monkeypatch.setattr(schedules.conversations, "delete_conversation", delete_conversation)
+    with db_session_factory() as db:
+        workspace = ensure_default_agent_workspace(db)
+        created = schedules.create_schedule(
+            db,
+            workspace.id,
+            name="创建预留清理",
+            prompt="生成报告。",
+            cron_expression="0 9 * * *",
+            workspace_mode="AUTOMATION",
+            work_directory_id=None,
+            conversation_mode="NEW",
+            model_provider_id="provider-1",
+            model_name="model-1",
+            reasoning_effort=None,
+            capability_version_ids=(),
+            credential_ids=(),
+        )
+        binding = AgentConversationBinding(
+            workspace_id=workspace.id,
+            runtime_session_id=str(uuid4()),
+            host_id=workspace.id,
+            conversation_scope_id=workspace.id,
+            openhands_conversation_id=str(uuid4()),
+            create_idempotency_key="schedule-provisioning",
+            lifecycle="PROVISIONING",
+        )
+        db.add(binding)
+        db.flush()
+        command = AgentConversationCommand(
+            workspace_id=workspace.id,
+            host_id=workspace.id,
+            binding_id=binding.id,
+            command_type="CREATE",
+            idempotency_key="schedule-provisioning",
+            state="PENDING",
+        )
+        occurrence = AgentConversationScheduleOccurrence(
+            schedule_id=created["id"], binding_id=binding.id, state="FAILED"
+        )
+        db.add_all((command, occurrence))
+        db.flush()
+        occurrence_id = occurrence.id
+
+        schedules.delete_failed_occurrence(db, workspace.id, created["id"], occurrence_id)
+
+        assert deleted == [
+            (workspace.id, binding.id, f"schedule-occurrence-delete:{occurrence_id}")
+        ]
+        assert db.get(AgentConversationScheduleOccurrence, occurrence_id) is None
+
+
+def test_failed_schedule_occurrence_with_dispatching_reservation_cannot_be_deleted(
+    settings, db_session_factory
+):
+    from uuid import uuid4
+
+    with db_session_factory() as db:
+        workspace = ensure_default_agent_workspace(db)
+        created = schedules.create_schedule(
+            db,
+            workspace.id,
+            name="分发中预留保留",
+            prompt="生成报告。",
+            cron_expression="0 9 * * *",
+            workspace_mode="AUTOMATION",
+            work_directory_id=None,
+            conversation_mode="NEW",
+            model_provider_id="provider-1",
+            model_name="model-1",
+            reasoning_effort=None,
+            capability_version_ids=(),
+            credential_ids=(),
+        )
+        binding = AgentConversationBinding(
+            workspace_id=workspace.id,
+            runtime_session_id=str(uuid4()),
+            host_id=workspace.id,
+            conversation_scope_id=workspace.id,
+            openhands_conversation_id=str(uuid4()),
+            create_idempotency_key="schedule-dispatching",
+            lifecycle="PROVISIONING",
+        )
+        db.add(binding)
+        db.flush()
+        command = AgentConversationCommand(
+            workspace_id=workspace.id,
+            host_id=workspace.id,
+            binding_id=binding.id,
+            command_type="CREATE",
+            idempotency_key="schedule-dispatching",
+            state="PENDING",
+            last_error_code="AGENT_BOOTSTRAP_DISPATCHING",
+        )
+        occurrence = AgentConversationScheduleOccurrence(
+            schedule_id=created["id"], binding_id=binding.id, state="FAILED"
+        )
+        db.add_all((command, occurrence))
+        db.flush()
+
+        assert schedules.occurrence_dict(db, occurrence)["can_delete"] is False
+        with pytest.raises(DomainError, match="安全对账"):
             schedules.delete_failed_occurrence(db, workspace.id, created["id"], occurrence.id)
 
         assert db.get(AgentConversationScheduleOccurrence, occurrence.id) is not None

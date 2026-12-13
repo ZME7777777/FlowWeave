@@ -419,6 +419,17 @@ def record_terminal_failure(db: Session, task_id: str, error: str) -> None:
     task = db.get(BackgroundTask, task_id)
     if task is None or task.state != TaskState.DEAD:
         return
+    if task.task_type == "DELIVER_AGENT_CONVERSATION_SCHEDULE":
+        from flowweave.modules.agent_sessions.infrastructure.models import (
+            AgentConversationScheduleOccurrence,
+        )
+
+        with tenant_user(task.owner_user_id):
+            occurrence = db.get(AgentConversationScheduleOccurrence, task.aggregate_id)
+            if occurrence is not None and occurrence.state == "PENDING":
+                occurrence.state = "FAILED"
+                occurrence.error_detail = f"AGENT_SCHEDULE_DELIVERY_EXHAUSTED: {error[:1800]}"
+        return
     if task.task_type == "DELIVER_CASE_FEEDBACK":
         from flowweave.modules.cases.application.feedback import record_feedback_failure
 

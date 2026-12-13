@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from flowweave.modules.agent_sessions.application import conversations
 from flowweave.modules.agent_sessions.infrastructure.models import (
     AgentConversationBinding,
+    AgentConversationCommand,
     AgentConversationSchedule,
     AgentConversationScheduleOccurrence,
 )
@@ -201,6 +202,35 @@ def occurrence_dict(
         if bindings is not None
         else db.get(AgentConversationBinding, item.binding_id)
     )
+    exhausted_delivery = db.scalar(
+        select(BackgroundTask.id).where(
+            BackgroundTask.task_type == "DELIVER_AGENT_CONVERSATION_SCHEDULE",
+            BackgroundTask.aggregate_type == "AGENT_CONVERSATION_SCHEDULE_OCCURRENCE",
+            BackgroundTask.aggregate_id == item.id,
+            BackgroundTask.state == "DEAD",
+        )
+    )
+    reservation = (
+        db.scalar(
+            select(AgentConversationCommand).where(
+                AgentConversationCommand.binding_id == binding.id,
+                AgentConversationCommand.command_type == "CREATE",
+            )
+        )
+        if binding is not None and binding.lifecycle == "PROVISIONING"
+        else None
+    )
+    can_delete = (
+        (item.state == "FAILED" or exhausted_delivery is not None)
+        and (
+            binding is None
+            or (
+                reservation is not None
+                and reservation.state == "PENDING"
+                and reservation.last_error_code != "AGENT_BOOTSTRAP_DISPATCHING"
+            )
+        )
+    )
     return {
         "id": item.id,
         "scheduled_for": item.scheduled_for.isoformat() if item.scheduled_for else None,
@@ -222,6 +252,7 @@ def occurrence_dict(
         if binding
         else None,
         "error_detail": item.error_detail,
+        "can_delete": can_delete,
         "created_at": item.created_at.isoformat(),
     }
 
@@ -522,13 +553,49 @@ def delete_failed_occurrence(
     )
     if occurrence is None:
         raise not_found("agent_conversation_schedule_occurrence", occurrence_id)
-    if occurrence.state != "FAILED":
-        raise DomainError("AGENT_SCHEDULE_OCCURRENCE_DELETE_INVALID", "只能删除失败的运行记录", 409)
-    if db.get(AgentConversationBinding, occurrence.binding_id) is not None:
+    exhausted_delivery = db.scalar(
+        select(BackgroundTask.id).where(
+            BackgroundTask.task_type == "DELIVER_AGENT_CONVERSATION_SCHEDULE",
+            BackgroundTask.aggregate_type == "AGENT_CONVERSATION_SCHEDULE_OCCURRENCE",
+            BackgroundTask.aggregate_id == occurrence.id,
+            BackgroundTask.state == "DEAD",
+        )
+    )
+    if occurrence.state != "FAILED" and exhausted_delivery is None:
+        raise DomainError(
+            "AGENT_SCHEDULE_OCCURRENCE_DELETE_INVALID", "只能删除已终止的失败运行记录", 409
+        )
+    binding = db.get(AgentConversationBinding, occurrence.binding_id)
+    if binding is not None and binding.lifecycle != "PROVISIONING":
         raise DomainError(
             "AGENT_SCHEDULE_OCCURRENCE_CONVERSATION_EXISTS",
             "该失败记录已有可管理会话，请在会话列表中删除",
             409,
+        )
+    if binding is not None:
+        reservation = db.scalar(
+            select(AgentConversationCommand)
+            .where(
+                AgentConversationCommand.binding_id == binding.id,
+                AgentConversationCommand.command_type == "CREATE",
+            )
+            .with_for_update()
+        )
+        if (
+            reservation is None
+            or reservation.state != "PENDING"
+            or reservation.last_error_code == "AGENT_BOOTSTRAP_DISPATCHING"
+        ):
+            raise DomainError(
+                "AGENT_SCHEDULE_OCCURRENCE_RECONCILIATION_PENDING",
+                "该失败记录仍在安全对账，暂不能删除",
+                409,
+            )
+        conversations.delete_conversation(
+            db,
+            workspace_id,
+            binding.id,
+            idempotency_key=f"schedule-occurrence-delete:{occurrence.id}",
         )
     db.execute(
         delete(BackgroundTask).where(

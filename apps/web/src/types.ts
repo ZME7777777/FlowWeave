@@ -1110,6 +1110,7 @@ export interface AgentConversationScheduleOccurrence {
   conversation?: AgentConversation | null;
   message_cursor?: string | null;
   error_detail?: string | null;
+  can_delete?: boolean;
   created_at: string;
 }
 
