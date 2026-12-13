@@ -1,42 +1,65 @@
 # 部署与运维
 
-本指南定义 Windows 个人主机上的 FlowWeave 开发部署。该 Windows 主机是当前唯一部署目标；Docker Engine 运行在该主机的 WSL 中。开发电脑只负责提交和推送，Windows 原生 Git 负责更新工作树，WSL 负责构建镜像和运行 Compose。
+本指南定义 Windows 个人主机上的 FlowWeave 开发部署。该 Windows 主机是当前唯一部署目标；Docker Engine、Git 工作树、镜像构建和 Compose 都运行在该主机的 WSL 中。开发电脑只负责提交和推送；Windows 仅提供 SSH 与 WSL 宿主能力，不维护部署源码工作树。
 
 已恢复的开发栈使用 WSL 中受保护的 Compose 配置目录。该目录包含 `docker-compose.yaml` 和 `.env`，并持有现有 PostgreSQL、Artifact 与工作区数据。它不在 Git 工作树中，不得复制、提交、打印或用 `infra/compose.yaml` 覆盖。
 
 ## 标准开发部署流程
 
-日常开发电脑负责修改、验证、提交和推送代码；Windows 开发主机只负责拉取已提交的代码、在 WSL 中构建镜像并运行现有 Compose 服务。不要复制源码压缩包、传输 Docker 镜像或手工同步数据目录。PostgreSQL、Artifact volume 和宿主机工作区是持久开发数据，正常更新服务时保留它们。
+日常开发电脑负责修改、验证、提交和推送代码；WSL Linux 文件系统中的独立工作树负责拉取已提交代码、构建镜像并运行现有 Compose 服务。不要复制源码压缩包、传输 Docker 镜像或手工同步数据目录。PostgreSQL、Artifact volume 和宿主机工作区是持久开发数据，正常更新服务时保留它们。
 
 ### 运行配置
 
-在 Windows 工作树创建 `.local/windows-wsl-deploy.env`，内容从 `deploy/windows-wsl-deploy.env.example` 复制并按本机 WSL 的受保护 Compose 目录填写。该文件只包含本机路径和 Web 镜像标签，已被 Git 忽略。
+在 WSL Linux 文件系统的工作树创建 `.local/windows-wsl-deploy.env`，内容从 `deploy/windows-wsl-deploy.env.example` 复制并按本机 WSL 的受保护 Compose 目录填写。该文件只包含本机路径和 Web 镜像标签，已被 Git 忽略。
 
 运行时 `.env` 只保留在受保护 Compose 目录中。它包含密码和密钥，不能复制到工作树、开发电脑、Git 或日志。`infra/compose.yaml` 是源码中的全新本地栈定义，不是已恢复 WSL 栈的更新入口。
+
+### 从其他开发机或 Codex 会话发起
+
+不在 Windows 主机上的操作者不能假设自己有 `wsl` 命令，也不能从仓库推断 Windows 地址、SSH 身份或工作树路径。每台可发起部署的开发机必须有 Git 忽略的 `.local/windows-wsl-control.env`；从 `deploy/windows-wsl-control.env.example` 创建它，并仅在本机填写以下非密钥定位信息：
+
+- `FLOWWEAVE_WINDOWS_SSH_TARGET`：受管 Windows 主机的 SSH 目标。
+- `FLOWWEAVE_WSL_REPO_PATH`：WSL Linux 文件系统中的独立工作树绝对路径，必须不在 `/mnt` 下。
+- `FLOWWEAVE_WSL_DEPLOY_CONFIG`：工作树内的 WSL 部署配置相对路径。
+
+在任何拉取、构建、迁移或重启前，先在发起部署的电脑执行：
+
+```bash
+scripts/verify-windows-wsl-deploy.sh --config .local/windows-wsl-control.env
+```
+
+该命令经 SSH 进入目标 WSL，只检查配置文件、仓库身份、LF 换行配置、当前分支和未提交修改。它不会读取或打印运行时 `.env` 的内容，也不会修改远端。预检失败时停止：缺少本机控制配置时向用户索取受管目标；WSL 工作树有修改时由用户决定如何处理。不得用 `git reset --hard` 或工作树覆盖来绕过预检。
 
 ### 每次 Web 更新
 
 1. 在开发电脑完成修改、验证、提交并推送目标分支。
-2. 在 Windows 的 **PowerShell** 中使用 Windows 原生 Git 快进更新工作树。若 Git 配置了代理，先确保该代理可用；不要为了部署永久改写系统代理配置。
+2. 在 Windows 的 **WSL** 中使用 WSL Git 快进更新 Linux 文件系统中的工作树。若当前会话运行在另一台电脑，先根据上节的控制配置通过 SSH 进入 Windows，再调用 `wsl.exe` 执行同一命令。若 Git 配置了代理，先确保该代理可用；不要为了部署永久改写系统代理配置。
 
-   ```powershell
-   Set-Location <FlowWeave 工作树>
+   ```bash
+   cd <WSL Linux 文件系统中的 FlowWeave 工作树>
    git status --short --branch
    git fetch origin
    git pull --ff-only origin <branch>
    git rev-parse --short HEAD
    ```
 
-3. 在 Windows 的 **WSL** 中，以 root 调用定向部署脚本。脚本先验证受保护 Compose 配置，为当前 Web 镜像创建回滚标签，再无缓存构建并只重建 `web`。
+3. 在 Windows 的 **WSL** 中，以 root 调用定向部署脚本。若当前会话运行在另一台电脑，通过上节已经验证的 SSH 连接调用 Windows 的 `wsl.exe` 进入同一 WSL；不要在发起部署的非 Windows 电脑上直接运行该命令。脚本先验证受保护 Compose 配置，为当前 Web 镜像创建回滚标签，再无缓存构建并只重建 `web`。
 
    ```bash
-   cd <Windows 工作树的 WSL 挂载路径>
-   tr -d '\r' < scripts/deploy-wsl-web.sh | \
-     sudo FLOWWEAVE_REPO_ROOT="$PWD" bash -s -- \
-       --config .local/windows-wsl-deploy.env
+   cd <WSL Linux 文件系统中的 FlowWeave 工作树>
+   sudo FLOWWEAVE_REPO_ROOT="$PWD" scripts/deploy-wsl-web.sh \
+     --config .local/windows-wsl-deploy.env
    ```
 
 4. 验证容器状态、首页和发布的静态资源。失败时保留日志，使用脚本输出的回滚镜像标签仅重建 `web`；不要删除卷、工作区或数据库。
+
+### 从 Windows 挂载工作树迁移
+
+不得移动、重置或复用旧的 Windows 工作树。先在 WSL Linux 文件系统创建新的独立克隆，例如
+`/home/<wsl-user>/WorkSpace/FlowWeave`，并在其中设置 `core.autocrlf=false`、`core.eol=lf`。仅复制旧
+工作树中 Git 忽略的 `.local/windows-wsl-deploy.env` 到新工作树；受保护 Compose 配置目录、其 `.env`、
+数据库、Artifact volume 与宿主机工作区全部保持原位。新的工作树预检、构建和部署成功后，旧 Windows
+工作树只保留为回退参考，不再作为部署输入。
 
 ### 首次创建全新开发栈
 
