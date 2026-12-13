@@ -294,6 +294,26 @@ async def test_repeated_shutdown_cancel_waits_for_worker_lane(monkeypatch) -> No
 
 
 @pytest.mark.asyncio
+async def test_personal_memory_loop_runs_immediately_and_independently() -> None:
+    worker = TaskWorker(
+        SimpleNamespace(settings=SimpleNamespace(worker_id="worker", hindsight_sync_seconds=60))
+    )
+    reconciled = asyncio.Event()
+
+    async def synchronize() -> int:
+        reconciled.set()
+        return 0
+
+    worker.run_personal_memory_reconciliation = synchronize  # type: ignore[method-assign]
+    loop = asyncio.create_task(worker._personal_memory_loop())
+    try:
+        await asyncio.wait_for(reconciled.wait(), 1)
+    finally:
+        worker.stop()
+        await asyncio.wait_for(loop, 1)
+
+
+@pytest.mark.asyncio
 async def test_lease_renewal_continues_until_stop_and_disposes_its_connection(monkeypatch) -> None:
     renewed = threading.Event()
     disposed = threading.Event()

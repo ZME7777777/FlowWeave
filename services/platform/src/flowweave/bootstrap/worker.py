@@ -580,7 +580,6 @@ class TaskWorker:
                         await session.commit()
                         await session.run_sync(reconcile_managed_sandboxes)
                         await self.run_usage_reconciliation()
-                        await self.run_personal_memory_reconciliation()
                         return expired
                     except BaseException:
                         await session.rollback()
@@ -856,6 +855,30 @@ class TaskWorker:
                 # setup row retains its container ID, so a later pass can retry.
                 logger.exception("Terminal environment maintenance failed")
 
+    async def _personal_memory_loop(self) -> None:
+        """Synchronize memory independently of unrelated maintenance work.
+
+        Historical memory backfill can require many slow Runtime reads and
+        Hindsight retain calls.  It must neither wait behind nor be prevented
+        by terminal, runtime, or schedule maintenance failures.  The
+        reconciliation function itself uses short transactions and its durable
+        checkpoint makes immediate execution after a Worker restart safe.
+        """
+
+        while not self._stopping.is_set():
+            try:
+                await self.run_personal_memory_reconciliation()
+            except Exception:
+                logger.exception("Personal memory reconciliation failed")
+            try:
+                await asyncio.wait_for(
+                    self._stopping.wait(),
+                    timeout=self.container.settings.hindsight_sync_seconds,
+                )
+                return
+            except TimeoutError:
+                pass
+
     async def run_until_stopped(self) -> None:
         await self.recover_startup()
         workers = [
@@ -864,6 +887,9 @@ class TaskWorker:
             for _ in range(slots)
         ]
         maintenance = asyncio.create_task(self._maintenance_loop(), name="worker-maintenance")
+        personal_memory = asyncio.create_task(
+            self._personal_memory_loop(), name="worker-personal-memory"
+        )
         try:
             await self._stopping.wait()
         finally:
@@ -878,6 +904,10 @@ class TaskWorker:
             maintenance_done = asyncio.gather(maintenance, return_exceptions=True)
             cancelled |= await _await_settled(maintenance_done)
             maintenance_done.result()
+            personal_memory.cancel()
+            personal_memory_done = asyncio.gather(personal_memory, return_exceptions=True)
+            cancelled |= await _await_settled(personal_memory_done)
+            personal_memory_done.result()
             if cancelled:
                 raise asyncio.CancelledError
 
