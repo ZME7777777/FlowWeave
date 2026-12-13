@@ -75,7 +75,12 @@ def claim_due_bindings(
                 ),
             )
             .order_by(
-                PersonalMemorySyncState.sync_after,
+                # A full-history backfill starts with no ledger rows.  On
+                # PostgreSQL, ordinary ascending order puts NULL last, which
+                # lets recently-synced rows continually reclaim the batch and
+                # starve every never-synced conversation.  Complete the
+                # initial backlog first, then maintain due checkpoints.
+                PersonalMemorySyncState.sync_after.nullsfirst(),
                 AgentConversationBinding.created_at,
                 AgentConversationBinding.id,
             )
