@@ -181,6 +181,24 @@ test('returning home from personal assistant clears the retained schedules panel
   await expect(page.locator('.agent-workbench-rail')).toBeVisible();
 });
 
+test('personal assistant companion is a movable page overlay', async ({ page }) => {
+  await openWorkspace(page);
+  await page.getByRole('navigation', { name: 'Agent 工作区导航' }).getByRole('button', { name: '个人助手', exact: true }).click();
+  const companion = page.getByRole('group', { name: '智能助手，可拖动调整位置' });
+  await expect(companion).toBeVisible();
+  await expect(companion).toHaveCSS('width', '164px');
+  const before = await companion.boundingBox();
+  if (!before) throw new Error('Floating companion has no bounding box');
+  await page.mouse.move(before.x + 70, before.y + 70);
+  await page.mouse.down();
+  await page.mouse.move(before.x - 20, before.y - 20);
+  await page.mouse.up();
+  const after = await companion.boundingBox();
+  expect(after?.x).toBeLessThan(before.x);
+  expect(after?.y).toBeLessThan(before.y);
+  await expect.poll(() => page.evaluate(() => window.localStorage.getItem('flowweave.personal-assistant.avatar-position.v1'))).not.toBeNull();
+});
+
 test('sending a restored draft reads its authorized image and sends it inline', async ({ page }) => {
   await openWorkspace(page);
   const pixels = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/uioAAAAASUVORK5CYII=';
