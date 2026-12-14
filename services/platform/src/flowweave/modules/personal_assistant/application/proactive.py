@@ -17,6 +17,7 @@ from flowweave.modules.personal_assistant.infrastructure.models import (
     PersonalAssistantConversation,
     PersonalAssistantEvent,
     PersonalAssistantEventEvidence,
+    PersonalAssistantProfile,
     PersonalAssistantProposal,
     PersonalAssistantSignal,
 )
@@ -274,6 +275,68 @@ def reconcile_event_pool(db: Session, *, limit: int = 20) -> int:
     return queued
 
 
+def reconcile_weekly_reviews(db: Session) -> int:
+    """Create one Monday review event per active personal-assistant user.
+
+    The review is a compact event-pool digest, not a hidden model prompt and
+    not a scan of Hindsight. It only summarizes already governed open events.
+    """
+
+    current = now()
+    local = current.astimezone(_SHANGHAI)
+    if local.weekday() != 0 or local.hour < 9:
+        return 0
+    monday = local.date().isoformat()
+    created = 0
+    owner_ids = list(db.scalars(select(PersonalAssistantProfile.owner_user_id)))
+    for owner_user_id in owner_ids:
+        open_events = list(
+            db.scalars(
+                select(PersonalAssistantEvent)
+                .where(
+                    PersonalAssistantEvent.owner_user_id == owner_user_id,
+                    PersonalAssistantEvent.state.in_(("OPEN", "SNOOZED")),
+                    PersonalAssistantEvent.event_type != "WEEKLY_REVIEW",
+                )
+                .order_by(
+                    PersonalAssistantEvent.priority.desc(), PersonalAssistantEvent.updated_at.desc()
+                )
+                .limit(5)
+            )
+        )
+        if not open_events:
+            continue
+        event_key = f"weekly_review:{monday}"
+        exists = db.scalar(
+            select(PersonalAssistantEvent.id).where(
+                PersonalAssistantEvent.owner_user_id == owner_user_id,
+                PersonalAssistantEvent.event_key == event_key,
+            )
+        )
+        if exists is not None:
+            continue
+        titles = "；".join(item.title for item in open_events[:3])
+        db.add(
+            PersonalAssistantEvent(
+                owner_user_id=owner_user_id,
+                event_key=event_key,
+                event_type="WEEKLY_REVIEW",
+                priority="HIGH",
+                confidence=100,
+                title="本周关注回顾",
+                summary=f"本周有 {len(open_events)} 项仍需关注：{titles}。",
+                topic_keys_json=[],
+                source_refs_json=[],
+                next_action_at=current,
+                last_seen_at=current,
+                last_action_reason="weekly_review",
+            )
+        )
+        created += 1
+    db.flush()
+    return created
+
+
 def _has_sufficient_evidence(db: Session, event: PersonalAssistantEvent) -> bool:
     """Require corroboration before topic or external research outreach.
 
@@ -521,4 +584,5 @@ __all__ = (
     "record_candidate",
     "reconcile_event_pool",
     "reconcile_signals",
+    "reconcile_weekly_reviews",
 )

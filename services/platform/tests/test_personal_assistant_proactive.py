@@ -281,3 +281,27 @@ def test_topic_interest_requires_three_distinct_conversation_evidence(
         db.commit()
 
     assert len(enqueued) == 1
+
+
+def test_weekly_review_summarizes_existing_open_events(db_session_factory, monkeypatch) -> None:
+    monday = datetime(2026, 12, 14, 1, tzinfo=UTC)
+    monkeypatch.setattr(proactive, "now", lambda: monday)
+    with db_session_factory() as db:
+        with tenant_user(USER_USER_ID):
+            db.add(PersonalAssistantProfile(owner_user_id=USER_USER_ID))
+            db.add(_due_event())
+            db.commit()
+        with tenant_bypass():
+            assert proactive.reconcile_weekly_reviews(db) == 1
+            assert proactive.reconcile_weekly_reviews(db) == 0
+        db.commit()
+        with tenant_bypass():
+            review = db.scalar(
+                select(PersonalAssistantEvent).where(
+                    PersonalAssistantEvent.event_type == "WEEKLY_REVIEW"
+                )
+            )
+
+    assert review is not None
+    assert review.priority == "HIGH"
+    assert review.next_action_at == monday

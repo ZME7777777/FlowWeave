@@ -933,11 +933,13 @@ class TaskWorker:
                     from flowweave.modules.personal_assistant.application.proactive import (
                         reconcile_event_pool,
                         reconcile_signals,
+                        reconcile_weekly_reviews,
                     )
 
                     async with self.container.database.session() as session:
                         with tenant_bypass():
                             await session.run_sync(reconcile_signals)
+                            await session.run_sync(reconcile_weekly_reviews)
                             await session.run_sync(reconcile_event_pool)
                         await session.commit()
             except Exception:
