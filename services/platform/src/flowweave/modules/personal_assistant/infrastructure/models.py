@@ -123,6 +123,10 @@ class PersonalAssistantSignal(Base):
     state: Mapped[str] = mapped_column(String(20), default="PENDING", index=True)
     payload_json: Mapped[dict[str, object]] = mapped_column(JSON, default=dict)
     due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    evaluation_attempts: Mapped[int] = mapped_column(default=0)
+    evaluation_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    evaluation_error_code: Mapped[str | None] = mapped_column(String(100))
+    evaluated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
 
