@@ -264,6 +264,7 @@ class TaskWorker:
         self._stopping = asyncio.Event()
         self._sync_loop: asyncio.AbstractEventLoop | None = None
         self._next_terminal_task_cleanup_at = datetime.now(UTC)
+        self._personal_memory_reconciliations: set[asyncio.Task[bool]] = set()
 
     def stop(self) -> None:
         self._stopping.set()
@@ -715,6 +716,50 @@ class TaskWorker:
                 self.container.blocking_executor, context.run, record
             )
 
+    async def _synchronize_personal_memory_claim(
+        self, sync_claim: memory_sync.MemorySyncClaim
+    ) -> bool:
+        """Synchronize one claim without letting a long history block its peers."""
+
+        try:
+            transcript = await self._read_personal_memory_transcript(sync_claim)
+        except Exception as exc:
+            logger.warning(
+                "Personal memory read deferred binding_id=%s error=%s",
+                sync_claim.binding_id,
+                type(exc).__name__,
+            )
+            await self._record_personal_memory_result(sync_claim, None, exc)
+            return False
+        try:
+            return await self._record_personal_memory_result(sync_claim, transcript, None)
+        except Exception as exc:
+            # Do not log a response body, endpoint, document content, or
+            # credentials. The retry ledger contains only a stable code.
+            logger.warning(
+                "Personal memory retain deferred binding_id=%s error=%s",
+                sync_claim.binding_id,
+                type(exc).__name__,
+            )
+            await self._record_personal_memory_result(sync_claim, None, exc)
+            return False
+
+    def _collect_personal_memory_results(self) -> int:
+        """Reap completed background claims and propagate no task exception."""
+
+        synchronized = 0
+        for task in tuple(self._personal_memory_reconciliations):
+            if not task.done():
+                continue
+            self._personal_memory_reconciliations.remove(task)
+            try:
+                synchronized += int(task.result())
+            except asyncio.CancelledError:
+                continue
+            except Exception:
+                logger.exception("Personal memory claim task failed unexpectedly")
+        return synchronized
+
     async def run_personal_memory_reconciliation(self) -> int:
         """Backfill and maintain every active user's formal conversations.
 
@@ -725,41 +770,30 @@ class TaskWorker:
 
         if not personal_hindsight.configured(self.container.settings):
             return 0
+        synchronized = self._collect_personal_memory_results()
+        capacity = max(
+            0,
+            self.container.settings.hindsight_sync_batch_size
+            - len(self._personal_memory_reconciliations),
+        )
+        if capacity == 0:
+            return synchronized
         async with self.container.database.session() as session:
             with tenant_bypass():
                 claims = await session.run_sync(
                     lambda db: memory_sync.claim_due_bindings(
                         db,
                         interval_seconds=self.container.settings.hindsight_sync_seconds,
-                        limit=self.container.settings.hindsight_sync_batch_size,
+                        limit=capacity,
                     )
                 )
             await session.commit()
-
-        synchronized = 0
         for sync_claim in claims:
-            try:
-                transcript = await self._read_personal_memory_transcript(sync_claim)
-            except Exception as exc:
-                logger.warning(
-                    "Personal memory read deferred binding_id=%s error=%s",
-                    sync_claim.binding_id,
-                    type(exc).__name__,
-                )
-                await self._record_personal_memory_result(sync_claim, None, exc)
-                continue
-            try:
-                if await self._record_personal_memory_result(sync_claim, transcript, None):
-                    synchronized += 1
-            except Exception as exc:
-                # Do not log a response body, endpoint, document content, or
-                # credentials. The retry ledger contains only a stable code.
-                logger.warning(
-                    "Personal memory retain deferred binding_id=%s error=%s",
-                    sync_claim.binding_id,
-                    type(exc).__name__,
-                )
-                await self._record_personal_memory_result(sync_claim, None, exc)
+            task = asyncio.create_task(
+                self._synchronize_personal_memory_claim(sync_claim),
+                name="worker-personal-memory-claim",
+            )
+            self._personal_memory_reconciliations.add(task)
         return synchronized
 
     async def run_personal_proactive_evaluation(self) -> int:
@@ -982,6 +1016,13 @@ class TaskWorker:
             personal_memory_done = asyncio.gather(personal_memory, return_exceptions=True)
             cancelled |= await _await_settled(personal_memory_done)
             personal_memory_done.result()
+            for task in self._personal_memory_reconciliations:
+                task.cancel()
+            memory_claims_done = asyncio.gather(
+                *self._personal_memory_reconciliations, return_exceptions=True
+            )
+            cancelled |= await _await_settled(memory_claims_done)
+            memory_claims_done.result()
             if cancelled:
                 raise asyncio.CancelledError
 
