@@ -14,7 +14,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import timedelta
 
-from sqlalchemy import or_, select
+from sqlalchemy import case, or_, select
 from sqlalchemy.orm import Session
 
 from flowweave.bootstrap.settings import Settings
@@ -84,6 +84,15 @@ def claim_due_bindings(
                 ),
             )
             .order_by(
+                # A failed initial backfill must not be starved by the much
+                # larger set of already-synchronized conversations due for a
+                # routine re-read.  Retried and never-synced records always
+                # reclaim capacity first; ordinary SYNCED maintenance follows.
+                case(
+                    (PersonalMemorySyncState.id.is_(None), 0),
+                    (PersonalMemorySyncState.state.in_(("PENDING", "RETRY")), 0),
+                    else_=1,
+                ),
                 # A full-history backfill starts with no ledger rows.  On
                 # PostgreSQL, ordinary ascending order puts NULL last, which
                 # lets recently-synced rows continually reclaim the batch and

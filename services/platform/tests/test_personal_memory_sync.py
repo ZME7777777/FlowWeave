@@ -320,6 +320,7 @@ def test_memory_claims_never_synced_bindings_before_due_checkpoints(db_session_f
                     owner_user_id=USER_USER_ID,
                     binding_id=due.id,
                     document_id=f"flowweave-conversation-{due.id}",
+                    state="SYNCED",
                     sync_after=datetime.now(UTC) - timedelta(seconds=1),
                 )
             )
