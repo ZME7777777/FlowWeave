@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
+import pytest
 from sqlalchemy import select
 
 from flowweave.modules.personal_assistant.application import proactive
@@ -103,3 +106,73 @@ def test_automatic_does_not_enqueue_ordinary_memory_candidate(
             proposal = db.scalar(select(PersonalAssistantProposal))
     assert proposal is not None and proposal.state == "PENDING"
     assert enqueued == []
+
+
+def test_record_candidate_preserves_only_validated_signal_provenance(db_session_factory) -> None:
+    with db_session_factory() as db:
+        with tenant_user(USER_USER_ID):
+            signal = _signal(dedupe_key="evaluated", payload_json={"host_kind": "AGENT_WORKSPACE"})
+            db.add(signal)
+            db.commit()
+            signal_id = signal.id
+        with tenant_bypass():
+            proactive.record_candidate(
+                db,
+                signal_id=signal_id,
+                candidate=proactive.ProactiveCandidate(
+                    category="TASK_DUE",
+                    priority="HIGH",
+                    content="明天上午需要确认报价。",
+                    due_at=datetime(2026, 12, 15, 1, tzinfo=UTC),
+                    source_refs=(
+                        proactive.ProactiveSourceRef(binding_id="binding-1", event_id="event-1"),
+                    ),
+                ),
+            )
+            assert proactive.reconcile_signals(db) == 1
+        db.commit()
+        with tenant_bypass():
+            signal = db.get(PersonalAssistantSignal, signal_id)
+            proposal = db.scalar(select(PersonalAssistantProposal))
+
+    assert signal is not None
+    assert signal.payload_json == {
+        "host_kind": "AGENT_WORKSPACE",
+        "candidate": {
+            "category": "TASK_DUE",
+            "priority": "HIGH",
+            "content": "明天上午需要确认报价。",
+            "due_at": "2026-12-15T01:00:00Z",
+            "source_refs": [{"binding_id": "binding-1", "event_id": "event-1"}],
+        },
+    }
+    assert proposal is not None
+    assert proposal.priority == "HIGH"
+    assert proposal.category == "TASK_DUE"
+    assert proposal.content == "明天上午需要确认报价。"
+
+
+def test_record_candidate_rejects_foreign_event_provenance(db_session_factory) -> None:
+    with db_session_factory() as db:
+        with tenant_user(USER_USER_ID):
+            signal = _signal(dedupe_key="foreign-ref")
+            db.add(signal)
+            db.commit()
+            signal_id = signal.id
+        with tenant_bypass(), pytest.raises(Exception) as error:
+            proactive.record_candidate(
+                db,
+                signal_id=signal_id,
+                candidate=proactive.ProactiveCandidate(
+                    category="WATCH",
+                    priority="HIGH",
+                    content="不应接受。",
+                    source_refs=(
+                        proactive.ProactiveSourceRef(
+                            binding_id="other-binding", event_id="event-1"
+                        ),
+                    ),
+                ),
+            )
+
+    assert getattr(error.value, "code", None) == "PERSONAL_ASSISTANT_CANDIDATE_SOURCE_INVALID"

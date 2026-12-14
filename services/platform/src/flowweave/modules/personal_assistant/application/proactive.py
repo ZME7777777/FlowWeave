@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
+from typing import Literal
 from zoneinfo import ZoneInfo
 
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -28,6 +30,82 @@ _CATEGORIES = frozenset({"MEMORY_FOLLOW_UP", "TASK_DUE", "USER_REQUESTED", "WATC
 _AUTOMATIC_PRIORITIES = frozenset({"HIGH", "URGENT"})
 
 
+class ProactiveSourceRef(BaseModel):
+    """A formal event that supports one possible outreach message."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    binding_id: str = Field(min_length=1, max_length=36)
+    event_id: str | None = Field(default=None, min_length=1, max_length=200)
+
+
+class ProactiveCandidate(BaseModel):
+    """Strict boundary between an evaluator and delivery policy.
+
+    An evaluator, including a future model-backed evaluator, can only propose
+    bounded user-facing content. It cannot select a user, a target
+    conversation, or a delivery action.
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    category: Literal["MEMORY_FOLLOW_UP", "TASK_DUE", "USER_REQUESTED", "WATCH"]
+    priority: Literal["LOW", "NORMAL", "HIGH", "URGENT"]
+    content: str = Field(min_length=1, max_length=1_000)
+    due_at: datetime | None = None
+    source_refs: tuple[ProactiveSourceRef, ...] = Field(default_factory=tuple, max_length=1)
+
+
+def record_candidate(
+    db: Session, *, signal_id: str, candidate: ProactiveCandidate
+) -> PersonalAssistantSignal:
+    """Persist a validated candidate without granting delivery authority.
+
+    The signal's owner, delivery target and source provenance are all derived
+    from the original signal. A caller therefore cannot turn a model response
+    into a cross-user, cross-conversation, or unreferenced notification.
+    """
+
+    signal = db.scalar(
+        select(PersonalAssistantSignal)
+        .where(PersonalAssistantSignal.id == signal_id)
+        .with_for_update()
+    )
+    if signal is None:
+        raise DomainError("PERSONAL_ASSISTANT_SIGNAL_NOT_FOUND", "主动消息信号不存在", 404)
+    if signal.state not in {"PENDING", "EVALUATING"}:
+        raise DomainError(
+            "PERSONAL_ASSISTANT_SIGNAL_NOT_EVALUATABLE",
+            "该主动消息信号已完成处理，不能重新评估",
+            409,
+        )
+    expected_refs = (
+        (ProactiveSourceRef(binding_id=signal.source_binding_id, event_id=signal.source_event_id),)
+        if signal.source_binding_id
+        else ()
+    )
+    if candidate.source_refs != expected_refs:
+        raise DomainError(
+            "PERSONAL_ASSISTANT_CANDIDATE_SOURCE_INVALID",
+            "主动消息候选只能引用触发它的原始会话事件",
+            422,
+        )
+    # Preserve only harmless signal context plus the validated candidate.
+    # Neither evaluator-specific prompt text nor arbitrary model fields become
+    # durable delivery inputs.
+    payload: dict[str, object] = {}
+    if isinstance(signal.payload_json, dict) and isinstance(
+        signal.payload_json.get("host_kind"), str
+    ):
+        payload["host_kind"] = signal.payload_json["host_kind"]
+    payload["candidate"] = candidate.model_dump(mode="json")
+    signal.payload_json = payload
+    signal.due_at = candidate.due_at
+    signal.state = "PENDING"
+    db.flush()
+    return signal
+
+
 def _candidate(signal: PersonalAssistantSignal) -> tuple[str, str, str]:
     """Project only bounded, internal signal metadata into an auditable proposal.
 
@@ -38,6 +116,9 @@ def _candidate(signal: PersonalAssistantSignal) -> tuple[str, str, str]:
     """
 
     payload = signal.payload_json or {}
+    evaluated = payload.get("candidate") if isinstance(payload, dict) else None
+    if isinstance(evaluated, dict):
+        payload = evaluated
     category = str(payload.get("category") or "MEMORY_FOLLOW_UP").upper()
     priority = str(payload.get("priority") or "NORMAL").upper()
     content = payload.get("content")
@@ -236,4 +317,11 @@ def deliver_proposal(db: Session, proposal_id: str) -> None:
     proposal.policy_reason = None
 
 
-__all__ = ("_TASK_TYPE", "deliver_proposal", "reconcile_signals")
+__all__ = (
+    "_TASK_TYPE",
+    "ProactiveCandidate",
+    "ProactiveSourceRef",
+    "deliver_proposal",
+    "record_candidate",
+    "reconcile_signals",
+)
