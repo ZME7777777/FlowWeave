@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type PointerEvent, type RefObject } from 'react';
 import { CalendarClock, Folder, Home, MessageSquareText, Orbit, Plus } from 'lucide-react';
-import sproutAvatar from '../assets/personal-assistant-sprout.svg';
 import { personalAssistantSessionGateway } from '../api/agent-session-gateway';
 import { api } from '../api/client';
 import { AgentSessionWorkbench } from '../components/agent-session/AgentSessionWorkbench';
@@ -40,7 +39,14 @@ function clampAvatarPosition(position: AvatarPosition, container: HTMLElement): 
 function FloatingAssistantAvatar({ containerRef }: { containerRef: RefObject<HTMLElement | null> }) {
   const [position, setPosition] = useState<AvatarPosition>();
   const [dragging, setDragging] = useState(false);
+  const [attentive, setAttentive] = useState(false);
+  const [waving, setWaving] = useState(false);
   const drag = useRef<{ pointerId: number; clientX: number; clientY: number; position: AvatarPosition } | undefined>(undefined);
+  useEffect(() => {
+    if (!waving) return;
+    const timer = window.setTimeout(() => setWaving(false), 1_400);
+    return () => window.clearTimeout(timer);
+  }, [waving]);
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -75,14 +81,33 @@ function FloatingAssistantAvatar({ containerRef }: { containerRef: RefObject<HTM
   };
   const finishDrag = (event: PointerEvent<HTMLDivElement>) => {
     if (drag.current?.pointerId !== event.pointerId) return;
-    const next = updatePosition({ x: drag.current.position.x + event.clientX - drag.current.clientX, y: drag.current.position.y + event.clientY - drag.current.clientY });
+    const deltaX = event.clientX - drag.current.clientX;
+    const deltaY = event.clientY - drag.current.clientY;
+    const next = updatePosition({ x: drag.current.position.x + deltaX, y: drag.current.position.y + deltaY });
     if (next) window.localStorage.setItem(FLOATING_ASSISTANT_POSITION_KEY, JSON.stringify(next));
+    if (Math.hypot(deltaX, deltaY) < 8) setWaving(true);
     drag.current = undefined;
     setDragging(false);
   };
   if (!position) return null;
-  return <div className={`personal-assistant-floating-avatar${dragging ? ' is-dragging' : ''}`} role="group" aria-label="智能助手，可拖动调整位置" style={{ transform: `translate(${position.x}px, ${position.y}px)` }} onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={finishDrag} onPointerCancel={finishDrag}>
-    <img src={sproutAvatar} alt="智能助手" draggable={false}/>
+  return <div className={`personal-assistant-floating-avatar${dragging ? ' is-dragging' : ''}${attentive ? ' is-attentive' : ''}${waving ? ' is-waving' : ''}`} role="group" aria-label={waving ? '智能助手正在挥手，可拖动调整位置' : '智能助手，可拖动调整位置'} style={{ transform: `translate(${position.x}px, ${position.y}px)` }} onPointerEnter={() => setAttentive(true)} onPointerLeave={() => setAttentive(false)} onPointerDown={startDrag} onPointerMove={moveDrag} onPointerUp={finishDrag} onPointerCancel={finishDrag}>
+    <svg viewBox="0 0 512 512" aria-hidden="true">
+      <defs>
+        <linearGradient id="assistant-avatar-body" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stopColor="#D9FFB5"/><stop offset="55%" stopColor="#A9E88B"/><stop offset="100%" stopColor="#75C979"/></linearGradient>
+        <linearGradient id="assistant-avatar-leaf" x1="0" y1="0" x2=".8" y2="1"><stop offset="0%" stopColor="#A5E98B"/><stop offset="100%" stopColor="#49AC68"/></linearGradient>
+        <radialGradient id="assistant-avatar-cheek"><stop offset="0%" stopColor="#F4C9A0" stopOpacity=".65"/><stop offset="100%" stopColor="#F4C9A0" stopOpacity="0"/></radialGradient>
+      </defs>
+      <ellipse className="personal-assistant-avatar-shadow" cx="256" cy="447" rx="120" ry="15" fill="#78BD91" opacity=".16"/>
+      <g className="personal-assistant-avatar-character">
+        <g className="personal-assistant-avatar-leaves"><path d="M226 125 C166 108 126 56 160 39 C205 20 253 69 258 130 Z" fill="url(#assistant-avatar-leaf)" stroke="#5DAF72" strokeWidth="7" strokeLinejoin="round"/><path d="M174 53 Q214 81 245 119" fill="none" stroke="#C4F5A5" strokeWidth="5" strokeLinecap="round"/><path d="M267 129 C279 62 329 24 365 43 C395 62 350 115 284 139 Z" fill="url(#assistant-avatar-leaf)" stroke="#5DAF72" strokeWidth="7" strokeLinejoin="round"/><path d="M356 55 Q318 85 282 122" fill="none" stroke="#C4F5A5" strokeWidth="5" strokeLinecap="round"/></g>
+        <g className="personal-assistant-avatar-feet"><path d="M183 393 Q164 414 174 438 Q184 451 222 447 Q239 443 237 418 Z" fill="url(#assistant-avatar-body)" stroke="#65B879" strokeWidth="7"/><path d="M276 416 Q278 445 298 448 Q341 456 350 438 Q359 420 329 393 Z" fill="url(#assistant-avatar-body)" stroke="#65B879" strokeWidth="7"/></g>
+        <path d="M169 321 Q130 350 150 406 Q166 442 256 443 Q348 443 364 403 Q383 352 341 322 Q304 294 256 299 Q204 294 169 321 Z" fill="url(#assistant-avatar-body)" stroke="#65B879" strokeWidth="8" strokeLinejoin="round"/><ellipse cx="256" cy="390" rx="66" ry="48" fill="#E3FFC8" opacity=".8"/>
+        <g className="personal-assistant-avatar-arm personal-assistant-avatar-arm-left"><path d="M155 341 Q111 336 112 377 Q111 404 148 413 Q167 411 175 388 Z" fill="url(#assistant-avatar-body)" stroke="#65B879" strokeWidth="8"/></g><g className="personal-assistant-avatar-arm personal-assistant-avatar-arm-right"><path d="M354 340 Q395 340 397 375 Q397 403 367 411 Q345 409 337 386 Z" fill="url(#assistant-avatar-body)" stroke="#65B879" strokeWidth="8"/></g>
+        <path d="M256 135 C165 135 104 190 102 272 C99 340 151 371 256 371 C360 371 413 339 410 272 C408 190 347 135 256 135 Z" fill="url(#assistant-avatar-body)" stroke="#65B879" strokeWidth="9" strokeLinejoin="round"/>
+        <g className="personal-assistant-avatar-face"><g className="personal-assistant-avatar-eye personal-assistant-avatar-eye-left"><ellipse cx="202" cy="265" rx="13" ry="19" fill="#236C49"/><circle cx="207" cy="257" r="4.5" fill="white"/></g><g className="personal-assistant-avatar-eye personal-assistant-avatar-eye-right"><ellipse cx="307" cy="265" rx="13" ry="19" fill="#236C49"/><circle cx="312" cy="257" r="4.5" fill="white"/></g><ellipse cx="160" cy="296" rx="29" ry="19" fill="url(#assistant-avatar-cheek)"/><ellipse cx="352" cy="296" rx="29" ry="19" fill="url(#assistant-avatar-cheek)"/><g className="personal-assistant-avatar-mouth"><path d="M235 298 Q256 310 277 298 Q279 324 256 326 Q233 324 235 298 Z" fill="#286C4D"/><path d="M242 313 Q256 322 270 313" fill="none" stroke="#83D98C" strokeWidth="5" strokeLinecap="round"/></g></g>
+        <ellipse cx="192" cy="188" rx="35" ry="18" fill="#FFFFFF" opacity=".13" transform="rotate(-25 192 188)"/>
+      </g>
+    </svg>
   </div>;
 }
 

@@ -184,9 +184,14 @@ test('returning home from personal assistant clears the retained schedules panel
 test('personal assistant companion is a movable page overlay', async ({ page }) => {
   await openWorkspace(page);
   await page.getByRole('navigation', { name: 'Agent 工作区导航' }).getByRole('button', { name: '个人助手', exact: true }).click();
-  const companion = page.getByRole('group', { name: '智能助手，可拖动调整位置' });
+  const companion = page.locator('.personal-assistant-floating-avatar');
   await expect(companion).toBeVisible();
+  await expect(companion).toHaveAttribute('aria-label', '智能助手，可拖动调整位置');
   await expect(companion).toHaveCSS('width', '164px');
+  await companion.hover();
+  await expect(companion).toHaveClass(/is-attentive/);
+  await companion.click();
+  await expect(page.getByRole('group', { name: '智能助手正在挥手，可拖动调整位置' })).toBeVisible();
   const before = await companion.boundingBox();
   if (!before) throw new Error('Floating companion has no bounding box');
   await page.mouse.move(before.x + 70, before.y + 70);
