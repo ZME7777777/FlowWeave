@@ -143,8 +143,16 @@ def reconcile_signals(db: Session, *, limit: int = 50) -> int:
             .with_for_update(skip_locked=True)
         )
     )
+    reconciled = 0
     for signal in signals:
         profile = _profile(db, signal.owner_user_id)
+        payload = signal.payload_json if isinstance(signal.payload_json, dict) else {}
+        # A configured evaluator owns the decision to turn a raw signal into
+        # outreach.  While it is retrying, never fall back to a generic
+        # notification merely because this reconciliation pass ran first.
+        if profile.default_model_provider_id and not isinstance(payload.get("candidate"), dict):
+            continue
+        reconciled += 1
         existing = db.scalar(
             select(PersonalAssistantProposal).where(
                 PersonalAssistantProposal.owner_user_id == signal.owner_user_id,
@@ -184,7 +192,7 @@ def reconcile_signals(db: Session, *, limit: int = 50) -> int:
                 idempotency_key=f"deliver-personal-assistant-proposal:{proposal.id}",
             )
     db.flush()
-    return len(signals)
+    return reconciled
 
 
 def _policy_allows(db: Session, proposal: PersonalAssistantProposal) -> str | None:

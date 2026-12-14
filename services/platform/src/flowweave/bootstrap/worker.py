@@ -32,7 +32,7 @@ from flowweave.modules.orchestration.public import (
     scan_due_flow_run_schedules,
 )
 from flowweave.modules.personal_assistant.application import hindsight as personal_hindsight
-from flowweave.modules.personal_assistant.application import memory_sync
+from flowweave.modules.personal_assistant.application import memory_sync, proactive_evaluation
 from flowweave.modules.sandboxes.public import reconcile_managed_sandboxes
 from flowweave.modules.tasks.application.handlers import handle, record_terminal_failure
 from flowweave.modules.tasks.application.service import (
@@ -762,6 +762,61 @@ class TaskWorker:
                 await self._record_personal_memory_result(sync_claim, None, exc)
         return synchronized
 
+    async def run_personal_proactive_evaluation(self) -> int:
+        """Evaluate claimed outreach signals outside database transactions.
+
+        The provider snapshot, formal event window, and provider call all run
+        in the bounded blocking-I/O pool.  A separate short transaction records
+        either a validated candidate, a no-contact conclusion, or a retry.
+        """
+
+        async with self.container.database.session() as session:
+            with tenant_bypass():
+                claims = await session.run_sync(proactive_evaluation.claim_due_signals)
+            await session.commit()
+
+        async def evaluate(evaluation_claim: proactive_evaluation.EvaluationClaim) -> bool:
+            def work() -> bool:
+                with self.container.database.blocking_sessions() as db:
+                    try:
+                        with tenant_bypass():
+                            plan = proactive_evaluation.prepare_evaluation(db, evaluation_claim)
+                            decision = proactive_evaluation.evaluate_plan(plan)
+                            proactive_evaluation.record_evaluation(db, evaluation_claim, decision)
+                        db.commit()
+                        return True
+                    except Exception as exc:
+                        db.rollback()
+                        with tenant_bypass():
+                            proactive_evaluation.record_evaluation_failure(
+                                db,
+                                evaluation_claim,
+                                code=(
+                                    exc.code
+                                    if isinstance(exc, DomainError)
+                                    else "PROACTIVE_EVALUATION_UNAVAILABLE"
+                                ),
+                            )
+                        db.commit()
+                        logger.warning(
+                            "Personal proactive evaluation deferred signal_id=%s error=%s",
+                            evaluation_claim.signal_id,
+                            type(exc).__name__,
+                        )
+                        return False
+
+            async with self.container.blocking_io_slots:
+                context = contextvars.copy_context()
+                return await asyncio.get_running_loop().run_in_executor(
+                    self.container.blocking_executor, context.run, work
+                )
+
+        completed = 0
+        for evaluation_claim in claims:
+            if await evaluate(evaluation_claim):
+                completed += 1
+        return completed
+
     def _run_sync(self, operation: Coroutine[Any, Any, Any]) -> Any:
         if self._sync_loop is None:
             self._sync_loop = asyncio.new_event_loop()
@@ -874,6 +929,7 @@ class TaskWorker:
                 )
                 with settings, runtime, artifacts, dependency_builder, plugin_resolver, sandbox:
                     await self.run_personal_memory_reconciliation()
+                    await self.run_personal_proactive_evaluation()
                     from flowweave.modules.personal_assistant.application.proactive import (
                         reconcile_signals,
                     )
