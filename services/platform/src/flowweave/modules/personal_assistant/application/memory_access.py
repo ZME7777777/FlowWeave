@@ -108,7 +108,10 @@ def authorize(db: Session, token: str) -> PersonalMemoryAccess:
             .where(
                 AgentConversationBinding.id == access.binding_id,
                 AgentConversationBinding.owner_user_id == access.owner_user_id,
-                AgentConversationBinding.lifecycle == "ACTIVE",
+                # The native MCP handshake happens while a newly-created
+                # conversation remains provisioning. A token for that narrow
+                # interval is only issued to the pending native start.
+                AgentConversationBinding.lifecycle.in_(("ACTIVE", "PROVISIONING")),
                 PersonalAssistantConversation.owner_user_id == access.owner_user_id,
             )
         )

@@ -54,6 +54,7 @@ from flowweave.modules.event_automations.presentation.router import (
 )
 from flowweave.modules.flows.presentation.router import router as flows_router
 from flowweave.modules.model_providers.presentation.router import router as providers_router
+from flowweave.modules.personal_assistant.application import memory_integration
 from flowweave.modules.personal_assistant.presentation.memory_mcp import (
     router as personal_memory_mcp_router,
 )
@@ -189,6 +190,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             with tenant_user(FLOWWEAVE_USER_ID):
                 async with container.database.session() as session:
                     await session.run_sync(native_tools.ensure_installed)
+                    await session.run_sync(memory_integration.ensure_installed)
                     await session.commit()
         except Exception:  # noqa: BLE001 - a bad base URL must not take the API down
             logging.getLogger(__name__).exception("Platform MCP installation failed")

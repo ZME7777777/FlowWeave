@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from flowweave.modules.agent_sessions.application import conversations
 from flowweave.modules.agent_sessions.infrastructure.models import AgentConversationBinding
 from flowweave.modules.model_providers.infrastructure.models import ModelProvider
-from flowweave.modules.personal_assistant.application import hindsight
+from flowweave.modules.personal_assistant.application import hindsight, memory_integration
 from flowweave.modules.personal_assistant.infrastructure.models import (
     PersonalAssistantConversation,
     PersonalAssistantProfile,
@@ -177,12 +177,26 @@ def create_conversation(
             409,
         )
     workspace = conversations.default_workspace(db)
+
+    def prepare_native(binding: AgentConversationBinding) -> None:
+        db.add(
+            PersonalAssistantConversation(
+                owner_user_id=owner_user_id,
+                binding_id=binding.id,
+                date_bucket=_date_bucket(binding.created_at),
+            )
+        )
+        db.flush()
+        memory_integration.prepare_creation(db, binding)
+
     created = conversations.create_conversation(
         db,
         str(workspace["id"]),
         title,
         provider_id,
         idempotency_key,
+        prepare_native=prepare_native,
+        system_message_suffix_append=memory_integration.SYSTEM_MESSAGE_SUFFIX,
     )
     binding_id = str(created["id"])
     existing = db.scalar(
@@ -191,6 +205,8 @@ def create_conversation(
         )
     )
     if existing is None:
+        # Compatibility for a binding made by a server version before
+        # ``prepare_native`` installed the personal-assistant projection.
         binding = db.get(AgentConversationBinding, binding_id)
         if binding is None:
             raise DomainError("PERSONAL_ASSISTANT_BINDING_MISSING", "个人助手会话创建失败", 500)

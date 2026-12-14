@@ -7,6 +7,7 @@ import logging
 import re
 import shutil
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from decimal import Decimal
@@ -2005,8 +2006,10 @@ def _create_native_conversation(
         db, credential_ids
     )
     from flowweave.modules.agent_sessions.application import history_integration
+    from flowweave.modules.personal_assistant.application import memory_integration
 
     conversation_secrets.update(history_integration.creation_secrets(db, binding))
+    conversation_secrets.update(memory_integration.creation_secrets(db, binding))
     conversation_secrets.update(system_secrets or {})
     if credential_context:
         agent_spec = replace(
@@ -2068,6 +2071,8 @@ def create_conversation(
     title: str | None,
     model_provider_id: str | None,
     idempotency_key: str,
+    prepare_native: Callable[[AgentConversationBinding], None] | None = None,
+    system_message_suffix_append: str = "",
 ) -> dict[str, Any]:
     workspace = _workspace(db, workspace_id)
     existing = db.scalar(
@@ -2118,6 +2123,8 @@ def create_conversation(
     # every native Agent conversation receives a durable copy of the current
     # workspace capability selection before its RuntimeAgentSpec is compiled.
     _freeze_workspace_capabilities(db, workspace, binding)
+    if prepare_native is not None:
+        prepare_native(binding)
     command = AgentConversationCommand(
         workspace_id=workspace.id,
         host_kind="AGENT_WORKSPACE",
@@ -2135,6 +2142,7 @@ def create_conversation(
             binding,
             provider,
             user_runtime_project_root(workspace.id),
+            system_message_suffix_append=system_message_suffix_append,
             credential_ids=_workspace_credential_defaults(db, workspace.id),
         )
     except DomainError as exc:
@@ -3897,6 +3905,9 @@ def message(
             diagnostic(handle, operation="agent_running_direct", readiness=readiness)
         try:
             _ensure_history_references(db, workspace, binding, references)
+            from flowweave.modules.personal_assistant.application import memory_integration
+
+            memory_integration.ensure(db, workspace, binding, allow_install=False)
             result = message_submissions.dispatch(runtime, handle, prompt, image_urls)
         except DomainError as exc:
             if exc.status >= 500 and not message_submissions.failed_before_native_append(exc):
@@ -3996,6 +4007,9 @@ def message(
         )
     try:
         _ensure_history_references(db, workspace, binding, references)
+        from flowweave.modules.personal_assistant.application import memory_integration
+
+        memory_integration.ensure(db, workspace, binding)
         result = message_submissions.dispatch(runtime, handle, prompt, image_urls)
     except DomainError as exc:
         if exc.status >= 500 and not message_submissions.failed_before_native_append(exc):
