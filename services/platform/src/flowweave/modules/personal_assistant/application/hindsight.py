@@ -20,6 +20,7 @@ class HindsightDocument:
     timestamp: str | None
     metadata: dict[str, str]
     tags: tuple[str, ...]
+    update_mode: str = "replace"
 
 
 def configured(settings: Settings) -> bool:
@@ -65,7 +66,7 @@ def retain(settings: Settings, document: HindsightDocument) -> None:
         "metadata": document.metadata,
         "tags": list(document.tags),
         "observation_scopes": "shared",
-        "update_mode": "replace",
+        "update_mode": document.update_mode,
     }
     if document.timestamp:
         item["timestamp"] = document.timestamp

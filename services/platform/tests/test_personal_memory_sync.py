@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
@@ -12,7 +13,8 @@ from flowweave.modules.personal_assistant.infrastructure.models import (
     PersonalMemorySyncState,
 )
 from flowweave.modules.users.application.security import USER_USER_ID, tenant_bypass, tenant_user
-from flowweave.runtime.base import RuntimeEvent
+from flowweave.runtime.base import RuntimeEvent, RuntimeEventBatch, RuntimeHandle
+from flowweave.shared.errors import DomainError
 
 
 def _binding(*, owner_user_id: str, identity: str) -> AgentConversationBinding:
@@ -104,6 +106,144 @@ def test_memory_sync_is_user_scoped_and_idempotent(
     assert signal is not None
     assert signal.source_binding_id == binding_id
     assert signal.source_event_id == "user-1"
+
+
+def test_memory_sync_appends_only_events_after_the_formal_checkpoint(
+    db_session_factory, monkeypatch
+) -> None:
+    with db_session_factory() as db:
+        with tenant_user(USER_USER_ID):
+            binding = _binding(owner_user_id=USER_USER_ID, identity="incremental")
+            db.add(binding)
+            db.flush()
+            db.add(
+                PersonalMemorySyncState(
+                    owner_user_id=USER_USER_ID,
+                    binding_id=binding.id,
+                    document_id=f"flowweave-conversation-{binding.id}",
+                    synced_head_event_id="checkpoint",
+                )
+            )
+            db.commit()
+
+        handle = RuntimeHandle(job_id="job", conversation_id="conversation")
+        calls: list[RuntimeHandle] = []
+
+        class Runtime:
+            def reload_conversation(self, _handle):
+                return None
+
+            def read_active_events(self, requested_handle):
+                calls.append(requested_handle)
+                return RuntimeEventBatch(
+                    events=(
+                        RuntimeEvent(
+                            cursor="next-message",
+                            event_type="MESSAGE",
+                            payload={"source": "user", "content": "Only this is new."},
+                        ),
+                    ),
+                    cursor="next-message",
+                )
+
+        monkeypatch.setattr(memory_sync, "resolve_handle", lambda _db, _id: handle)
+        monkeypatch.setattr(memory_sync, "get_runtime", lambda: Runtime())
+        with tenant_bypass():
+            transcript = memory_sync.read_transcript(
+                db, memory_sync.MemorySyncClaim(binding.id, USER_USER_ID)
+            )
+
+    assert calls == [replace(handle, cursor="checkpoint")]
+    assert transcript.content == "User (event_id=next-message): Only this is new."
+    assert transcript.head_event_id == "next-message"
+    assert transcript.replace_document is False
+
+
+def test_memory_sync_replaces_complete_branch_when_checkpoint_is_not_an_ancestor(
+    db_session_factory, monkeypatch
+) -> None:
+    with db_session_factory() as db:
+        with tenant_user(USER_USER_ID):
+            binding = _binding(owner_user_id=USER_USER_ID, identity="rewritten")
+            db.add(binding)
+            db.flush()
+            db.add(
+                PersonalMemorySyncState(
+                    owner_user_id=USER_USER_ID,
+                    binding_id=binding.id,
+                    document_id=f"flowweave-conversation-{binding.id}",
+                    synced_head_event_id="detached",
+                )
+            )
+            db.commit()
+
+        handle = RuntimeHandle(job_id="job", conversation_id="conversation")
+        calls: list[RuntimeHandle] = []
+
+        class Runtime:
+            def reload_conversation(self, _handle):
+                return None
+
+            def read_active_events(self, requested_handle):
+                calls.append(requested_handle)
+                if requested_handle.cursor == "detached":
+                    raise DomainError("RUNTIME_EVENT_IDENTITY_MISMATCH", "Detached", 409)
+                return RuntimeEventBatch(
+                    events=(
+                        RuntimeEvent(
+                            cursor="replacement-message",
+                            event_type="MESSAGE",
+                            payload={"source": "assistant", "content": "Replacement branch."},
+                        ),
+                    ),
+                    cursor="replacement-message",
+                )
+
+        monkeypatch.setattr(memory_sync, "resolve_handle", lambda _db, _id: handle)
+        monkeypatch.setattr(memory_sync, "get_runtime", lambda: Runtime())
+        with tenant_bypass():
+            transcript = memory_sync.read_transcript(
+                db, memory_sync.MemorySyncClaim(binding.id, USER_USER_ID)
+            )
+
+    assert calls == [replace(handle, cursor="detached"), handle]
+    assert transcript.content == "Assistant (event_id=replacement-message): Replacement branch."
+    assert transcript.replace_document is True
+
+
+def test_memory_sync_uses_hindsight_append_for_incremental_transcripts(
+    db_session_factory, settings, monkeypatch
+) -> None:
+    captured: list[hindsight.HindsightDocument] = []
+    monkeypatch.setattr(hindsight, "retain", lambda _settings, document: captured.append(document))
+    with db_session_factory() as db:
+        with tenant_user(USER_USER_ID):
+            binding = _binding(owner_user_id=USER_USER_ID, identity="append")
+            db.add(binding)
+            db.flush()
+            db.add(
+                PersonalMemorySyncState(
+                    owner_user_id=USER_USER_ID,
+                    binding_id=binding.id,
+                    document_id=f"flowweave-conversation-{binding.id}",
+                    synced_head_event_id="previous",
+                )
+            )
+            db.commit()
+        with tenant_bypass():
+            assert memory_sync.sync_transcript(
+                db,
+                memory_sync.MemorySyncClaim(binding.id, USER_USER_ID),
+                memory_sync.MemoryTranscript(
+                    content="User (event_id=next): Added context.",
+                    head_event_id="next",
+                    occurred_at=None,
+                    replace_document=False,
+                ),
+                settings,
+            )
+
+    assert captured[0].update_mode == "append"
 
 
 def test_memory_claims_archived_and_provisioning_bindings(db_session_factory) -> None:

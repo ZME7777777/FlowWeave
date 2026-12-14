@@ -11,7 +11,7 @@ from __future__ import annotations
 import hashlib
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 
 from sqlalchemy import or_, select
@@ -30,6 +30,7 @@ from flowweave.modules.users.application.security import tenant_user
 from flowweave.runtime.base import RuntimeEvent
 from flowweave.runtime.dependencies import get_runtime
 from flowweave.shared.database import now
+from flowweave.shared.errors import DomainError
 
 _MEMORY_MESSAGE_SOURCES = frozenset({"user", "human", "agent", "assistant"})
 _INTERNAL_MESSAGE = re.compile(r"^\s*\[FLOWWEAVE_[A-Z0-9_]+\](?:\r?\n|$)")
@@ -47,6 +48,9 @@ class MemoryTranscript:
     content: str
     head_event_id: str | None
     occurred_at: str | None
+    # A rewind/fork can invalidate the prior checkpoint. Hindsight must then
+    # replace the whole document so stale branch memories cannot survive.
+    replace_document: bool = True
 
 
 def claim_due_bindings(
@@ -150,7 +154,14 @@ def _message_lines(events: Iterable[RuntimeEvent]) -> tuple[list[str], str | Non
 
 
 def read_transcript(db: Session, claim: MemorySyncClaim) -> MemoryTranscript:
-    """Read the complete current formal OpenHands branch for one binding."""
+    """Read only newly appended formal messages, with a branch-safe fallback.
+
+    ``synced_head_event_id`` is an OpenHands event identity, never a guessed
+    chronological marker.  The Runtime accepts it only when it remains an
+    ancestor of the current native HEAD.  A rejected cursor means that a fork,
+    rewrite, or navigation changed the active branch, so retain must replace
+    the document from the authoritative complete branch.
+    """
 
     binding = db.get(AgentConversationBinding, claim.binding_id)
     if (
@@ -166,9 +177,26 @@ def read_transcript(db: Session, claim: MemorySyncClaim) -> MemoryTranscript:
     db.rollback()
     runtime = get_runtime()
     runtime.reload_conversation(handle)
-    batch = complete_active_branch(runtime.read_active_events, handle)
+    state = _state(db, claim)
+    checkpoint = state.synced_head_event_id if state is not None else None
+    replace_document = checkpoint is None
+    if checkpoint:
+        try:
+            batch = runtime.read_active_events(replace(handle, cursor=checkpoint))
+        except DomainError as exc:
+            if exc.code != "RUNTIME_EVENT_IDENTITY_MISMATCH":
+                raise
+            batch = complete_active_branch(runtime.read_active_events, handle)
+            replace_document = True
+    else:
+        batch = complete_active_branch(runtime.read_active_events, handle)
     lines, occurred_at = _message_lines(batch.events)
-    return MemoryTranscript("\n\n".join(lines), batch.cursor, occurred_at)
+    return MemoryTranscript(
+        "\n\n".join(lines),
+        batch.cursor,
+        occurred_at,
+        replace_document=replace_document,
+    )
 
 
 def _state(db: Session, claim: MemorySyncClaim) -> PersonalMemorySyncState | None:
@@ -189,7 +217,9 @@ def sync_transcript(
     if state is None:
         return False
     digest = hashlib.sha256(transcript.content.encode("utf-8")).hexdigest()
-    if state.content_digest == digest and state.synced_head_event_id == transcript.head_event_id:
+    if state.synced_head_event_id == transcript.head_event_id and (
+        state.content_digest == digest or not transcript.replace_document
+    ):
         state.state = "SYNCED"
         state.last_error_code = None
         state.synced_at = now()
@@ -222,6 +252,7 @@ def sync_transcript(
             "head_event_id": transcript.head_event_id or "",
         },
         tags=(f"flowweave-user:{claim.owner_user_id}", f"binding:{binding.id}"),
+        update_mode="replace" if transcript.replace_document else "append",
     )
     # Caller owns a short persistence transaction. Release it before the
     # bounded remote operation, then re-open for the durable success marker.
