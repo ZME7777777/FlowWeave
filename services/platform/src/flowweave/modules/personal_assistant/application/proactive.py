@@ -23,6 +23,31 @@ from flowweave.shared.errors import DomainError
 
 _SHANGHAI = ZoneInfo("Asia/Shanghai")
 _TASK_TYPE = "DELIVER_PERSONAL_ASSISTANT_PROPOSAL"
+_PRIORITIES = frozenset({"LOW", "NORMAL", "HIGH", "URGENT"})
+_CATEGORIES = frozenset({"MEMORY_FOLLOW_UP", "TASK_DUE", "USER_REQUESTED", "WATCH"})
+_AUTOMATIC_PRIORITIES = frozenset({"HIGH", "URGENT"})
+
+
+def _candidate(signal: PersonalAssistantSignal) -> tuple[str, str, str]:
+    """Project only bounded, internal signal metadata into an auditable proposal.
+
+    Memory synchronization creates ordinary candidates by default. Future
+    evaluators may supply a validated category, priority and content through
+    the durable signal payload, but free-form model output never becomes an
+    executable delivery instruction.
+    """
+
+    payload = signal.payload_json or {}
+    category = str(payload.get("category") or "MEMORY_FOLLOW_UP").upper()
+    priority = str(payload.get("priority") or "NORMAL").upper()
+    content = payload.get("content")
+    if category not in _CATEGORIES:
+        category = "MEMORY_FOLLOW_UP"
+    if priority not in _PRIORITIES:
+        priority = "NORMAL"
+    if not isinstance(content, str) or not 1 <= len(content.strip()) <= 1_000:
+        content = "关联会话有新的长期记忆候选，建议在合适时机查看是否需要跟进。"
+    return category, priority, content.strip()
 
 
 def reconcile_signals(db: Session, *, limit: int = 50) -> int:
@@ -48,16 +73,17 @@ def reconcile_signals(db: Session, *, limit: int = 50) -> int:
         if profile.proactive_mode == "OFF":
             signal.state = "SUPPRESSED"
             continue
-        if profile.proactive_mode == "IMPORTANT_ONLY":
+        category, priority, content = _candidate(signal)
+        if profile.proactive_mode == "IMPORTANT_ONLY" and priority not in _AUTOMATIC_PRIORITIES:
             signal.state = "SUPPRESSED"
             continue
         proposal = existing or PersonalAssistantProposal(
             owner_user_id=signal.owner_user_id,
             signal_id=signal.id,
-            category="MEMORY_FOLLOW_UP",
-            priority="NORMAL",
+            category=category,
+            priority=priority,
             dedupe_key=signal.dedupe_key,
-            content="根据关联会话和已同步的长期记忆，判断是否有值得用户现在关注的事项。",
+            content=content,
             source_refs_json=(
                 [{"binding_id": signal.source_binding_id, "event_id": signal.source_event_id or ""}]
                 if signal.source_binding_id
@@ -68,7 +94,7 @@ def reconcile_signals(db: Session, *, limit: int = 50) -> int:
             db.add(proposal)
             db.flush()
         signal.state = "CONSUMED"
-        if profile.proactive_mode == "AUTOMATIC":
+        if profile.proactive_mode == "AUTOMATIC" and proposal.priority in _AUTOMATIC_PRIORITIES:
             enqueue(
                 db,
                 task_type=_TASK_TYPE,
@@ -84,6 +110,8 @@ def _policy_allows(db: Session, proposal: PersonalAssistantProposal) -> str | No
     profile = _profile(db, proposal.owner_user_id)
     if profile.proactive_mode != "AUTOMATIC":
         return "proactive mode does not allow automatic delivery"
+    if proposal.priority not in _AUTOMATIC_PRIORITIES:
+        return "proposal priority does not allow automatic delivery"
     current = now()
     local = current.astimezone(_SHANGHAI)
     quiet = profile.quiet_hours_json or {}
