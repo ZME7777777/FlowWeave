@@ -65,7 +65,7 @@ async function settleWorkspaceLayout(page: Page) {
   });
 }
 
-async function openWorkspace(page: Page, events: unknown[] = [], includeSecondConversation = false, conversationTitle = '日报会话', scheduleOptions: { prompt?: string; occurrenceCount?: number; capabilityVersionIds?: string[]; credentialIds?: string[]; defaultCapabilityIds?: string[]; defaultCredentialIds?: string[] } = {}) {
+async function openWorkspace(page: Page, events: unknown[] = [], includeSecondConversation = false, conversationTitle = '日报会话', scheduleOptions: { prompt?: string; occurrenceCount?: number; capabilityVersionIds?: string[]; credentialIds?: string[]; defaultCapabilityIds?: string[]; defaultCredentialIds?: string[]; executionBlocker?: string } = {}) {
   const writes: { method: string; id?: string; body: Record<string, unknown> }[] = [];
   let authenticated = false;
   const workspace = { id: 'schedule-workspace', display_name: 'Agent 工作区', desired_state: 'RUNNING', updated_at: now };
@@ -74,7 +74,7 @@ async function openWorkspace(page: Page, events: unknown[] = [], includeSecondCo
     streaming_callback_ready: true, write_available: true, execution_status: 'idle', model_provider_id: 'provider-1', model_name: 'model-1', reasoning_effort: 'high', created_at: now, updated_at: now,
   };
   const conversations = includeSecondConversation ? [conversation, { ...conversation, id: 'scheduled-conversation-2', display_title: '周报会话' }] : [conversation];
-  const schedules = [{ id: 'daily-schedule', workspace_id: workspace.id, binding_id: null, work_directory_id: 'automation-directory', work_directory_name: '自动化 · 每日项目检查', workspace_mode: 'AUTOMATION', conversation_mode: 'NEW', model_provider_id: 'provider-1', model_name: 'model-1', reasoning_effort: 'medium', capability_version_ids: scheduleOptions.capabilityVersionIds ?? [], credential_ids: scheduleOptions.credentialIds ?? [], name: '每日项目检查', prompt: '请检查项目状态。', cron_expression: '0 9 * * 1-5', status: 'ACTIVE', next_run_at: '2026-10-20T01:00:00Z', last_run_at: now, row_version: 1, created_at: now, updated_at: now }];
+  const schedules = [{ id: 'daily-schedule', workspace_id: workspace.id, binding_id: null, work_directory_id: 'automation-directory', work_directory_name: '自动化 · 每日项目检查', workspace_mode: 'AUTOMATION', conversation_mode: 'NEW', model_provider_id: 'provider-1', model_name: 'model-1', reasoning_effort: 'medium', capability_version_ids: scheduleOptions.capabilityVersionIds ?? [], credential_ids: scheduleOptions.credentialIds ?? [], name: '每日项目检查', prompt: '请检查项目状态。', cron_expression: '0 9 * * 1-5', status: 'ACTIVE', next_run_at: '2026-10-20T01:00:00Z', last_run_at: now, execution_blocker: scheduleOptions.executionBlocker ?? null, row_version: 1, created_at: now, updated_at: now }];
   const capabilities = [
     { id: 'capability-1', capability_key: '日报技能', capability_type: 'SKILL', description: '汇总每日检查结果', filename: 'daily.md', is_latest: true },
     { id: 'capability-2', capability_key: '周报技能', capability_type: 'SKILL', description: '汇总每周检查结果', filename: 'weekly.md', is_latest: true },
@@ -946,6 +946,20 @@ test('schedule deletion removes only its task and keeps existing conversations',
   expect(writes.filter(item => item.method === 'DELETE')).toEqual([{ method: 'DELETE', id: 'daily-schedule', body: {} }]);
   await page.getByRole('navigation', { name: 'Agent 工作区导航' }).getByRole('button', { name: '主页', exact: true }).click();
   await expect(page.getByRole('button', { name: '日报会话', exact: true })).toBeVisible();
+});
+
+test('blocked schedule explains the missing model configuration without creating a run', async ({ page }) => {
+  const writes = await openWorkspace(page, [], false, '日报会话', {
+    executionBlocker: '原模型供应商已被删除，请重新选择模型供应商和模型后保存。',
+  });
+  await page.getByRole('button', { name: '定时任务', exact: true }).click();
+  await page.locator('.agent-schedule-tree-select').filter({ hasText: '每日项目检查' }).click();
+  await expect(page.getByRole('alert')).toContainText('原模型供应商已被删除');
+  await expect(page.locator('.agent-schedule-actions').getByRole('button', { name: '立即运行', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: '重新配置', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '编辑定时任务', exact: true })).toBeVisible();
+  await expect(page.getByLabel('模型供应商', { exact: true })).toBeVisible();
+  expect(writes.filter(item => item.method === 'POST')).toHaveLength(0);
 });
 
 test('conversation images resolve in the bound user project and preview with the current binding', async ({ page }) => {

@@ -23,6 +23,8 @@ from flowweave.modules.credentials.application.service import (
     list_credentials,
     resolve_credentials_for_agent,
 )
+from flowweave.modules.model_providers.application.service import provider_has_runtime_credentials
+from flowweave.modules.model_providers.infrastructure.models import ModelProvider, ProviderModel
 from flowweave.modules.tasks.application.service import enqueue
 from flowweave.modules.tasks.infrastructure.models import BackgroundTask
 from flowweave.modules.users.application.security import tenant_user
@@ -31,6 +33,71 @@ from flowweave.shared.database import now
 from flowweave.shared.errors import DomainError, conflict, not_found
 
 _CRON_BOUNDS = ((0, 59), (0, 23), (1, 31), (1, 12), (0, 7))
+
+
+def _model_execution_blocker(
+    db: Session, model_provider_id: str | None, model_name: str | None
+) -> tuple[str, str] | None:
+    if not model_provider_id or not model_name:
+        return (
+            "AGENT_SCHEDULE_MODEL_CONFIGURATION_REQUIRED",
+            "定时任务缺少模型配置，请重新选择模型供应商和模型后保存。",
+        )
+    provider = db.get(ModelProvider, model_provider_id)
+    if provider is None:
+        return (
+            "AGENT_SCHEDULE_MODEL_PROVIDER_MISSING",
+            "原模型供应商已被删除，请重新选择模型供应商和模型后保存。",
+        )
+    if provider.connection_state != "CONNECTED":
+        return (
+            "AGENT_SCHEDULE_MODEL_PROVIDER_UNAVAILABLE",
+            "模型供应商当前未连接，请测试连接或重新选择模型后保存。",
+        )
+    if not provider_has_runtime_credentials(provider):
+        return (
+            "AGENT_SCHEDULE_MODEL_CREDENTIALS_MISSING",
+            "模型供应商缺少可用凭据，请重新配置供应商后保存。",
+        )
+    selected = db.scalar(
+        select(ProviderModel.id).where(
+            ProviderModel.provider_id == provider.id,
+            ProviderModel.model_name == model_name,
+            ProviderModel.enabled.is_(True),
+        )
+    )
+    if selected is None:
+        return (
+            "AGENT_SCHEDULE_MODEL_UNAVAILABLE",
+            "已选模型已被移除或停用，请重新选择模型后保存。",
+        )
+    default = db.scalar(
+        select(ProviderModel.id).where(
+            ProviderModel.provider_id == provider.id,
+            ProviderModel.enabled.is_(True),
+            ProviderModel.is_default.is_(True),
+        )
+    )
+    if default is None:
+        return (
+            "AGENT_SCHEDULE_DEFAULT_MODEL_MISSING",
+            "模型供应商没有启用默认模型，请在模型管理中配置后再运行。",
+        )
+    return None
+
+
+def _schedule_execution_blocker(
+    db: Session, schedule: AgentConversationSchedule
+) -> tuple[str, str] | None:
+    return _model_execution_blocker(db, schedule.model_provider_id, schedule.model_name)
+
+
+def _require_schedule_execution_ready(
+    db: Session, model_provider_id: str | None, model_name: str | None
+) -> None:
+    blocker = _model_execution_blocker(db, model_provider_id, model_name)
+    if blocker is not None:
+        raise DomainError(blocker[0], blocker[1], 409)
 
 
 def _cron_values(field: str, lower: int, upper: int) -> set[int]:
@@ -165,6 +232,7 @@ def _schedule_dict(db: Session, schedule: AgentConversationSchedule) -> dict[str
         if schedule.work_directory_id
         else None
     )
+    execution_blocker = _schedule_execution_blocker(db, schedule)
     return {
         "id": schedule.id,
         "workspace_id": schedule.workspace_id,
@@ -185,6 +253,7 @@ def _schedule_dict(db: Session, schedule: AgentConversationSchedule) -> dict[str
         "status": schedule.status,
         "next_run_at": schedule.next_run_at.isoformat() if schedule.next_run_at else None,
         "last_run_at": schedule.last_run_at.isoformat() if schedule.last_run_at else None,
+        "execution_blocker": execution_blocker[1] if execution_blocker else None,
         "row_version": schedule.row_version,
         "created_at": schedule.created_at.isoformat(),
         "updated_at": schedule.updated_at.isoformat(),
@@ -220,15 +289,12 @@ def occurrence_dict(
         if binding is not None and binding.lifecycle == "PROVISIONING"
         else None
     )
-    can_delete = (
-        (item.state == "FAILED" or exhausted_delivery is not None)
-        and (
-            binding is None
-            or (
-                reservation is not None
-                and reservation.state == "PENDING"
-                and reservation.last_error_code != "AGENT_BOOTSTRAP_DISPATCHING"
-            )
+    can_delete = (item.state == "FAILED" or exhausted_delivery is not None) and (
+        binding is None
+        or (
+            reservation is not None
+            and reservation.state == "PENDING"
+            and reservation.last_error_code != "AGENT_BOOTSTRAP_DISPATCHING"
         )
     )
     return {
@@ -340,6 +406,7 @@ def create_schedule(
         raise DomainError("AGENT_SCHEDULE_WORKSPACE_MODE_INVALID", "工作区模式无效", 422)
     if conversation_mode not in {"NEW", "CONTINUE"}:
         raise DomainError("AGENT_SCHEDULE_CONVERSATION_MODE_INVALID", "会话模式无效", 422)
+    _require_schedule_execution_ready(db, model_provider_id, model_name)
     schedule = AgentConversationSchedule(
         workspace_id=workspace_id,
         work_directory_id=work_directory_id,
@@ -407,6 +474,7 @@ def update_schedule(
         next_run_at = _next_cron_at(cron_expression, now())
     except ValueError as exc:
         raise DomainError("AGENT_SCHEDULE_CRON_INVALID", str(exc), 422) from exc
+    _require_schedule_execution_ready(db, model_provider_id, model_name)
     schedule.name = name
     schedule.prompt = prompt
     schedule.cron_expression = cron_expression
@@ -451,6 +519,8 @@ def set_schedule_state(
         raise conflict(
             "schedule was modified", expected=expected_row_version, actual=schedule.row_version
         )
+    if status == "ACTIVE":
+        _require_schedule_execution_ready(db, schedule.model_provider_id, schedule.model_name)
     schedule.status = status
     schedule.row_version += 1
     schedule.next_run_at = (
@@ -500,6 +570,7 @@ def trigger_schedule(db: Session, workspace_id: str, schedule_id: str) -> dict[s
     )
     if schedule is None:
         raise not_found("agent_conversation_schedule", schedule_id)
+    _require_schedule_execution_ready(db, schedule.model_provider_id, schedule.model_name)
     _enqueue_occurrence(db, schedule, trigger_kind="MANUAL", scheduled_for=None)
     finish(db)
     return _schedule_dict(db, schedule)
@@ -532,7 +603,6 @@ def delete_schedule(db: Session, workspace_id: str, schedule_id: str) -> None:
     )
     db.delete(schedule)
     finish(db)
-
 
 
 def delete_failed_occurrence(
@@ -645,7 +715,8 @@ def scan_due_schedules(db: Session) -> int:
     for schedule in schedules:
         due_at = schedule.next_run_at
         with tenant_user(schedule.owner_user_id):
-            _enqueue_occurrence(db, schedule, trigger_kind="SCHEDULED", scheduled_for=due_at)
+            if _schedule_execution_blocker(db, schedule) is None:
+                _enqueue_occurrence(db, schedule, trigger_kind="SCHEDULED", scheduled_for=due_at)
         schedule.next_run_at = _next_cron_at(schedule.cron_expression, current)
         schedule.row_version += 1
     db.flush()
@@ -695,6 +766,10 @@ def deliver_occurrence(db: Session, occurrence_id: str) -> None:
     if schedule is None:
         occurrence.state = "FAILED"
         occurrence.error_detail = "schedule was deleted before delivery"
+        db.flush()
+        return
+    if _schedule_execution_blocker(db, schedule) is not None:
+        db.delete(occurrence)
         db.flush()
         return
     try:

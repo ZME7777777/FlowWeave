@@ -698,6 +698,7 @@
 .agent-schedule-detail>header h3{display:block;min-width:0;flex:1;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;line-height:1.5}
 .agent-schedule-detail-status{flex-shrink:0;border-radius:4px;background:#e6f2e9;padding:3px 6px;color:#33724d;font-size:9px;white-space:nowrap}
 .agent-schedule-detail-status[data-state=PAUSED]{background:#fff1db;color:#9a702a}
+.agent-schedule-blocker{display:flex;align-items:center;gap:7px;margin:0;border:1px solid #ebcb8d;border-radius:6px;background:#fff8e8;padding:8px 10px;color:#865c1d;font-size:10px}.agent-schedule-blocker svg{flex:0 0 auto}.agent-schedule-blocker span{min-width:0;flex:1}.agent-schedule-blocker button{flex:0 0 auto;border:0;border-radius:4px;background:#f2dfb7;padding:4px 7px;color:#765015;font-size:10px}.agent-schedule-blocker button:hover{background:#e9cf97}
 .agent-schedule-detail-mode{color:#7b8e80;font-size:9px;white-space:nowrap}
 .agent-schedule-detail .agent-schedule-actions{gap:5px;margin:0}
 .agent-schedule-detail .agent-schedule-actions button{height:28px;padding:5px 8px;font-size:10px}

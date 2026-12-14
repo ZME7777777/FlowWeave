@@ -1110,6 +1110,7 @@ export interface AgentConversationSchedule {
   status: 'ACTIVE' | 'PAUSED';
   next_run_at?: string | null;
   last_run_at?: string | null;
+  execution_blocker?: string | null;
   row_version: number;
   created_at: string;
   updated_at: string;
