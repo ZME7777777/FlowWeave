@@ -7,7 +7,7 @@ import { personalAssistantSessionHost } from '../components/agent-session/sessio
 import './personal-assistant.css';
 
 interface PersonalAssistantPageProps {
-  onNavigate: (path: string, replace?: boolean) => void;
+  onNavigate: (path: string, replace?: boolean, options?: { standaloneAgentReturnTarget?: 'root' }) => void;
 }
 
 function dateLabel(value: string) {
@@ -31,7 +31,7 @@ export function PersonalAssistantPage({ onNavigate }: PersonalAssistantPageProps
   const selectedId = personalAssistantSessionHost.bindingIdFromPathname(window.location.pathname);
   return <main className="personal-assistant-page" aria-label="个人助手">
     <nav className="agent-workbench-app-nav personal-assistant-nav" aria-label="个人助手导航">
-      <button type="button" aria-label="主页" title="主页" onClick={() => onNavigate('/agent')}><Home size={17}/></button>
+      <button type="button" aria-label="主页" title="主页" onClick={() => onNavigate('/agent', false, { standaloneAgentReturnTarget: 'root' })}><Home size={17}/></button>
       <button type="button" className="active" aria-current="page" aria-label="个人助手" title="个人助手"><Orbit size={18}/></button>
       <button type="button" aria-label="定时任务" title="定时任务" onClick={() => onNavigate('/agent/schedules')}><CalendarClock size={17}/></button>
       <button type="button" aria-label="会话管理" title="会话管理" onClick={() => onNavigate('/agent')}><MessageSquareText size={17}/></button>
