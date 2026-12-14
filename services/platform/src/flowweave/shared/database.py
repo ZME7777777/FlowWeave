@@ -85,6 +85,8 @@ _USER_ISOLATED_TABLES = frozenset(
         "personal_assistant_profiles",
         "personal_assistant_conversations",
         "personal_assistant_signals",
+        "personal_assistant_events",
+        "personal_assistant_event_evidence",
         "personal_assistant_proposals",
         "personal_memory_search_audits",
         "model_providers",

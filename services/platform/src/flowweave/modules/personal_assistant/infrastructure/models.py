@@ -131,6 +131,79 @@ class PersonalAssistantSignal(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
 
 
+class PersonalAssistantEvent(Base):
+    """A user-owned, durable item that may later merit assistant outreach."""
+
+    __tablename__ = "personal_assistant_events"
+    __table_args__ = (
+        UniqueConstraint(
+            "owner_user_id", "event_key", name="uq_personal_assistant_event_owner_key"
+        ),
+        CheckConstraint(
+            "event_type IN ('UNRESOLVED', 'DEADLINE', 'DECISION_BLOCKER', "
+            "'TOPIC_INTEREST', 'EXTERNAL_CHANGE', 'INFORMATION_CONFLICT', "
+            "'WEEKLY_REVIEW', 'OPPORTUNITY')",
+            name="ck_personal_assistant_event_type",
+        ),
+        CheckConstraint(
+            "state IN ('OPEN', 'SNOOZED', 'RESOLVED', 'EXPIRED', 'DISMISSED')",
+            name="ck_personal_assistant_event_state",
+        ),
+        CheckConstraint(
+            "priority IN ('LOW', 'NORMAL', 'HIGH', 'URGENT')",
+            name="ck_personal_assistant_event_priority",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    owner_user_id: Mapped[str] = mapped_column(String(36), index=True)
+    event_key: Mapped[str] = mapped_column(String(200))
+    event_type: Mapped[str] = mapped_column(String(40), index=True)
+    state: Mapped[str] = mapped_column(String(20), default="OPEN", index=True)
+    priority: Mapped[str] = mapped_column(String(20), default="NORMAL")
+    confidence: Mapped[int] = mapped_column(default=0)
+    title: Mapped[str] = mapped_column(String(240))
+    summary: Mapped[str] = mapped_column(Text)
+    topic_keys_json: Mapped[list[str]] = mapped_column(JSON, default=list)
+    source_refs_json: Mapped[list[dict[str, str]]] = mapped_column(JSON, default=list)
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    follow_up_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    last_notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class PersonalAssistantEventEvidence(Base):
+    """Provenance for an event, including later governed external research."""
+
+    __tablename__ = "personal_assistant_event_evidence"
+    __table_args__ = (
+        UniqueConstraint(
+            "event_id", "evidence_key", name="uq_personal_assistant_event_evidence_key"
+        ),
+        CheckConstraint(
+            "evidence_kind IN ('CONVERSATION', 'MEMORY', 'EXTERNAL')",
+            name="ck_personal_assistant_event_evidence_kind",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    owner_user_id: Mapped[str] = mapped_column(String(36), index=True)
+    event_id: Mapped[str] = mapped_column(String(36), index=True)
+    evidence_key: Mapped[str] = mapped_column(String(200))
+    evidence_kind: Mapped[str] = mapped_column(String(20))
+    source_binding_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    source_event_id: Mapped[str | None] = mapped_column(String(200))
+    source_uri: Mapped[str | None] = mapped_column(String(2_000))
+    title: Mapped[str | None] = mapped_column(String(500))
+    excerpt: Mapped[str | None] = mapped_column(Text)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    discovered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class PersonalAssistantProposal(Base):
     """Auditable candidate outreach, created only through the governed MCP path."""
 
@@ -175,6 +248,8 @@ class PersonalMemorySearchAudit(Base):
 
 __all__ = (
     "PersonalAssistantConversation",
+    "PersonalAssistantEvent",
+    "PersonalAssistantEventEvidence",
     "PersonalAssistantProfile",
     "PersonalAssistantProposal",
     "PersonalAssistantSignal",
