@@ -182,6 +182,10 @@ def _restore_stopped_flow_node_runtime(
         sandboxes.hold_terminal_runtime_for_memory_read(
             db, runtime_session_id=binding.runtime_session_id
         )
+        # The hold must survive a later provider/reload failure.  Otherwise a
+        # generation fence rolls back both operations and terminal cleanup
+        # immediately wins the next recovery race as well.
+        db.commit()
         agent_sessions.resolve_flow_node_session_host(
             db,
             flow_run_id=binding.flow_run_id,
