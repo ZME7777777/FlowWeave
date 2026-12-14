@@ -8,6 +8,7 @@ from sqlalchemy import select
 from flowweave.modules.personal_assistant.application import proactive
 from flowweave.modules.personal_assistant.infrastructure.models import (
     PersonalAssistantEvent,
+    PersonalAssistantEventEvidence,
     PersonalAssistantProfile,
     PersonalAssistantProposal,
     PersonalAssistantSignal,
@@ -238,3 +239,45 @@ def test_reconcile_event_pool_ignores_low_priority_events(db_session_factory, mo
         db.commit()
         with tenant_bypass():
             assert db.scalar(select(PersonalAssistantProposal)) is None
+
+
+def test_topic_interest_requires_three_distinct_conversation_evidence(
+    db_session_factory, monkeypatch
+) -> None:
+    enqueued: list[str] = []
+    monkeypatch.setattr(
+        proactive, "enqueue", lambda _db, **kwargs: enqueued.append(kwargs["aggregate_id"])
+    )
+    with db_session_factory() as db:
+        with tenant_user(USER_USER_ID):
+            event = _due_event()
+            event.event_type = "TOPIC_INTEREST"
+            db.add(event)
+            db.flush()
+            for number in range(2):
+                db.add(
+                    PersonalAssistantEventEvidence(
+                        owner_user_id=USER_USER_ID,
+                        event_id=event.id,
+                        evidence_key=f"conversation:topic-{number}",
+                        evidence_kind="CONVERSATION",
+                        source_binding_id=f"binding-{number}",
+                    )
+                )
+            db.commit()
+        with tenant_bypass():
+            assert proactive.reconcile_event_pool(db) == 0
+            db.add(
+                PersonalAssistantEventEvidence(
+                    owner_user_id=USER_USER_ID,
+                    event_id=event.id,
+                    evidence_key="conversation:topic-3",
+                    evidence_kind="CONVERSATION",
+                    source_binding_id="binding-3",
+                )
+            )
+            db.flush()
+            assert proactive.reconcile_event_pool(db) == 1
+        db.commit()
+
+    assert len(enqueued) == 1

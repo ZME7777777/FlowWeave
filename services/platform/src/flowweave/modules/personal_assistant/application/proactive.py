@@ -7,7 +7,7 @@ from typing import Literal
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, distinct, func, or_, select
 from sqlalchemy.orm import Session
 
 from flowweave.modules.agent_sessions.application import conversations
@@ -16,6 +16,7 @@ from flowweave.modules.personal_assistant.application.service import _profile
 from flowweave.modules.personal_assistant.infrastructure.models import (
     PersonalAssistantConversation,
     PersonalAssistantEvent,
+    PersonalAssistantEventEvidence,
     PersonalAssistantProposal,
     PersonalAssistantSignal,
 )
@@ -226,6 +227,8 @@ def reconcile_event_pool(db: Session, *, limit: int = 20) -> int:
     )
     queued = 0
     for event in events:
+        if not _has_sufficient_evidence(db, event):
+            continue
         if event.state == "SNOOZED":
             event.state = "OPEN"
             event.last_action_reason = "snooze_elapsed"
@@ -269,6 +272,41 @@ def reconcile_event_pool(db: Session, *, limit: int = 20) -> int:
         )
         queued += 1
     return queued
+
+
+def _has_sufficient_evidence(db: Session, event: PersonalAssistantEvent) -> bool:
+    """Require corroboration before topic or external research outreach.
+
+    A single conversation may form a useful private event, but recurring
+    interests should only interrupt the user after three distinct
+    conversations.  External-change and opportunity messages additionally
+    require an audited external source; the platform never treats model text
+    as evidence that an internet change occurred.
+    """
+
+    if event.event_type in {"EXTERNAL_CHANGE", "OPPORTUNITY"}:
+        return (
+            db.scalar(
+                select(func.count())
+                .select_from(PersonalAssistantEventEvidence)
+                .where(
+                    PersonalAssistantEventEvidence.event_id == event.id,
+                    PersonalAssistantEventEvidence.owner_user_id == event.owner_user_id,
+                    PersonalAssistantEventEvidence.evidence_kind == "EXTERNAL",
+                )
+            )
+            or 0
+        ) > 0
+    if event.event_type != "TOPIC_INTEREST":
+        return True
+    distinct_bindings = db.scalar(
+        select(func.count(distinct(PersonalAssistantEventEvidence.source_binding_id))).where(
+            PersonalAssistantEventEvidence.event_id == event.id,
+            PersonalAssistantEventEvidence.owner_user_id == event.owner_user_id,
+            PersonalAssistantEventEvidence.evidence_kind == "CONVERSATION",
+        )
+    )
+    return (distinct_bindings or 0) >= 3
 
 
 def _event_dedupe_key(event: PersonalAssistantEvent) -> str:
