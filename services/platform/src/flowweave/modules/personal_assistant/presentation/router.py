@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Annotated, Literal
 from uuid import uuid4
 
@@ -39,6 +40,11 @@ class PersonalAssistantConversationCreateWrite(_Write):
     model_provider_id: str | None = Field(default=None, min_length=1, max_length=36)
 
 
+class PersonalAssistantEventActionWrite(_Write):
+    action: Literal["RESOLVE", "DISMISS", "SNOOZE", "REOPEN"]
+    snooze_until: datetime | None = None
+
+
 @router.get("/personal-assistant/memories")
 async def get_personal_assistant_memories(
     container: ContainerDep,
@@ -76,6 +82,34 @@ async def put_personal_assistant_profile(
 @router.get("/personal-assistant/conversations")
 async def get_personal_assistant_conversations(db: Db) -> dict[str, object]:
     return await run_sync(db, service.list_conversations)
+
+
+@router.get("/personal-assistant/events")
+async def get_personal_assistant_events(
+    db: Db,
+    state: Literal["OPEN", "SNOOZED", "RESOLVED", "EXPIRED", "DISMISSED"] | None = None,
+) -> dict[str, object]:
+    return await run_sync(db, lambda session: service.list_events(session, state=state))
+
+
+@router.get("/personal-assistant/events/{event_id}/evidence")
+async def get_personal_assistant_event_evidence(event_id: str, db: Db) -> dict[str, object]:
+    return await run_sync(db, lambda session: service.event_evidence(session, event_id))
+
+
+@router.post("/personal-assistant/events/{event_id}/actions")
+async def post_personal_assistant_event_action(
+    event_id: str, payload: PersonalAssistantEventActionWrite, db: Db
+) -> dict[str, object]:
+    return await run_sync(
+        db,
+        lambda session: service.apply_event_action(
+            session,
+            event_id=event_id,
+            action=payload.action,
+            snooze_until=payload.snooze_until,
+        ),
+    )
 
 
 @router.get("/personal-assistant/session-conversations")

@@ -209,24 +209,30 @@ def reconcile_event_pool(db: Session, *, limit: int = 20) -> int:
         db.scalars(
             select(PersonalAssistantEvent)
             .where(
-                PersonalAssistantEvent.state == "OPEN",
+                PersonalAssistantEvent.state.in_(("OPEN", "SNOOZED")),
                 PersonalAssistantEvent.priority.in_(_DELIVERABLE_PRIORITIES),
-                PersonalAssistantEvent.last_notified_at.is_(None),
                 or_(
-                    PersonalAssistantEvent.follow_up_after <= current,
+                    PersonalAssistantEvent.next_action_at <= current,
                     and_(
-                        PersonalAssistantEvent.follow_up_after.is_(None),
-                        PersonalAssistantEvent.due_at <= current,
+                        PersonalAssistantEvent.next_action_at.is_(None),
+                        PersonalAssistantEvent.follow_up_after <= current,
                     ),
                 ),
             )
-            .order_by(PersonalAssistantEvent.due_at, PersonalAssistantEvent.follow_up_after)
+            .order_by(PersonalAssistantEvent.next_action_at, PersonalAssistantEvent.due_at)
             .limit(limit)
             .with_for_update(skip_locked=True)
         )
     )
     queued = 0
     for event in events:
+        if event.state == "SNOOZED":
+            event.state = "OPEN"
+            event.last_action_reason = "snooze_elapsed"
+        if event.next_action_at is None:
+            # Backfill compatibility for events written before lifecycle
+            # scheduling was introduced.
+            event.next_action_at = event.follow_up_after or event.due_at
         pending = db.scalar(
             select(PersonalAssistantProposal.id).where(
                 PersonalAssistantProposal.event_id == event.id,
@@ -273,7 +279,7 @@ def _event_dedupe_key(event: PersonalAssistantEvent) -> str:
     creating a new suppressed proposal every reconciliation cycle.
     """
 
-    action_at = event.follow_up_after or event.due_at or event.updated_at
+    action_at = event.next_action_at or event.updated_at
     return f"event:{event.id}:{action_at.isoformat()}"
 
 
@@ -348,6 +354,20 @@ def _next_event_attempt_at(
     return current + timedelta(hours=1)
 
 
+def _next_deadline_stage_at(
+    event: PersonalAssistantEvent, delivered_at: datetime
+) -> datetime | None:
+    """Advance a deadline through 24-hour, 2-hour and due-time notices."""
+
+    if event.due_at is None:
+        return None
+    candidates = (event.due_at - timedelta(hours=2), event.due_at)
+    for candidate in candidates[event.notification_stage :]:
+        if candidate > delivered_at:
+            return candidate
+    return None
+
+
 def deliver_proposal(db: Session, proposal_id: str) -> None:
     """Use a formal OpenHands turn after policy approval, never synthesize a message row."""
 
@@ -366,6 +386,8 @@ def deliver_proposal(db: Session, proposal_id: str) -> None:
             event = db.get(PersonalAssistantEvent, proposal.event_id)
             if event is not None and event.owner_user_id == proposal.owner_user_id:
                 event.follow_up_after = _next_event_attempt_at(db, proposal, reason)
+                event.next_action_at = event.follow_up_after
+                event.last_action_reason = f"deferred:{reason}"
         return
     profile = _profile(db, proposal.owner_user_id)
     if not profile.default_model_provider_id:
@@ -444,6 +466,13 @@ def deliver_proposal(db: Session, proposal_id: str) -> None:
         if event is not None and event.owner_user_id == proposal.owner_user_id:
             event.last_notified_at = proposal.delivered_at
             event.follow_up_after = None
+            if event.event_type == "DEADLINE":
+                event.notification_stage += 1
+                event.next_action_at = _next_deadline_stage_at(event, proposal.delivered_at)
+                event.last_action_reason = "deadline_notice"
+            else:
+                event.next_action_at = None
+                event.last_action_reason = "notified"
 
 
 __all__ = (

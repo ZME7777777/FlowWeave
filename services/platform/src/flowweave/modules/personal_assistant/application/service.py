@@ -13,9 +13,15 @@ from sqlalchemy.orm import Session
 from flowweave.modules.agent_sessions.application import conversations
 from flowweave.modules.agent_sessions.infrastructure.models import AgentConversationBinding
 from flowweave.modules.model_providers.infrastructure.models import ModelProvider
-from flowweave.modules.personal_assistant.application import hindsight, memory_integration
+from flowweave.modules.personal_assistant.application import (
+    event_pool,
+    hindsight,
+    memory_integration,
+)
 from flowweave.modules.personal_assistant.infrastructure.models import (
     PersonalAssistantConversation,
+    PersonalAssistantEvent,
+    PersonalAssistantEventEvidence,
     PersonalAssistantProfile,
     PersonalMemorySearchAudit,
 )
@@ -320,12 +326,106 @@ def list_memories(
     return {"items": memories, "total": result.get("total", len(memories))}
 
 
+def _event_projection(item: PersonalAssistantEvent) -> dict[str, Any]:
+    return {
+        "id": item.id,
+        "event_key": item.event_key,
+        "event_type": item.event_type,
+        "state": item.state,
+        "priority": item.priority,
+        "confidence": item.confidence,
+        "title": item.title,
+        "summary": item.summary,
+        "topic_keys": item.topic_keys_json,
+        "due_at": item.due_at.isoformat() if item.due_at else None,
+        "next_action_at": item.next_action_at.isoformat() if item.next_action_at else None,
+        "last_notified_at": item.last_notified_at.isoformat() if item.last_notified_at else None,
+        "last_action_reason": item.last_action_reason,
+        "updated_at": item.updated_at.isoformat(),
+    }
+
+
+def list_events(db: Session, *, state: str | None = None) -> dict[str, Any]:
+    query = select(PersonalAssistantEvent).where(
+        PersonalAssistantEvent.owner_user_id == current_user_id()
+    )
+    if state is not None:
+        query = query.where(PersonalAssistantEvent.state == state)
+    items = list(
+        db.scalars(
+            query.order_by(
+                PersonalAssistantEvent.next_action_at.asc().nullslast(),
+                PersonalAssistantEvent.updated_at.desc(),
+            )
+        )
+    )
+    return {"items": [_event_projection(item) for item in items]}
+
+
+def event_evidence(db: Session, event_id: str) -> dict[str, Any]:
+    owner_user_id = current_user_id()
+    event = db.scalar(
+        select(PersonalAssistantEvent).where(
+            PersonalAssistantEvent.id == event_id,
+            PersonalAssistantEvent.owner_user_id == owner_user_id,
+        )
+    )
+    if event is None:
+        raise not_found("personal_assistant_event", event_id)
+    items = list(
+        db.scalars(
+            select(PersonalAssistantEventEvidence)
+            .where(
+                PersonalAssistantEventEvidence.event_id == event_id,
+                PersonalAssistantEventEvidence.owner_user_id == owner_user_id,
+            )
+            .order_by(PersonalAssistantEventEvidence.discovered_at.desc())
+        )
+    )
+    return {
+        "items": [
+            {
+                "id": item.id,
+                "kind": item.evidence_kind,
+                "binding_id": item.source_binding_id,
+                "event_id": item.source_event_id,
+                "uri": item.source_uri,
+                "title": item.title,
+                "excerpt": item.excerpt,
+                "published_at": item.published_at.isoformat() if item.published_at else None,
+                "discovered_at": item.discovered_at.isoformat(),
+            }
+            for item in items
+        ]
+    }
+
+
+def apply_event_action(
+    db: Session,
+    *,
+    event_id: str,
+    action: event_pool.EventAction,
+    snooze_until: datetime | None = None,
+) -> dict[str, Any]:
+    item = event_pool.apply_action(
+        db,
+        owner_user_id=current_user_id(),
+        event_id=event_id,
+        action=action,
+        snooze_until=snooze_until,
+    )
+    return _event_projection(item)
+
+
 __all__ = (
     "attach_conversation",
+    "apply_event_action",
     "create_conversation",
+    "event_evidence",
     "get_profile",
     "list_memories",
     "list_conversations",
+    "list_events",
     "require_conversation",
     "session_conversation_page",
     "update_profile",
