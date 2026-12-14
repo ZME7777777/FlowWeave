@@ -5651,8 +5651,12 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     : host.conversationPath(bindingId), [host, scheduleRoute]);
   useEffect(() => {
     if (scheduleRoute) setAgentWorkspaceView('schedules');
-    else if (pathname.startsWith('/agent/conversations/')) setAgentWorkspaceView('home');
-  }, [pathname, scheduleRoute]);
+    // A scoped host, such as Personal Assistant, has a different route prefix
+    // from the default Agent Workspace. Use its parsed binding identity rather
+    // than the global `/agent/conversations` prefix so a retained workbench
+    // cannot keep showing the schedules panel after a conversation switch.
+    else if (routeBindingId) setAgentWorkspaceView('home');
+  }, [routeBindingId, scheduleRoute]);
   const homeRouteBeforeInternalNavigation = useRef<string | undefined>(undefined);
   const draftHomeRoute = conversationDraft?.workDirectoryId
     ? `${host.rootPath}?draft_work_directory_id=${encodeURIComponent(conversationDraft.workDirectoryId)}`
