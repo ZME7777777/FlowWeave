@@ -20,6 +20,7 @@ test('personal assistant settings expose private profile and memory library', as
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ items: [], total: 0 }) });
     }
     if (path.endsWith('/model-providers')) return route.fulfill({ contentType: 'application/json', body: '[]' });
+    if (path.endsWith('/cases')) return route.fulfill({ contentType: 'application/json', body: '[]' });
     return route.fulfill({ contentType: 'application/json', body: '{}' });
   });
 
@@ -29,7 +30,7 @@ test('personal assistant settings expose private profile and memory library', as
   await page.getByRole('button', { name: '进入工作空间' }).click();
 
   await page.getByRole('button', { name: '账户与设置' }).click();
-  await page.getByRole('menuitem', { name: '个人助手与记忆' }).click();
+  await page.getByRole('menuitem', { name: '记忆管理' }).click();
   await expect(page.getByRole('main', { name: '个人助手与记忆' })).toBeVisible();
   await expect(page.getByRole('heading', { name: '助手配置' })).toBeVisible();
   await page.getByRole('button', { name: '记忆库' }).click();
