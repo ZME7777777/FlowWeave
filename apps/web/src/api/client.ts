@@ -574,6 +574,8 @@ export const api = {
   personalAssistantProfile: () => request<import('../types').PersonalAssistantProfile>('/personal-assistant/profile'),
   updatePersonalAssistantProfile: (body: Partial<import('../types').PersonalAssistantProfile>) =>
     request<import('../types').PersonalAssistantProfile>('/personal-assistant/profile', json('PUT', body)),
+  backfillPersonalAssistantEvents: () =>
+    request<{ queued: number }>('/personal-assistant/events/historical-backfill', json('POST')),
   personalAssistantMemories: (params: { query?: string; state?: 'valid' | 'invalidated'; fact_type?: 'world' | 'experience' | 'observation'; semantic?: boolean }) => {
     const query = new URLSearchParams();
     if (params.query) query.set('query', params.query);

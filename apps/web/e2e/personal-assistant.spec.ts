@@ -19,6 +19,9 @@ test('personal assistant settings expose private profile and memory library', as
     if (path.endsWith('/personal-assistant/memories')) {
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ items: [], total: 0 }) });
     }
+    if (path.endsWith('/personal-assistant/events/historical-backfill')) {
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ queued: 12 }) });
+    }
     if (path.endsWith('/model-providers')) return route.fulfill({ contentType: 'application/json', body: '[]' });
     if (path.endsWith('/cases')) return route.fulfill({ contentType: 'application/json', body: '[]' });
     return route.fulfill({ contentType: 'application/json', body: '{}' });
@@ -37,4 +40,6 @@ test('personal assistant settings expose private profile and memory library', as
   await page.getByRole('button', { name: '记忆库' }).click();
   await expect(page.getByRole('heading', { name: '记忆库' })).toBeVisible();
   await expect(page.getByLabel('搜索个人记忆')).toBeVisible();
+  await page.getByRole('button', { name: '分析历史会话' }).click();
+  await expect(page.getByText('已加入 12 条历史会话，系统将逐步评估。')).toBeVisible();
 });
