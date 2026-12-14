@@ -138,12 +138,20 @@ render_snapshot() {
   local snapshot="$1"
   local total=0
   local synced=0
+  local synced_with_recheck_error=0
   local line
 
   while IFS= read -r line; do
     case "$line" in
       TOTAL=*) total="${line#TOTAL=}" ;;
-      LEDGER=SYNCED:-:*) synced="${line##*:}" ;;
+      LEDGER=SYNCED:*)
+        local count="${line##*:}"
+        if [[ "$count" =~ ^[0-9]+$ ]]; then
+          synced=$((synced + count))
+          [[ "$line" == "LEDGER=SYNCED:-:"* ]] || \
+            synced_with_recheck_error=$((synced_with_recheck_error + count))
+        fi
+        ;;
     esac
   done <<<"$snapshot"
 
@@ -157,6 +165,10 @@ render_snapshot() {
   if [[ "$total" =~ ^[0-9]+$ && "$synced" =~ ^[0-9]+$ && "$total" -gt 0 ]]; then
     awk -v synced="$synced" -v total="$total" \
       'BEGIN { printf "\n进度：%d / %d（%.1f%%）\n", synced, total, synced * 100 / total }'
+    if ((synced_with_recheck_error > 0)); then
+      printf '其中 %d 条已完成写入；其后例行复读暂不可用，待后续自动复查。\n' \
+        "$synced_with_recheck_error"
+    fi
   fi
   printf '\n每 %s 秒刷新一次。按 Ctrl-C 停止。\n' "$interval_seconds"
 }
