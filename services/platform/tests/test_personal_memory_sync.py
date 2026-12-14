@@ -364,6 +364,30 @@ def test_memory_claims_never_synced_bindings_before_due_checkpoints(db_session_f
     assert claims == (memory_sync.MemorySyncClaim(pending_initial.id, USER_USER_ID),)
 
 
+def test_memory_claims_only_one_binding_per_runtime(db_session_factory) -> None:
+    with db_session_factory() as db:
+        with tenant_user(USER_USER_ID):
+            same_runtime_first = _binding(
+                owner_user_id=USER_USER_ID, identity="shared-runtime-first"
+            )
+            same_runtime_second = _binding(
+                owner_user_id=USER_USER_ID, identity="shared-runtime-second"
+            )
+            same_runtime_second.runtime_session_id = same_runtime_first.runtime_session_id
+            different_runtime = _binding(owner_user_id=USER_USER_ID, identity="other-runtime")
+            db.add_all((same_runtime_first, same_runtime_second, different_runtime))
+            db.commit()
+
+        with tenant_bypass():
+            claims = memory_sync.claim_due_bindings(db, interval_seconds=60, limit=2)
+        db.commit()
+
+    claimed_ids = {claim.binding_id for claim in claims}
+    assert len(claimed_ids) == 2
+    assert different_runtime.id in claimed_ids
+    assert len({same_runtime_first.id, same_runtime_second.id} & claimed_ids) == 1
+
+
 def test_memory_failure_keeps_existing_success_visible(db_session_factory) -> None:
     with db_session_factory() as db:
         with tenant_user(USER_USER_ID):

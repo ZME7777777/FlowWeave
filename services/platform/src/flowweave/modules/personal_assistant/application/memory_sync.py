@@ -58,9 +58,21 @@ class MemoryTranscript:
 def claim_due_bindings(
     db: Session, *, interval_seconds: int, limit: int
 ) -> tuple[MemorySyncClaim, ...]:
-    """Claim a bounded page before external reads, without holding it open."""
+    """Claim a bounded, Runtime-distinct page before external reads.
+
+    Formal history reads are protected by a per-Runtime bulkhead.  A FlowRun
+    can have several node bindings in the same stopped Runtime, so admitting
+    all of them into one Worker pass makes its own recovery reads contend with
+    each other.  Inspect a small priority-ordered candidate window and claim
+    at most one binding per Runtime.  The short claim transaction is committed
+    before any Runtime or Hindsight call.
+    """
 
     current = now()
+    # The window is deliberately wider than the requested page: the first
+    # several retry rows can belong to the same FlowRun Runtime.  It remains
+    # bounded so claim locking never grows with the complete history backlog.
+    candidate_limit = max(limit, limit * 8)
     rows = list(
         db.execute(
             select(AgentConversationBinding, PersonalMemorySyncState)
@@ -102,12 +114,19 @@ def claim_due_bindings(
                 AgentConversationBinding.created_at,
                 AgentConversationBinding.id,
             )
-            .limit(limit)
+            .limit(candidate_limit)
             .with_for_update(of=AgentConversationBinding, skip_locked=True)
         )
     )
     claimed: list[MemorySyncClaim] = []
+    claimed_runtime_ids: set[str] = set()
     for binding, state in rows:
+        # A binding without a Runtime identity is still safe to process on its
+        # own.  A non-empty Runtime identity is the formal-read contention
+        # boundary, including preserved terminal FlowRun Runtimes.
+        runtime_session_id = binding.runtime_session_id
+        if runtime_session_id and runtime_session_id in claimed_runtime_ids:
+            continue
         if state is None:
             state = PersonalMemorySyncState(
                 owner_user_id=binding.owner_user_id,
@@ -117,6 +136,10 @@ def claim_due_bindings(
             db.add(state)
         state.sync_after = current + timedelta(seconds=interval_seconds)
         claimed.append(MemorySyncClaim(binding.id, binding.owner_user_id))
+        if runtime_session_id:
+            claimed_runtime_ids.add(runtime_session_id)
+        if len(claimed) == limit:
+            break
     db.flush()
     return tuple(claimed)
 

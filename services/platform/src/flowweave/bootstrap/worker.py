@@ -724,10 +724,10 @@ class TaskWorker:
         try:
             transcript = await self._read_personal_memory_transcript(sync_claim)
         except Exception as exc:
+            code = exc.code if isinstance(exc, DomainError) else type(exc).__name__
             logger.warning(
-                "Personal memory read deferred binding_id=%s error=%s",
-                sync_claim.binding_id,
-                type(exc).__name__,
+                "Personal memory read deferred code=%s",
+                code,
             )
             await self._record_personal_memory_result(sync_claim, None, exc)
             return False
@@ -736,10 +736,10 @@ class TaskWorker:
         except Exception as exc:
             # Do not log a response body, endpoint, document content, or
             # credentials. The retry ledger contains only a stable code.
+            code = exc.code if isinstance(exc, DomainError) else type(exc).__name__
             logger.warning(
-                "Personal memory retain deferred binding_id=%s error=%s",
-                sync_claim.binding_id,
-                type(exc).__name__,
+                "Personal memory retain deferred code=%s",
+                code,
             )
             await self._record_personal_memory_result(sync_claim, None, exc)
             return False
