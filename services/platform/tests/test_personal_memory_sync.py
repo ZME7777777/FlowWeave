@@ -277,46 +277,46 @@ def test_memory_sync_uses_hindsight_append_for_incremental_transcripts(
     assert captured[0].update_mode == "append"
 
 
-def test_memory_sync_restores_only_an_existing_stopped_flow_node_runtime(
-    db_session_factory, monkeypatch
+def test_shared_flow_node_memory_is_removed_from_hindsight_and_outreach(
+    db_session_factory, settings, monkeypatch
 ) -> None:
     with db_session_factory() as db:
         with tenant_user(USER_USER_ID):
-            binding = _binding(owner_user_id=USER_USER_ID, identity="stopped-flow-node")
+            binding = _binding(owner_user_id=USER_USER_ID, identity="shared-flow-node")
             binding.host_kind = "FLOW_NODE"
             binding.flow_run_id = "flow-run"
             binding.node_attempt_id = "node-attempt"
             db.add(binding)
+            db.flush()
+            state = PersonalMemorySyncState(
+                owner_user_id=USER_USER_ID,
+                binding_id=binding.id,
+                document_id=f"flowweave-conversation-{binding.id}",
+                state="SYNCED",
+            )
+            signal = PersonalAssistantSignal(
+                owner_user_id=USER_USER_ID,
+                source_binding_id=binding.id,
+                source_event_id="formal-event",
+                signal_type="MEMORY_UPDATED",
+                dedupe_key=f"memory-sync:{binding.id}:formal-event",
+            )
+            db.add_all((state, signal))
             db.commit()
-
-        restored: list[tuple[str, str, bool, bool]] = []
-        held: list[str] = []
-        handle = RuntimeHandle(job_id="job", conversation_id="conversation")
-
-        class AgentSessions:
-            @staticmethod
-            def resolve_flow_node_session_host(
-                _db, *, flow_run_id, attempt_id, require_start_permission, ensure_startable_runtime
-            ):
-                restored.append(
-                    (flow_run_id, attempt_id, require_start_permission, ensure_startable_runtime)
-                )
-
-        class Sandboxes:
-            @staticmethod
-            def hold_terminal_runtime_for_memory_read(_db, *, runtime_session_id):
-                held.append(runtime_session_id)
-
-        monkeypatch.setattr(memory_sync, "agent_sessions", AgentSessions)
-        monkeypatch.setattr(memory_sync, "sandboxes", Sandboxes)
-        monkeypatch.setattr(memory_sync, "resolve_handle", lambda _db, _id: handle)
-
+        deleted: list[tuple[str, str]] = []
+        monkeypatch.setattr(
+            hindsight,
+            "delete_document",
+            lambda _settings, bank_id, document_id: deleted.append((bank_id, document_id)),
+        )
         with tenant_bypass():
-            restored_handle = memory_sync._restore_stopped_flow_node_runtime(db, binding)
+            assert memory_sync.purge_shared_flow_node_memory(db, settings) == 1
+        db.commit()
+        with tenant_bypass():
+            assert db.get(PersonalMemorySyncState, state.id) is None
+            assert db.get(PersonalAssistantSignal, signal.id) is None
 
-    assert restored_handle == handle
-    assert held == [binding.runtime_session_id]
-    assert restored == [("flow-run", "node-attempt", False, True)]
+    assert deleted == [(f"flowweave-user-{USER_USER_ID}", state.document_id)]
 
 
 def test_memory_claims_archived_and_provisioning_bindings(db_session_factory) -> None:
@@ -337,6 +337,25 @@ def test_memory_claims_archived_and_provisioning_bindings(db_session_factory) ->
         (archived.id, USER_USER_ID),
         (provisioning.id, USER_USER_ID),
     }
+
+
+def test_memory_claims_exclude_shared_flow_run_node_conversations(db_session_factory) -> None:
+    with db_session_factory() as db:
+        with tenant_user(USER_USER_ID):
+            personal = _binding(owner_user_id=USER_USER_ID, identity="personal")
+            flow_node = _binding(owner_user_id=USER_USER_ID, identity="flow-node")
+            flow_node.host_kind = "FLOW_NODE"
+            flow_node.workspace_id = None
+            flow_node.flow_run_id = "flow-run"
+            flow_node.node_attempt_id = "node-attempt"
+            db.add_all((personal, flow_node))
+            db.commit()
+
+        with tenant_bypass():
+            claims = memory_sync.claim_due_bindings(db, interval_seconds=60, limit=10)
+        db.commit()
+
+    assert claims == (memory_sync.MemorySyncClaim(personal.id, USER_USER_ID),)
 
 
 def test_memory_claims_never_synced_bindings_before_due_checkpoints(db_session_factory) -> None:

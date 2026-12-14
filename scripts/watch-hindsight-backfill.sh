@@ -114,7 +114,7 @@ FROM agent_conversation_bindings
 WHERE lifecycle IN (
   chr(65)||chr(67)||chr(84)||chr(73)||chr(86)||chr(69),
   chr(80)||chr(82)||chr(79)||chr(86)||chr(73)||chr(83)||chr(73)||chr(79)||chr(78)||chr(73)||chr(78)||chr(71)
-);
+) AND host_kind = chr(65)||chr(71)||chr(69)||chr(78)||chr(84)||chr(95)||chr(87)||chr(79)||chr(82)||chr(75)||chr(83)||chr(80)||chr(65)||chr(67)||chr(69);
 
 SELECT chr(76)||chr(69)||chr(68)||chr(71)||chr(69)||chr(82)||chr(61)
   || COALESCE(s.state, chr(78)||chr(79)||chr(78)||chr(69))
@@ -126,7 +126,7 @@ LEFT JOIN personal_memory_sync_states s
 WHERE b.lifecycle IN (
   chr(65)||chr(67)||chr(84)||chr(73)||chr(86)||chr(69),
   chr(80)||chr(82)||chr(79)||chr(86)||chr(73)||chr(83)||chr(73)||chr(79)||chr(78)||chr(73)||chr(78)||chr(71)
-)
+) AND b.host_kind = chr(65)||chr(71)||chr(69)||chr(78)||chr(84)||chr(95)||chr(87)||chr(79)||chr(82)||chr(75)||chr(83)||chr(80)||chr(65)||chr(67)||chr(69)
 GROUP BY s.state, s.last_error_code
 ORDER BY s.state, s.last_error_code;
 "

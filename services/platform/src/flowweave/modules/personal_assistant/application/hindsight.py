@@ -82,6 +82,27 @@ def retain(settings: Settings, document: HindsightDocument) -> None:
         raise _request_error("retain", exc) from exc
 
 
+def delete_document(settings: Settings, bank_id: str, document_id: str) -> None:
+    """Delete one derived source document.
+
+    Hindsight derives memories from documents asynchronously.  Removing the
+    source document is therefore the only safe way to revoke a conversation
+    from a user's memory bank.  A missing document is already the desired,
+    idempotent state and is treated as success.
+    """
+
+    try:
+        with httpx.Client(timeout=httpx.Timeout(connect=5, read=30, write=10, pool=5)) as client:
+            response = client.delete(
+                _bank_url(settings, bank_id, f"/documents/{quote(document_id, safe='')}"),
+                headers=_headers(settings),
+            )
+            if response.status_code != 404:
+                response.raise_for_status()
+    except httpx.HTTPError as exc:
+        raise _request_error("delete", exc) from exc
+
+
 def list_memories(
     settings: Settings,
     bank_id: str,
@@ -141,4 +162,11 @@ def recall(
     return result if isinstance(result, dict) else {"results": []}
 
 
-__all__ = ("HindsightDocument", "configured", "list_memories", "recall", "retain")
+__all__ = (
+    "HindsightDocument",
+    "configured",
+    "delete_document",
+    "list_memories",
+    "recall",
+    "retain",
+)

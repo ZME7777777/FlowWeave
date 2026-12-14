@@ -770,6 +770,14 @@ class TaskWorker:
 
         if not personal_hindsight.configured(self.container.settings):
             return 0
+        async with self.container.database.session() as session:
+            with tenant_bypass():
+                await session.run_sync(
+                    lambda db: memory_sync.purge_shared_flow_node_memory(
+                        db, self.container.settings
+                    )
+                )
+            await session.commit()
         synchronized = self._collect_personal_memory_results()
         capacity = max(
             0,

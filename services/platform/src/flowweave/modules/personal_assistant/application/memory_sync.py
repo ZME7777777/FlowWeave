@@ -14,11 +14,10 @@ from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import timedelta
 
-from sqlalchemy import case, or_, select
+from sqlalchemy import case, delete, or_, select, update
 from sqlalchemy.orm import Session
 
 from flowweave.bootstrap.settings import Settings
-from flowweave.modules.agent_sessions import public as agent_sessions
 from flowweave.modules.agent_sessions.application.event_branch import complete_active_branch
 from flowweave.modules.agent_sessions.application.usage_reconciliation import resolve_handle
 from flowweave.modules.agent_sessions.infrastructure.models import AgentConversationBinding
@@ -27,14 +26,14 @@ from flowweave.modules.personal_assistant.infrastructure.models import (
     PersonalAssistantSignal,
     PersonalMemorySyncState,
 )
-from flowweave.modules.sandboxes import public as sandboxes
 from flowweave.modules.users.application.security import tenant_user
-from flowweave.runtime.base import RuntimeEvent, RuntimeHandle
+from flowweave.runtime.base import RuntimeEvent
 from flowweave.runtime.dependencies import get_runtime
 from flowweave.shared.database import now
 from flowweave.shared.errors import DomainError
 
 _MEMORY_MESSAGE_SOURCES = frozenset({"user", "human", "agent", "assistant"})
+_PERSONAL_MEMORY_HOST_KIND = "AGENT_WORKSPACE"
 _INTERNAL_MESSAGE = re.compile(r"^\s*\[FLOWWEAVE_[A-Z0-9_]+\](?:\r?\n|$)")
 _APPENDED_PROTOCOL = re.compile(r"\n\s*---FLOWWEAVE_MESSAGE_CONTEXT_V\d+---\n", re.DOTALL)
 
@@ -60,12 +59,12 @@ def claim_due_bindings(
 ) -> tuple[MemorySyncClaim, ...]:
     """Claim a bounded, Runtime-distinct page before external reads.
 
-    Formal history reads are protected by a per-Runtime bulkhead.  A FlowRun
-    can have several node bindings in the same stopped Runtime, so admitting
-    all of them into one Worker pass makes its own recovery reads contend with
-    each other.  Inspect a small priority-ordered candidate window and claim
-    at most one binding per Runtime.  The short claim transaction is committed
-    before any Runtime or Hindsight call.
+    Personal memory is restricted to the current user's Agent Workspace
+    conversations. FlowRun node conversations are shared execution records,
+    not personal-assistant input. Formal history reads are protected by a
+    per-Runtime bulkhead, so inspect a small priority-ordered candidate window
+    and claim at most one binding per Runtime. The short claim transaction is
+    committed before any Runtime or Hindsight call.
     """
 
     current = now()
@@ -83,11 +82,12 @@ def claim_due_bindings(
             )
             .where(
                 # Archival is a presentation state (`archived_at`), not a
-                # retention decision. Every persisted conversation remains a
-                # memory candidate until its binding is actually deleted.
+                # retention decision. Every persisted *personal* conversation
+                # remains a memory candidate until its binding is deleted.
                 # Provisioning bindings receive an empty checkpoint until
                 # their first formal message arrives, so they do not fall
                 # outside an initial full-history backfill.
+                AgentConversationBinding.host_kind == _PERSONAL_MEMORY_HOST_KIND,
                 AgentConversationBinding.lifecycle.in_(("ACTIVE", "PROVISIONING")),
                 or_(
                     PersonalMemorySyncState.id.is_(None),
@@ -187,51 +187,6 @@ def _message_lines(events: Iterable[RuntimeEvent]) -> tuple[list[str], str | Non
     return lines, occurred_at
 
 
-def _restore_stopped_flow_node_runtime(
-    db: Session, binding: AgentConversationBinding
-) -> RuntimeHandle:
-    """Restore a terminal node Runtime only to read its existing conversation.
-
-    FlowRun terminal cleanup reclaims compute while retaining the immutable
-    workspace and OpenHands persistence.  The existing node-workbench recovery
-    path can safely re-provision that same Runtime for a read-only existing
-    conversation.  It deliberately grants no message, run, or node-control
-    permission.  We use it only after the regular authorized handle lookup
-    reports that a FLOW_NODE Runtime is stopped.
-    """
-
-    if binding.host_kind != "FLOW_NODE" or not binding.flow_run_id or not binding.node_attempt_id:
-        raise DomainError(
-            "RUNTIME_SESSION_NOT_ACTIVE",
-            "The Conversation Runtime is not active for memory synchronization",
-            409,
-            {"binding_id": binding.id},
-        )
-    with tenant_user(binding.owner_user_id):
-        # Claim the short read-only window before provisioning.  Otherwise the
-        # terminal Runtime stop recovery can observe the revived generation
-        # and tear it down while OpenHands reloads the preserved conversation.
-        sandboxes.hold_terminal_runtime_for_memory_read(
-            db, runtime_session_id=binding.runtime_session_id
-        )
-        # The hold must survive a later provider/reload failure.  Otherwise a
-        # generation fence rolls back both operations and terminal cleanup
-        # immediately wins the next recovery race as well.
-        db.commit()
-        agent_sessions.resolve_flow_node_session_host(
-            db,
-            flow_run_id=binding.flow_run_id,
-            attempt_id=binding.node_attempt_id,
-            require_start_permission=False,
-            ensure_startable_runtime=True,
-        )
-        # Runtime provisioning is a control-plane write. The active-generation
-        # fence must be durable before the subsequent Runtime read reloads the
-        # preserved OpenHands Conversation.
-        db.commit()
-        return resolve_handle(db, binding.id)
-
-
 def read_transcript(db: Session, claim: MemorySyncClaim) -> MemoryTranscript:
     """Read only newly appended formal messages, with a branch-safe fallback.
 
@@ -246,16 +201,12 @@ def read_transcript(db: Session, claim: MemorySyncClaim) -> MemoryTranscript:
     if (
         binding is None
         or binding.owner_user_id != claim.owner_user_id
+        or binding.host_kind != _PERSONAL_MEMORY_HOST_KIND
         or binding.lifecycle != "ACTIVE"
     ):
         return MemoryTranscript(content="", head_event_id=None, occurred_at=None)
-    try:
-        with tenant_user(claim.owner_user_id):
-            handle = resolve_handle(db, binding.id)
-    except DomainError as exc:
-        if exc.code != "RUNTIME_SESSION_NOT_ACTIVE":
-            raise
-        handle = _restore_stopped_flow_node_runtime(db, binding)
+    with tenant_user(claim.owner_user_id):
+        handle = resolve_handle(db, binding.id)
     # The locator query must not keep a transaction open while the Runtime
     # hydrates historical pages.
     db.rollback()
@@ -408,6 +359,7 @@ def queue_historical_event_backfill(db: Session, *, owner_user_id: str, limit: i
                 PersonalMemorySyncState.state == "SYNCED",
                 PersonalMemorySyncState.synced_head_event_id.is_not(None),
                 AgentConversationBinding.owner_user_id == owner_user_id,
+                AgentConversationBinding.host_kind == _PERSONAL_MEMORY_HOST_KIND,
             )
             .order_by(PersonalMemorySyncState.synced_at.desc().nullslast())
             .limit(limit)
@@ -442,6 +394,83 @@ def queue_historical_event_backfill(db: Session, *, owner_user_id: str, limit: i
     return queued
 
 
+def purge_shared_flow_node_memory(db: Session, settings: Settings, *, limit: int = 20) -> int:
+    """Remove previously imported FlowRun-node projections from personal memory.
+
+    FlowRun nodes are shared execution records, not a user's Agent Workspace
+    history.  The remote source document is revoked first.  Only after that
+    succeeds (or Hindsight confirms it is already absent) do we remove the
+    local ledger and suppress still-pending outreach derived from the same
+    binding.  A failed deletion leaves the ledger intact for a later retry.
+    """
+
+    rows = list(
+        db.execute(
+            select(PersonalMemorySyncState, AgentConversationBinding)
+            .join(
+                AgentConversationBinding,
+                (AgentConversationBinding.id == PersonalMemorySyncState.binding_id)
+                & (AgentConversationBinding.owner_user_id == PersonalMemorySyncState.owner_user_id),
+            )
+            .where(AgentConversationBinding.host_kind == "FLOW_NODE")
+            .order_by(PersonalMemorySyncState.created_at, PersonalMemorySyncState.id)
+            .limit(limit)
+        )
+    )
+    # Release the read transaction before making any remote request. Each
+    # successful cleanup is committed before the next document so a later
+    # failed deletion cannot roll back an earlier completed revocation.
+    db.commit()
+    purged = 0
+    for state, binding in rows:
+        # The ledger remains the durable retry marker until this remote
+        # deletion succeeds. No conversation body is read or reconstructed.
+        hindsight.delete_document(
+            settings,
+            f"flowweave-user-{state.owner_user_id}",
+            state.document_id,
+        )
+        current_state = db.get(PersonalMemorySyncState, state.id)
+        current_binding = db.get(AgentConversationBinding, binding.id)
+        if (
+            current_state is None
+            or current_binding is None
+            or current_binding.host_kind != "FLOW_NODE"
+        ):
+            continue
+        signal_ids = list(
+            db.scalars(
+                select(PersonalAssistantSignal.id).where(
+                    PersonalAssistantSignal.owner_user_id == current_state.owner_user_id,
+                    PersonalAssistantSignal.source_binding_id == current_binding.id,
+                )
+            )
+        )
+        if signal_ids:
+            # A queued delivery must never contact the user about a shared
+            # FlowRun record after its memory source has been revoked.
+            from flowweave.modules.personal_assistant.infrastructure.models import (
+                PersonalAssistantProposal,
+            )
+
+            db.execute(
+                update(PersonalAssistantProposal)
+                .where(
+                    PersonalAssistantProposal.signal_id.in_(signal_ids),
+                    PersonalAssistantProposal.state == "PENDING",
+                )
+                .values(state="SUPPRESSED", policy_reason="shared FlowRun source excluded")
+            )
+            db.execute(
+                delete(PersonalAssistantSignal).where(PersonalAssistantSignal.id.in_(signal_ids))
+            )
+        db.delete(current_state)
+        db.flush()
+        db.commit()
+        purged += 1
+    return purged
+
+
 def record_failure(db: Session, claim: MemorySyncClaim, *, retry_seconds: int, code: str) -> None:
     state = _state(db, claim)
     if state is None:
@@ -460,6 +489,7 @@ __all__ = (
     "MemorySyncClaim",
     "MemoryTranscript",
     "claim_due_bindings",
+    "purge_shared_flow_node_memory",
     "read_transcript",
     "record_failure",
     "queue_historical_event_backfill",
