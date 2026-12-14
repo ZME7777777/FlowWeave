@@ -896,6 +896,15 @@ def stop_flow_run_runtimes(db: Session, flow_run_id: str, *, commit: bool = True
     for session in sessions:
         if session.status == "DELETING":
             continue
+        if (
+            session.memory_read_hold_until is not None
+            and session.memory_read_hold_until > stopped_at
+        ):
+            # A personal-memory synchronization has explicitly revived this
+            # terminal Runtime only to read its persisted formal events.  Do
+            # not race that bounded read with the normal compute reclamation;
+            # maintenance will enqueue this stop again once the hold expires.
+            continue
         session.status = "STOPPED"
         session.stopped_at = stopped_at
         session.row_version += 1
@@ -942,6 +951,38 @@ def stop_flow_run_runtimes(db: Session, flow_run_id: str, *, commit: bool = True
         db.commit()
     else:
         db.flush()
+
+
+def hold_terminal_runtime_for_memory_read(
+    db: Session, *, runtime_session_id: str, hold_seconds: int = 300
+) -> None:
+    """Keep one stopped terminal Runtime alive long enough for a read-only hydration.
+
+    This is deliberately a short, lease-like control-plane hold.  It neither
+    grants conversation write authority nor changes the FlowRun terminal
+    state.  The normal terminal-stop maintenance task resumes after expiry.
+    """
+
+    if hold_seconds < 30 or hold_seconds > 900:
+        raise ValueError("Memory Runtime read hold must be between 30 and 900 seconds")
+    session = db.scalar(
+        select(FlowRunRuntime)
+        .where(FlowRunRuntime.id == runtime_session_id)
+        .with_for_update()
+    )
+    if session is None or session.status != "STOPPED":
+        raise DomainError(
+            "RUNTIME_SESSION_NOT_ACTIVE",
+            "The terminal Runtime cannot be prepared for memory synchronization",
+            409,
+            {"runtime_session_id": runtime_session_id},
+        )
+    expires_at = datetime.now(UTC) + timedelta(seconds=hold_seconds)
+    if session.memory_read_hold_until is None or session.memory_read_hold_until < expires_at:
+        session.memory_read_hold_until = expires_at
+        session.row_version += 1
+        session.updated_at = datetime.now(UTC)
+    db.flush()
 
 
 def request_delete(db: Session, sandbox_id: str) -> None:

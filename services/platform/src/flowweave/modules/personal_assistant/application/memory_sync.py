@@ -27,6 +27,7 @@ from flowweave.modules.personal_assistant.infrastructure.models import (
     PersonalAssistantSignal,
     PersonalMemorySyncState,
 )
+from flowweave.modules.sandboxes import public as sandboxes
 from flowweave.modules.users.application.security import tenant_user
 from flowweave.runtime.base import RuntimeEvent, RuntimeHandle
 from flowweave.runtime.dependencies import get_runtime
@@ -175,6 +176,12 @@ def _restore_stopped_flow_node_runtime(
             {"binding_id": binding.id},
         )
     with tenant_user(binding.owner_user_id):
+        # Claim the short read-only window before provisioning.  Otherwise the
+        # terminal Runtime stop recovery can observe the revived generation
+        # and tear it down while OpenHands reloads the preserved conversation.
+        sandboxes.hold_terminal_runtime_for_memory_read(
+            db, runtime_session_id=binding.runtime_session_id
+        )
         agent_sessions.resolve_flow_node_session_host(
             db,
             flow_run_id=binding.flow_run_id,

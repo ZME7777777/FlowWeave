@@ -25,6 +25,7 @@ from flowweave.modules.sandboxes.application.service import (
     create_setup_sandbox,
     create_temporary_runtime,
     delete_flow_run_runtimes_now,
+    hold_terminal_runtime_for_memory_read,
     reconcile_managed_sandboxes,
     request_delete_durable,
     touch_runtime,
@@ -52,6 +53,35 @@ from flowweave.shared.infrastructure.docker_control import (
 )
 from flowweave.shared.models import ManagedSandbox
 from flowweave.shared.settings import settings_context
+
+
+def test_terminal_runtime_memory_read_hold_is_bounded_and_stopped_only(db_session_factory) -> None:
+    with db_session_factory() as db:
+        stopped = FlowRunRuntime(
+            flow_run_id="11111111-1111-4111-8111-111111111111",
+            environment_version_id="22222222-2222-4222-8222-222222222222",
+            runtime_image_digest="runtime:locked",
+            workspace_allocation_id="33333333-3333-4333-8333-333333333333",
+            status="STOPPED",
+        )
+        active = FlowRunRuntime(
+            flow_run_id="44444444-4444-4444-8444-444444444444",
+            environment_version_id="55555555-5555-4555-8555-555555555555",
+            runtime_image_digest="runtime:locked",
+            workspace_allocation_id="66666666-6666-4666-8666-666666666666",
+            status="ACTIVE",
+        )
+        db.add_all((stopped, active))
+        db.commit()
+
+        hold_terminal_runtime_for_memory_read(db, runtime_session_id=stopped.id, hold_seconds=30)
+        db.commit()
+        assert stopped.memory_read_hold_until is not None
+        assert stopped.memory_read_hold_until > datetime.now(UTC)
+
+        with pytest.raises(DomainError) as exc:
+            hold_terminal_runtime_for_memory_read(db, runtime_session_id=active.id)
+        assert exc.value.code == "RUNTIME_SESSION_NOT_ACTIVE"
 
 
 def test_listening_service_scan_requires_owned_runtime_and_parses_result(

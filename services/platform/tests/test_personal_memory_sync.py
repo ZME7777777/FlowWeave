@@ -259,6 +259,7 @@ def test_memory_sync_restores_only_an_existing_stopped_flow_node_runtime(
             db.commit()
 
         restored: list[tuple[str, str, bool, bool]] = []
+        held: list[str] = []
         handle = RuntimeHandle(job_id="job", conversation_id="conversation")
 
         class AgentSessions:
@@ -270,13 +271,20 @@ def test_memory_sync_restores_only_an_existing_stopped_flow_node_runtime(
                     (flow_run_id, attempt_id, require_start_permission, ensure_startable_runtime)
                 )
 
+        class Sandboxes:
+            @staticmethod
+            def hold_terminal_runtime_for_memory_read(_db, *, runtime_session_id):
+                held.append(runtime_session_id)
+
         monkeypatch.setattr(memory_sync, "agent_sessions", AgentSessions)
+        monkeypatch.setattr(memory_sync, "sandboxes", Sandboxes)
         monkeypatch.setattr(memory_sync, "resolve_handle", lambda _db, _id: handle)
 
         with tenant_bypass():
             restored_handle = memory_sync._restore_stopped_flow_node_runtime(db, binding)
 
     assert restored_handle == handle
+    assert held == [binding.runtime_session_id]
     assert restored == [("flow-run", "node-attempt", False, True)]
 
 

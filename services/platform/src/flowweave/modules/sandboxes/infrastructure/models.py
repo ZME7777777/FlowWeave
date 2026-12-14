@@ -124,6 +124,10 @@ class FlowRunRuntime(Base):
     replacement_not_before: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     replacement_error_code: Mapped[str | None] = mapped_column(String(100))
     replacement_error_summary: Mapped[str | None] = mapped_column(Text)
+    # A terminal FlowRun normally stops its compute immediately.  A bounded
+    # hold lets a governed, read-only maintenance operation hydrate preserved
+    # OpenHands state before that terminal cleanup is re-delivered.
+    memory_read_hold_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     status: Mapped[str] = mapped_column(String(30), default="STARTING", index=True)
     row_version: Mapped[int] = mapped_column(Integer, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
