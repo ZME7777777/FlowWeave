@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
 import { CalendarClock, Folder, Home, MessageSquareText, Orbit, Plus } from 'lucide-react';
 import { personalAssistantSessionGateway } from '../api/agent-session-gateway';
 import { api } from '../api/client';
@@ -24,25 +25,41 @@ function dateLabel(value: string) {
 }
 
 function AssistantAvatar() {
-  return <span className="personal-assistant-avatar" role="img" aria-label="智能助手正在待命">
-    <svg viewBox="0 0 64 64" aria-hidden="true">
-      <defs><linearGradient id="assistant-avatar-card" x1="10" x2="55" y1="8" y2="59" gradientUnits="userSpaceOnUse"><stop stopColor="#eff8f1"/><stop offset="1" stopColor="#cbe7da"/></linearGradient><linearGradient id="assistant-avatar-shell" x1="19" x2="45" y1="13" y2="48" gradientUnits="userSpaceOnUse"><stop stopColor="#fafffc"/><stop offset="1" stopColor="#b7d8c6"/></linearGradient><linearGradient id="assistant-avatar-visor" x1="22" x2="42" y1="27" y2="38" gradientUnits="userSpaceOnUse"><stop stopColor="#1b5540"/><stop offset="1" stopColor="#307a5a"/></linearGradient></defs>
-      <circle className="personal-assistant-avatar-field" cx="32" cy="32" r="29"/>
-      <g className="personal-assistant-avatar-companion">
-        <path className="personal-assistant-avatar-orbit" d="M11.5 32c0-11.3 9.2-20.5 20.5-20.5S52.5 20.7 52.5 32"/>
-        <path className="personal-assistant-avatar-ear left" d="M19.7 27.5h-4.5c-2.4 0-3.6 2.1-2.7 4.2l1.2 2.7c.5 1.2 1.6 2 2.9 2h3.1Z"/>
-        <path className="personal-assistant-avatar-ear right" d="M44.3 27.5h4.5c2.4 0 3.6 2.1 2.7 4.2l-1.2 2.7c-.5 1.2-1.6 2-2.9 2h-3.1Z"/>
-        <path className="personal-assistant-avatar-head" d="M18.3 28c0-11.4 5.4-17 13.7-17s13.7 5.6 13.7 17v7.1c0 9.3-5.6 15.1-13.7 15.1s-13.7-5.8-13.7-15.1Z"/>
-        <path className="personal-assistant-avatar-crown" d="M23 17.6c2-3.9 5.2-6 9-6s7 2.1 9 6l-3.2 2.1H26.2Z"/>
-        <path className="personal-assistant-avatar-visor" d="M21.6 28.2c2.4-2.1 5.8-3.1 10.4-3.1s8 .9 10.4 3.1v7.1c-2.4 2.2-5.8 3.2-10.4 3.2s-8-.9-10.4-3.2Z"/>
-        <g className="personal-assistant-avatar-eyes"><path d="M25.4 32.3h3.2"/><path d="M35.4 32.3h3.2"/></g>
-        <path className="personal-assistant-avatar-smile" d="M28.2 42c1.2.9 2.5 1.3 3.8 1.3s2.6-.4 3.8-1.3"/>
-        <path className="personal-assistant-avatar-body" d="M20.3 57.6c1.5-6.2 5.7-9.4 11.7-9.4s10.2 3.2 11.7 9.4"/>
-        <path className="personal-assistant-avatar-core" d="M29 52.7h6v4.2h-6Z"/>
+  const [focus, setFocus] = useState<'center' | 'left' | 'right'>('center');
+  const [waving, setWaving] = useState(false);
+  useEffect(() => {
+    if (!waving) return;
+    const timer = window.setTimeout(() => setWaving(false), 1400);
+    return () => window.clearTimeout(timer);
+  }, [waving]);
+  return <button type="button" className={`personal-assistant-avatar is-looking-${focus}${waving ? ' is-waving' : ''}`} aria-label="智能助手正在待命，点击打招呼" onPointerMove={event => {
+    const { left, width } = event.currentTarget.getBoundingClientRect();
+    const position = (event.clientX - left) / width;
+    setFocus(position < .3 ? 'left' : position > .7 ? 'right' : 'center');
+  }} onPointerLeave={() => setFocus('center')} onClick={() => setWaving(true)}>
+    <svg viewBox="0 0 120 140" aria-hidden="true">
+      <defs><linearGradient id="assistant-avatar-jacket" x1="38" x2="82" y1="70" y2="110" gradientUnits="userSpaceOnUse"><stop stopColor="#69aa82"/><stop offset="1" stopColor="#36765c"/></linearGradient><linearGradient id="assistant-avatar-hair" x1="42" x2="76" y1="22" y2="65" gradientUnits="userSpaceOnUse"><stop stopColor="#405b50"/><stop offset="1" stopColor="#25453a"/></linearGradient></defs>
+      <path className="personal-assistant-avatar-floor" d="M22 128c12-8 64-8 76 0-10 7-66 7-76 0Z"/>
+      <g className="personal-assistant-avatar-character">
+        <path className="personal-assistant-avatar-backpack" d="M32 76c-8 3-10 18-7 27l10-2Z"/>
+        <g className="personal-assistant-avatar-arm personal-assistant-avatar-arm-left"><path d="M40 80c-9 3-13 11-12 21l9 2c1-7 4-11 9-14Z"/><circle cx="32.5" cy="103" r="5"/></g>
+        <g className="personal-assistant-avatar-arm personal-assistant-avatar-arm-right"><path d="M80 80c9 3 13 11 12 21l-9 2c-1-7-4-11-9-14Z"/><circle cx="87.5" cy="103" r="5"/></g>
+        <path className="personal-assistant-avatar-leg left" d="M48 105h11l-2 18H46Z"/><path className="personal-assistant-avatar-leg right" d="M61 105h11l3 18H64Z"/>
+        <path className="personal-assistant-avatar-shoe left" d="M44 121h14v7H43c-2-2-1-5 1-7Z"/><path className="personal-assistant-avatar-shoe right" d="M63 121h14c2 2 3 5 1 7H63Z"/>
+        <path className="personal-assistant-avatar-jacket" d="M39 82c2-10 10-15 21-15s19 5 21 15v25H39Z"/>
+        <path className="personal-assistant-avatar-collar" d="m50 69 10 8 10-8 5 10-15 8-15-8Z"/>
+        <path className="personal-assistant-avatar-badge" d="M56 88h8v8h-8Z"/><circle className="personal-assistant-avatar-badge-light" cx="60" cy="92" r="2"/>
+        <path className="personal-assistant-avatar-neck" d="M54 60h12v11c-3 3-9 3-12 0Z"/>
+        <path className="personal-assistant-avatar-head" d="M39 38c0-16 8-25 21-25s21 9 21 25v10c0 15-8 23-21 23s-21-8-21-23Z"/>
+        <path className="personal-assistant-avatar-hair" d="M38 43V35c0-16 8-25 22-25 14 0 22 9 22 25v9l-6-2v-8c-7 2-16-1-21-8-4 8-11 11-17 11Z"/>
+        <path className="personal-assistant-avatar-fringe" d="M41 32c5-2 9-7 11-13 5 7 13 10 24 10-7 7-21 9-35 3Z"/>
+        <g className="personal-assistant-avatar-face"><path className="personal-assistant-avatar-eye left" d="M47 45c2-2 5-2 7 0"/><path className="personal-assistant-avatar-eye right" d="M66 45c2-2 5-2 7 0"/><path className="personal-assistant-avatar-mouth" d="M55 57c3 2 7 2 10 0"/></g>
+        <circle className="personal-assistant-avatar-cheek left" cx="46" cy="54" r="3"/><circle className="personal-assistant-avatar-cheek right" cx="74" cy="54" r="3"/>
+        <path className="personal-assistant-avatar-headset" d="M37 43v7m46-7v7"/><circle className="personal-assistant-avatar-headset-light" cx="38" cy="51" r="2"/>
       </g>
-      <circle className="personal-assistant-avatar-spark" cx="48" cy="16" r="2"/>
+      <path className="personal-assistant-avatar-spark one" d="m93 32 2 4 4 2-4 2-2 4-2-4-4-2 4-2Z"/><path className="personal-assistant-avatar-spark two" d="m25 59 1 2 2 1-2 1-1 2-1-2-2-1 2-1Z"/>
     </svg>
-  </span>;
+  </button>;
 }
 
 /** The assistant rail differs only in its date grouping; the session UI is shared. */
