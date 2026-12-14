@@ -252,13 +252,8 @@ export interface PersonalAssistantProfile {
   default_model_provider_id: string | null;
   default_model_name: string | null;
   default_reasoning_effort: string | null;
-  instructions: string;
   capability_version_ids: string[];
   credential_ids: string[];
-  proactive_mode: 'OFF' | 'SUGGEST_ONLY' | 'IMPORTANT_ONLY' | 'AUTOMATIC';
-  quiet_hours: Record<string, unknown>;
-  daily_message_limit: number;
-  minimum_interval_minutes: number;
 }
 
 export interface PersonalAssistantMemory {

@@ -27,7 +27,15 @@ _SHANGHAI = ZoneInfo("Asia/Shanghai")
 _TASK_TYPE = "DELIVER_PERSONAL_ASSISTANT_PROPOSAL"
 _PRIORITIES = frozenset({"LOW", "NORMAL", "HIGH", "URGENT"})
 _CATEGORIES = frozenset({"MEMORY_FOLLOW_UP", "TASK_DUE", "USER_REQUESTED", "WATCH"})
-_AUTOMATIC_PRIORITIES = frozenset({"HIGH", "URGENT"})
+# The personal assistant has one platform-owned outreach policy.  It is not a
+# per-user dial: a candidate must clear this threshold before it can create a
+# notification.  Frequency and quiet-time limits below are deliberately
+# fixed, so a profile update cannot weaken delivery safeguards.
+_DELIVERABLE_PRIORITIES = frozenset({"HIGH", "URGENT"})
+_DAILY_DELIVERY_LIMIT = 3
+_MINIMUM_INTERVAL_MINUTES = 120
+_QUIET_HOURS_START = 22
+_QUIET_HOURS_END = 8
 
 
 class ProactiveSourceRef(BaseModel):
@@ -159,13 +167,7 @@ def reconcile_signals(db: Session, *, limit: int = 50) -> int:
                 PersonalAssistantProposal.dedupe_key == signal.dedupe_key,
             )
         )
-        if profile.proactive_mode == "OFF":
-            signal.state = "SUPPRESSED"
-            continue
         category, priority, content = _candidate(signal)
-        if profile.proactive_mode == "IMPORTANT_ONLY" and priority not in _AUTOMATIC_PRIORITIES:
-            signal.state = "SUPPRESSED"
-            continue
         proposal = existing or PersonalAssistantProposal(
             owner_user_id=signal.owner_user_id,
             signal_id=signal.id,
@@ -183,7 +185,7 @@ def reconcile_signals(db: Session, *, limit: int = 50) -> int:
             db.add(proposal)
             db.flush()
         signal.state = "CONSUMED"
-        if profile.proactive_mode == "AUTOMATIC" and proposal.priority in _AUTOMATIC_PRIORITIES:
+        if proposal.priority in _DELIVERABLE_PRIORITIES:
             enqueue(
                 db,
                 task_type=_TASK_TYPE,
@@ -191,24 +193,20 @@ def reconcile_signals(db: Session, *, limit: int = 50) -> int:
                 aggregate_id=proposal.id,
                 idempotency_key=f"deliver-personal-assistant-proposal:{proposal.id}",
             )
+        elif existing is None:
+            proposal.state = "SUPPRESSED"
+            proposal.policy_reason = "below automatic delivery threshold"
     db.flush()
     return reconciled
 
 
 def _policy_allows(db: Session, proposal: PersonalAssistantProposal) -> str | None:
-    profile = _profile(db, proposal.owner_user_id)
-    if profile.proactive_mode != "AUTOMATIC":
-        return "proactive mode does not allow automatic delivery"
-    if proposal.priority not in _AUTOMATIC_PRIORITIES:
+    if proposal.priority not in _DELIVERABLE_PRIORITIES:
         return "proposal priority does not allow automatic delivery"
     current = now()
     local = current.astimezone(_SHANGHAI)
-    quiet = profile.quiet_hours_json or {}
-    start, end = quiet.get("start"), quiet.get("end")
-    if isinstance(start, int) and isinstance(end, int) and start != end:
-        hour = local.hour
-        if (start < end and start <= hour < end) or (start > end and (hour >= start or hour < end)):
-            return "quiet hours"
+    if local.hour >= _QUIET_HOURS_START or local.hour < _QUIET_HOURS_END:
+        return "quiet hours"
     day_start = local.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(current.tzinfo)
     delivered_today = list(
         db.scalars(
@@ -219,7 +217,7 @@ def _policy_allows(db: Session, proposal: PersonalAssistantProposal) -> str | No
             )
         )
     )
-    if profile.daily_message_limit == 0 or len(delivered_today) >= profile.daily_message_limit:
+    if len(delivered_today) >= _DAILY_DELIVERY_LIMIT:
         return "daily delivery limit"
     latest = db.scalar(
         select(PersonalAssistantProposal.delivered_at)
@@ -230,7 +228,7 @@ def _policy_allows(db: Session, proposal: PersonalAssistantProposal) -> str | No
         .order_by(PersonalAssistantProposal.delivered_at.desc())
         .limit(1)
     )
-    if latest and latest + timedelta(minutes=profile.minimum_interval_minutes) > current:
+    if latest and latest + timedelta(minutes=_MINIMUM_INTERVAL_MINUTES) > current:
         return "minimum interval"
     return None
 
@@ -279,7 +277,6 @@ def deliver_proposal(db: Session, proposal_id: str) -> None:
     prompt = (
         "这是 FlowWeave 个人助手的后台关注请求。"
         + proposal.content
-        + (f"\n用户补充指令：{profile.instructions}" if profile.instructions else "")
         + "只在确有价值时给出简洁、可执行的中文提醒；没有值得提醒的内容时明确说明无需打扰。"
     )
     if mapped is None:

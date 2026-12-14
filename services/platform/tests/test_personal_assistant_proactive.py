@@ -27,7 +27,9 @@ def _signal(
     )
 
 
-def test_reconcile_signals_creates_suggestion_without_auto_delivery(db_session_factory) -> None:
+def test_reconcile_signals_suppresses_candidates_below_automatic_threshold(
+    db_session_factory,
+) -> None:
     with db_session_factory() as db:
         with tenant_user(USER_USER_ID):
             db.add(_signal(dedupe_key="signal-1"))
@@ -41,11 +43,12 @@ def test_reconcile_signals_creates_suggestion_without_auto_delivery(db_session_f
 
     assert signal is not None and signal.state == "CONSUMED"
     assert proposal is not None
-    assert proposal.state == "PENDING"
+    assert proposal.state == "SUPPRESSED"
+    assert proposal.policy_reason == "below automatic delivery threshold"
     assert proposal.source_refs_json == [{"binding_id": "binding-1", "event_id": "event-1"}]
 
 
-def test_reconcile_signals_respects_disabled_mode(db_session_factory) -> None:
+def test_reconcile_signals_uses_platform_policy_not_legacy_profile_mode(db_session_factory) -> None:
     with db_session_factory() as db:
         with tenant_user(USER_USER_ID):
             db.add(PersonalAssistantProfile(owner_user_id=USER_USER_ID, proactive_mode="OFF"))
@@ -58,17 +61,21 @@ def test_reconcile_signals_respects_disabled_mode(db_session_factory) -> None:
             signal = db.scalar(select(PersonalAssistantSignal))
             proposal = db.scalar(select(PersonalAssistantProposal))
 
-    assert signal is not None and signal.state == "SUPPRESSED"
-    assert proposal is None
+    assert signal is not None and signal.state == "CONSUMED"
+    assert proposal is not None and proposal.state == "SUPPRESSED"
 
 
-def test_important_only_keeps_high_priority_candidate(db_session_factory) -> None:
+def test_high_priority_candidate_is_queued_even_with_legacy_suggestion_mode(
+    db_session_factory, monkeypatch
+) -> None:
+    enqueued: list[str] = []
+    monkeypatch.setattr(
+        proactive, "enqueue", lambda _db, **kwargs: enqueued.append(kwargs["aggregate_id"])
+    )
     with db_session_factory() as db:
         with tenant_user(USER_USER_ID):
             db.add(
-                PersonalAssistantProfile(
-                    owner_user_id=USER_USER_ID, proactive_mode="IMPORTANT_ONLY"
-                )
+                PersonalAssistantProfile(owner_user_id=USER_USER_ID, proactive_mode="SUGGEST_ONLY")
             )
             db.add(
                 _signal(
@@ -85,9 +92,10 @@ def test_important_only_keeps_high_priority_candidate(db_session_factory) -> Non
     assert proposal is not None
     assert proposal.priority == "HIGH"
     assert proposal.content == "明天上午需要确认报价。"
+    assert enqueued == [proposal.id]
 
 
-def test_automatic_does_not_enqueue_ordinary_memory_candidate(
+def test_platform_policy_does_not_enqueue_ordinary_memory_candidate(
     db_session_factory, monkeypatch
 ) -> None:
     enqueued: list[str] = []
@@ -104,7 +112,7 @@ def test_automatic_does_not_enqueue_ordinary_memory_candidate(
         db.commit()
         with tenant_bypass():
             proposal = db.scalar(select(PersonalAssistantProposal))
-    assert proposal is not None and proposal.state == "PENDING"
+    assert proposal is not None and proposal.state == "SUPPRESSED"
     assert enqueued == []
 
 

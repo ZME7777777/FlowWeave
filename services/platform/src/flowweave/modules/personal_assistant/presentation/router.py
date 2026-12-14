@@ -30,13 +30,8 @@ class PersonalAssistantProfileWrite(_Write):
     default_model_provider_id: str | None = Field(default=None, min_length=1, max_length=36)
     default_model_name: str | None = Field(default=None, max_length=240)
     default_reasoning_effort: str | None = Field(default=None, max_length=30)
-    instructions: str | None = Field(default=None, max_length=20_000)
     capability_version_ids: list[str] | None = Field(default=None, max_length=100)
     credential_ids: list[str] | None = Field(default=None, max_length=100)
-    proactive_mode: Literal["OFF", "SUGGEST_ONLY", "IMPORTANT_ONLY", "AUTOMATIC"] | None = None
-    quiet_hours: dict[str, object] | None = None
-    daily_message_limit: int | None = Field(default=None, ge=0, le=20)
-    minimum_interval_minutes: int | None = Field(default=None, ge=0, le=1440)
 
 
 class PersonalAssistantConversationCreateWrite(_Write):

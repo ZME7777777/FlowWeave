@@ -14,7 +14,7 @@ test('personal assistant settings expose private profile and memory library', as
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ id: 'assistant-user', username: 'assistant-user', role: 'USER', can_use_agent_sessions: true }) });
     }
     if (path.endsWith('/personal-assistant/profile')) {
-      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ default_model_provider_id: null, default_model_name: null, default_reasoning_effort: null, instructions: '', capability_version_ids: [], credential_ids: [], proactive_mode: 'SUGGEST_ONLY', quiet_hours: {}, daily_message_limit: 3, minimum_interval_minutes: 120 }) });
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ default_model_provider_id: null, default_model_name: null, default_reasoning_effort: null, capability_version_ids: [], credential_ids: [] }) });
     }
     if (path.endsWith('/personal-assistant/memories')) {
       return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ items: [], total: 0 }) });
@@ -31,8 +31,9 @@ test('personal assistant settings expose private profile and memory library', as
 
   await page.getByRole('button', { name: '账户与设置' }).click();
   await page.getByRole('menuitem', { name: '记忆管理' }).click();
-  await expect(page.getByRole('main', { name: '个人助手与记忆' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: '助手配置' })).toBeVisible();
+  await expect(page.getByRole('main', { name: '记忆管理' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '基础配置' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '主动消息' })).toHaveCount(0);
   await page.getByRole('button', { name: '记忆库' }).click();
   await expect(page.getByRole('heading', { name: '记忆库' })).toBeVisible();
   await expect(page.getByLabel('搜索个人记忆')).toBeVisible();

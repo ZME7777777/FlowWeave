@@ -37,13 +37,8 @@ def _profile_dict(profile: PersonalAssistantProfile) -> dict[str, Any]:
         "default_model_provider_id": profile.default_model_provider_id,
         "default_model_name": profile.default_model_name,
         "default_reasoning_effort": profile.default_reasoning_effort,
-        "instructions": profile.instructions or "",
         "capability_version_ids": profile.capability_version_ids_json,
         "credential_ids": profile.credential_ids_json,
-        "proactive_mode": profile.proactive_mode,
-        "quiet_hours": profile.quiet_hours_json,
-        "daily_message_limit": profile.daily_message_limit,
-        "minimum_interval_minutes": profile.minimum_interval_minutes,
     }
 
 
@@ -63,10 +58,6 @@ def update_profile(db: Session, payload: dict[str, Any]) -> dict[str, Any]:
     for field in (
         "default_model_name",
         "default_reasoning_effort",
-        "instructions",
-        "proactive_mode",
-        "daily_message_limit",
-        "minimum_interval_minutes",
     ):
         if field in payload:
             setattr(profile, field, payload[field])
@@ -74,8 +65,6 @@ def update_profile(db: Session, payload: dict[str, Any]) -> dict[str, Any]:
         profile.capability_version_ids_json = list(payload["capability_version_ids"])
     if "credential_ids" in payload:
         profile.credential_ids_json = list(payload["credential_ids"])
-    if "quiet_hours" in payload:
-        profile.quiet_hours_json = dict(payload["quiet_hours"])
     db.flush()
     return _profile_dict(profile)
 
