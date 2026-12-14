@@ -85,7 +85,7 @@ API blocking 预算小于 `5` 时没有额外预留空间，工作区仍与 hist
 
 | 变量 | 用途 |
 | --- | --- |
-| `HINDSIGHT_API_URL` | FlowWeave Worker 可访问的内部 Hindsight API 根地址。留空时不进行任何记忆同步或历史回填。浏览器和 OpenHands Runtime 不得配置或访问此地址。 |
+| `HINDSIGHT_API_URL` | FlowWeave Worker 与经过认证的控制面 API 可访问的内部 Hindsight API 根地址。留空时不进行任何记忆同步、历史回填或记忆库检索。浏览器和 OpenHands Runtime 不得配置或访问此地址。 |
 | `HINDSIGHT_API_KEY` | 可选 Hindsight Gateway 凭据，只能写入受保护 Compose `.env`。 |
 | `HINDSIGHT_SYNC_SECONDS` | Worker 扫描正式会话变更的间隔，默认 `60` 秒，范围 `10`–`3600`。 |
 | `HINDSIGHT_SYNC_BATCH_SIZE` | 每轮最多处理的会话数，默认 `5`，范围 `1`–`50`。 |
@@ -106,7 +106,7 @@ API blocking 预算小于 `5` 时没有额外预留空间，工作区仍与 hist
 FlowWeave 只在本地保存同步水位、正式事件身份和正文摘要，不复制会话正文。会话删除时会删除本地同步水位；
 Hindsight 文档的保留与删除由后续记忆保留策略处理，不能通过删除本地行假装已清除外部记忆。
 
-Hindsight 容器只加入 FlowWeave 默认 Docker 网络，未发布 `8888` API 端口或 `9999` 控制面端口到宿主机。启用时将
+Hindsight 容器只加入 FlowWeave 默认 Docker 网络，未发布 `8888` API 端口或 `9999` 控制面端口到宿主机。Worker 和 API 只在该内网中调用它；启用时将
 `HINDSIGHT_API_URL` 设为 `http://hindsight:8888`，并以 `docker compose --profile hindsight ... up -d hindsight`
 启动。模型网关必须支持 OpenAI Chat Completions 兼容接口与 JSON Schema 结构化输出。
 
