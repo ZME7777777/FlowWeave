@@ -22,6 +22,26 @@ function dateLabel(value: string) {
   }).format(new Date(`${value}T12:00:00+08:00`));
 }
 
+function AssistantAvatar() {
+  return <span className="personal-assistant-avatar" role="img" aria-label="智能助手正在待命">
+    <svg viewBox="0 0 48 48" aria-hidden="true">
+      <circle className="personal-assistant-avatar-orbit" cx="24" cy="24" r="18"/>
+      <g className="personal-assistant-avatar-body">
+        <path className="personal-assistant-avatar-shadow" d="M15 33.5c2.4 3.6 15.6 3.6 18 0"/>
+        <path className="personal-assistant-avatar-head" d="M14 22c0-7 4.2-11 10-11s10 4 10 11v5.3c0 6.2-4.2 10.7-10 10.7s-10-4.5-10-10.7Z"/>
+        <path className="personal-assistant-avatar-antenna" d="M24 11V7.5"/>
+        <circle className="personal-assistant-avatar-spark" cx="24" cy="6.2" r="2.1"/>
+        <g className="personal-assistant-avatar-eyes">
+          <circle cx="20" cy="24" r="1.8"/>
+          <circle cx="28" cy="24" r="1.8"/>
+        </g>
+        <path className="personal-assistant-avatar-smile" d="M20 29c1.15 1.25 2.45 1.85 4 1.85S26.85 30.25 28 29"/>
+      </g>
+      <circle className="personal-assistant-avatar-pulse" cx="37" cy="13" r="2"/>
+    </svg>
+  </span>;
+}
+
 /** The assistant rail differs only in its date grouping; the session UI is shared. */
 export function PersonalAssistantPage({ onNavigate }: PersonalAssistantPageProps) {
   const conversations = useQuery({
@@ -37,7 +57,7 @@ export function PersonalAssistantPage({ onNavigate }: PersonalAssistantPageProps
       <button type="button" aria-label="会话管理" title="会话管理" onClick={() => onNavigate('/agent')}><MessageSquareText size={17}/></button>
     </nav>
     <aside className="personal-assistant-rail" aria-label="按日期浏览个人助手会话">
-      <header className="personal-assistant-rail-header"><span className="eyebrow">PERSONAL ASSISTANT</span><button type="button" className="personal-assistant-create" aria-label="新建个人助手会话" title="新建会话" onClick={() => onNavigate('/agent/assistant')}><Plus size={15}/></button></header>
+      <header className="personal-assistant-rail-header"><AssistantAvatar/><button type="button" className="personal-assistant-create" aria-label="新建个人助手会话" title="新建会话" onClick={() => onNavigate('/agent/assistant')}><Plus size={15}/></button></header>
       <div className="personal-assistant-days">
         {conversations.isLoading && <p className="personal-assistant-status">正在加载会话…</p>}
         {conversations.isError && <p className="personal-assistant-status">会话列表暂时不可用。</p>}
