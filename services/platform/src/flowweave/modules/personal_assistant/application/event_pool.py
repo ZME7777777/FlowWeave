@@ -120,6 +120,9 @@ def upsert_candidate(
             current,
             None,
         )
+        # A newly observed formal event is a new action window, even when it
+        # belongs to an existing semantic event key.
+        item.last_notified_at = None
     evidence_key = f"conversation:{signal.source_binding_id}:{signal.source_event_id or ''}"
     evidence = db.scalar(
         select(PersonalAssistantEventEvidence).where(

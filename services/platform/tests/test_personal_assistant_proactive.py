@@ -1,12 +1,13 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import select
 
 from flowweave.modules.personal_assistant.application import proactive
 from flowweave.modules.personal_assistant.infrastructure.models import (
+    PersonalAssistantEvent,
     PersonalAssistantProfile,
     PersonalAssistantProposal,
     PersonalAssistantSignal,
@@ -184,3 +185,56 @@ def test_record_candidate_rejects_foreign_event_provenance(db_session_factory) -
             )
 
     assert getattr(error.value, "code", None) == "PERSONAL_ASSISTANT_CANDIDATE_SOURCE_INVALID"
+
+
+def _due_event(*, priority: str = "HIGH") -> PersonalAssistantEvent:
+    return PersonalAssistantEvent(
+        owner_user_id=USER_USER_ID,
+        event_key="unresolved:queue-due-event",
+        event_type="UNRESOLVED",
+        priority=priority,
+        confidence=90,
+        title="待跟进事项",
+        summary="该事项尚未形成结论，需要继续处理。",
+        source_refs_json=[{"binding_id": "binding-1", "event_id": "event-1"}],
+        follow_up_after=datetime.now(UTC) - timedelta(minutes=1),
+    )
+
+
+def test_reconcile_event_pool_queues_one_due_high_priority_event(
+    db_session_factory, monkeypatch
+) -> None:
+    enqueued: list[str] = []
+    monkeypatch.setattr(
+        proactive, "enqueue", lambda _db, **kwargs: enqueued.append(kwargs["aggregate_id"])
+    )
+    with db_session_factory() as db:
+        with tenant_user(USER_USER_ID):
+            event = _due_event()
+            db.add(event)
+            db.commit()
+            event_id = event.id
+        with tenant_bypass():
+            assert proactive.reconcile_event_pool(db) == 1
+            assert proactive.reconcile_event_pool(db) == 0
+        db.commit()
+        with tenant_bypass():
+            proposals = list(db.scalars(select(PersonalAssistantProposal)))
+
+    assert len(proposals) == 1
+    assert proposals[0].event_id == event_id
+    assert proposals[0].category == "MEMORY_FOLLOW_UP"
+    assert enqueued == [proposals[0].id]
+
+
+def test_reconcile_event_pool_ignores_low_priority_events(db_session_factory, monkeypatch) -> None:
+    monkeypatch.setattr(proactive, "enqueue", lambda *_args, **_kwargs: None)
+    with db_session_factory() as db:
+        with tenant_user(USER_USER_ID):
+            db.add(_due_event(priority="NORMAL"))
+            db.commit()
+        with tenant_bypass():
+            assert proactive.reconcile_event_pool(db) == 0
+        db.commit()
+        with tenant_bypass():
+            assert db.scalar(select(PersonalAssistantProposal)) is None

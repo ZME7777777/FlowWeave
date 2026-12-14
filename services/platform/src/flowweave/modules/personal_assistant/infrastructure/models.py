@@ -221,6 +221,7 @@ class PersonalAssistantProposal(Base):
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
     owner_user_id: Mapped[str] = mapped_column(String(36), index=True)
     signal_id: Mapped[str | None] = mapped_column(String(36), index=True)
+    event_id: Mapped[str | None] = mapped_column(String(36), index=True)
     target_binding_id: Mapped[str | None] = mapped_column(String(36), index=True)
     category: Mapped[str] = mapped_column(String(40))
     priority: Mapped[str] = mapped_column(String(20), default="NORMAL")

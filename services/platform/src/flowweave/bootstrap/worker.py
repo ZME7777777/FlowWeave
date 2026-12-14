@@ -931,12 +931,14 @@ class TaskWorker:
                     await self.run_personal_memory_reconciliation()
                     await self.run_personal_proactive_evaluation()
                     from flowweave.modules.personal_assistant.application.proactive import (
+                        reconcile_event_pool,
                         reconcile_signals,
                     )
 
                     async with self.container.database.session() as session:
                         with tenant_bypass():
                             await session.run_sync(reconcile_signals)
+                            await session.run_sync(reconcile_event_pool)
                         await session.commit()
             except Exception:
                 logger.exception("Personal memory reconciliation failed")

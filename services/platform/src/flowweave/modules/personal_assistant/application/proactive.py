@@ -7,7 +7,7 @@ from typing import Literal
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from flowweave.modules.agent_sessions.application import conversations
@@ -15,6 +15,7 @@ from flowweave.modules.agent_sessions.infrastructure.models import AgentConversa
 from flowweave.modules.personal_assistant.application.service import _profile
 from flowweave.modules.personal_assistant.infrastructure.models import (
     PersonalAssistantConversation,
+    PersonalAssistantEvent,
     PersonalAssistantProposal,
     PersonalAssistantSignal,
 )
@@ -200,6 +201,82 @@ def reconcile_signals(db: Session, *, limit: int = 50) -> int:
     return reconciled
 
 
+def reconcile_event_pool(db: Session, *, limit: int = 20) -> int:
+    """Queue one governed proposal for each due event, never a raw transcript."""
+
+    current = now()
+    events = list(
+        db.scalars(
+            select(PersonalAssistantEvent)
+            .where(
+                PersonalAssistantEvent.state == "OPEN",
+                PersonalAssistantEvent.priority.in_(_DELIVERABLE_PRIORITIES),
+                PersonalAssistantEvent.last_notified_at.is_(None),
+                or_(
+                    PersonalAssistantEvent.follow_up_after <= current,
+                    and_(
+                        PersonalAssistantEvent.follow_up_after.is_(None),
+                        PersonalAssistantEvent.due_at <= current,
+                    ),
+                ),
+            )
+            .order_by(PersonalAssistantEvent.due_at, PersonalAssistantEvent.follow_up_after)
+            .limit(limit)
+            .with_for_update(skip_locked=True)
+        )
+    )
+    queued = 0
+    for event in events:
+        pending = db.scalar(
+            select(PersonalAssistantProposal.id).where(
+                PersonalAssistantProposal.event_id == event.id,
+                PersonalAssistantProposal.state == "PENDING",
+            )
+        )
+        if pending is not None:
+            continue
+        dedupe_key = _event_dedupe_key(event)
+        if db.scalar(
+            select(PersonalAssistantProposal.id).where(
+                PersonalAssistantProposal.owner_user_id == event.owner_user_id,
+                PersonalAssistantProposal.dedupe_key == dedupe_key,
+            )
+        ):
+            continue
+        proposal = PersonalAssistantProposal(
+            owner_user_id=event.owner_user_id,
+            event_id=event.id,
+            category="TASK_DUE" if event.event_type == "DEADLINE" else "MEMORY_FOLLOW_UP",
+            priority=event.priority,
+            dedupe_key=dedupe_key,
+            content=event.summary,
+            source_refs_json=event.source_refs_json,
+        )
+        db.add(proposal)
+        db.flush()
+        enqueue(
+            db,
+            task_type=_TASK_TYPE,
+            aggregate_type="PERSONAL_ASSISTANT_PROPOSAL",
+            aggregate_id=proposal.id,
+            idempotency_key=f"deliver-personal-assistant-event:{proposal.id}",
+        )
+        queued += 1
+    return queued
+
+
+def _event_dedupe_key(event: PersonalAssistantEvent) -> str:
+    """Tie one proposal to one event action window.
+
+    A deferred event gets a new window only after the policy calculates a
+    future follow-up time.  This prevents a quiet-hours worker pass from
+    creating a new suppressed proposal every reconciliation cycle.
+    """
+
+    action_at = event.follow_up_after or event.due_at or event.updated_at
+    return f"event:{event.id}:{action_at.isoformat()}"
+
+
 def _policy_allows(db: Session, proposal: PersonalAssistantProposal) -> str | None:
     if proposal.priority not in _DELIVERABLE_PRIORITIES:
         return "proposal priority does not allow automatic delivery"
@@ -233,6 +310,44 @@ def _policy_allows(db: Session, proposal: PersonalAssistantProposal) -> str | No
     return None
 
 
+def _next_event_attempt_at(
+    db: Session, proposal: PersonalAssistantProposal, reason: str
+) -> datetime:
+    """Calculate a bounded retry time for a policy-deferred event proposal."""
+
+    current = now()
+    local = current.astimezone(_SHANGHAI)
+    if reason == "quiet hours":
+        if local.hour >= _QUIET_HOURS_START:
+            return (
+                (local + timedelta(days=1))
+                .replace(hour=_QUIET_HOURS_END, minute=0, second=0, microsecond=0)
+                .astimezone(current.tzinfo)
+            )
+        return local.replace(hour=_QUIET_HOURS_END, minute=0, second=0, microsecond=0).astimezone(
+            current.tzinfo
+        )
+    if reason == "daily delivery limit":
+        return (
+            (local + timedelta(days=1))
+            .replace(hour=_QUIET_HOURS_END, minute=0, second=0, microsecond=0)
+            .astimezone(current.tzinfo)
+        )
+    if reason == "minimum interval":
+        latest = db.scalar(
+            select(PersonalAssistantProposal.delivered_at)
+            .where(
+                PersonalAssistantProposal.owner_user_id == proposal.owner_user_id,
+                PersonalAssistantProposal.state == "DELIVERED",
+            )
+            .order_by(PersonalAssistantProposal.delivered_at.desc())
+            .limit(1)
+        )
+        if latest is not None:
+            return latest + timedelta(minutes=_MINIMUM_INTERVAL_MINUTES)
+    return current + timedelta(hours=1)
+
+
 def deliver_proposal(db: Session, proposal_id: str) -> None:
     """Use a formal OpenHands turn after policy approval, never synthesize a message row."""
 
@@ -247,6 +362,10 @@ def deliver_proposal(db: Session, proposal_id: str) -> None:
     if reason:
         proposal.state = "SUPPRESSED"
         proposal.policy_reason = reason
+        if proposal.event_id:
+            event = db.get(PersonalAssistantEvent, proposal.event_id)
+            if event is not None and event.owner_user_id == proposal.owner_user_id:
+                event.follow_up_after = _next_event_attempt_at(db, proposal, reason)
         return
     profile = _profile(db, proposal.owner_user_id)
     if not profile.default_model_provider_id:
@@ -320,6 +439,11 @@ def deliver_proposal(db: Session, proposal_id: str) -> None:
     proposal.state = "DELIVERED"
     proposal.delivered_at = now()
     proposal.policy_reason = None
+    if proposal.event_id:
+        event = db.get(PersonalAssistantEvent, proposal.event_id)
+        if event is not None and event.owner_user_id == proposal.owner_user_id:
+            event.last_notified_at = proposal.delivered_at
+            event.follow_up_after = None
 
 
 __all__ = (
@@ -328,5 +452,6 @@ __all__ = (
     "ProactiveSourceRef",
     "deliver_proposal",
     "record_candidate",
+    "reconcile_event_pool",
     "reconcile_signals",
 )
