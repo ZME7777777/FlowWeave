@@ -37,27 +37,21 @@ function AssistantAvatar() {
     const position = (event.clientX - left) / width;
     setFocus(position < .3 ? 'left' : position > .7 ? 'right' : 'center');
   }} onPointerLeave={() => setFocus('center')} onClick={() => setWaving(true)}>
-    <svg viewBox="0 0 120 140" aria-hidden="true">
-      <defs><linearGradient id="assistant-avatar-jacket" x1="38" x2="82" y1="70" y2="110" gradientUnits="userSpaceOnUse"><stop stopColor="#69aa82"/><stop offset="1" stopColor="#36765c"/></linearGradient><linearGradient id="assistant-avatar-hair" x1="42" x2="76" y1="22" y2="65" gradientUnits="userSpaceOnUse"><stop stopColor="#405b50"/><stop offset="1" stopColor="#25453a"/></linearGradient></defs>
-      <path className="personal-assistant-avatar-floor" d="M22 128c12-8 64-8 76 0-10 7-66 7-76 0Z"/>
+    <svg viewBox="0 0 64 64" aria-hidden="true">
+      <defs><linearGradient id="assistant-sprout-body" x1="21" x2="43" y1="22" y2="49" gradientUnits="userSpaceOnUse"><stop stopColor="#c8ebbd"/><stop offset="1" stopColor="#76b98c"/></linearGradient></defs>
+      <path className="personal-assistant-avatar-floor" d="M13 57c6-3 32-3 38 0-5 3-33 3-38 0Z"/>
       <g className="personal-assistant-avatar-character">
-        <path className="personal-assistant-avatar-backpack" d="M32 76c-8 3-10 18-7 27l10-2Z"/>
-        <g className="personal-assistant-avatar-arm personal-assistant-avatar-arm-left"><path d="M40 80c-9 3-13 11-12 21l9 2c1-7 4-11 9-14Z"/><circle cx="32.5" cy="103" r="5"/></g>
-        <g className="personal-assistant-avatar-arm personal-assistant-avatar-arm-right"><path d="M80 80c9 3 13 11 12 21l-9 2c-1-7-4-11-9-14Z"/><circle cx="87.5" cy="103" r="5"/></g>
-        <path className="personal-assistant-avatar-leg left" d="M48 105h11l-2 18H46Z"/><path className="personal-assistant-avatar-leg right" d="M61 105h11l3 18H64Z"/>
-        <path className="personal-assistant-avatar-shoe left" d="M44 121h14v7H43c-2-2-1-5 1-7Z"/><path className="personal-assistant-avatar-shoe right" d="M63 121h14c2 2 3 5 1 7H63Z"/>
-        <path className="personal-assistant-avatar-jacket" d="M39 82c2-10 10-15 21-15s19 5 21 15v25H39Z"/>
-        <path className="personal-assistant-avatar-collar" d="m50 69 10 8 10-8 5 10-15 8-15-8Z"/>
-        <path className="personal-assistant-avatar-badge" d="M56 88h8v8h-8Z"/><circle className="personal-assistant-avatar-badge-light" cx="60" cy="92" r="2"/>
-        <path className="personal-assistant-avatar-neck" d="M54 60h12v11c-3 3-9 3-12 0Z"/>
-        <path className="personal-assistant-avatar-head" d="M39 38c0-16 8-25 21-25s21 9 21 25v10c0 15-8 23-21 23s-21-8-21-23Z"/>
-        <path className="personal-assistant-avatar-hair" d="M38 43V35c0-16 8-25 22-25 14 0 22 9 22 25v9l-6-2v-8c-7 2-16-1-21-8-4 8-11 11-17 11Z"/>
-        <path className="personal-assistant-avatar-fringe" d="M41 32c5-2 9-7 11-13 5 7 13 10 24 10-7 7-21 9-35 3Z"/>
-        <g className="personal-assistant-avatar-face"><path className="personal-assistant-avatar-eye left" d="M47 45c2-2 5-2 7 0"/><path className="personal-assistant-avatar-eye right" d="M66 45c2-2 5-2 7 0"/><path className="personal-assistant-avatar-mouth" d="M55 57c3 2 7 2 10 0"/></g>
-        <circle className="personal-assistant-avatar-cheek left" cx="46" cy="54" r="3"/><circle className="personal-assistant-avatar-cheek right" cx="74" cy="54" r="3"/>
-        <path className="personal-assistant-avatar-headset" d="M37 43v7m46-7v7"/><circle className="personal-assistant-avatar-headset-light" cx="38" cy="51" r="2"/>
+        <path className="personal-assistant-avatar-leaf left" d="M29 19C20 19 18 12 20 8c7 1 10 5 10 11Z"/><path className="personal-assistant-avatar-leaf right" d="M34 19c0-7 4-11 10-11 2 6-1 11-10 11Z"/>
+        <path className="personal-assistant-avatar-stem" d="M32 21V15"/>
+        <g className="personal-assistant-avatar-arm personal-assistant-avatar-arm-left"><path d="M23 37c-5 1-7 5-6 9"/><circle cx="17.5" cy="46" r="2.5"/></g>
+        <g className="personal-assistant-avatar-arm personal-assistant-avatar-arm-right"><path d="M41 37c5 1 7 5 6 9"/><circle cx="46.5" cy="46" r="2.5"/></g>
+        <path className="personal-assistant-avatar-leg left" d="M27 47v7"/><path className="personal-assistant-avatar-leg right" d="M37 47v7"/><path className="personal-assistant-avatar-foot left" d="M23 54h7"/><path className="personal-assistant-avatar-foot right" d="M34 54h7"/>
+        <path className="personal-assistant-avatar-body" d="M21 31c0-8 5-13 11-13s11 5 11 13v7c0 8-5 12-11 12s-11-4-11-12Z"/>
+        <g className="personal-assistant-avatar-face"><path className="personal-assistant-avatar-eye left" d="M26 33c1.4-1.2 3-1.2 4.4 0"/><path className="personal-assistant-avatar-eye right" d="M34 33c1.4-1.2 3-1.2 4.4 0"/><path className="personal-assistant-avatar-mouth" d="M29 40c1.8 1.4 4.2 1.4 6 0"/></g>
+        <circle className="personal-assistant-avatar-cheek left" cx="25" cy="38" r="2"/><circle className="personal-assistant-avatar-cheek right" cx="39" cy="38" r="2"/>
+        <circle className="personal-assistant-avatar-core" cx="32" cy="45" r="2"/>
       </g>
-      <path className="personal-assistant-avatar-spark one" d="m93 32 2 4 4 2-4 2-2 4-2-4-4-2 4-2Z"/><path className="personal-assistant-avatar-spark two" d="m25 59 1 2 2 1-2 1-1 2-1-2-2-1 2-1Z"/>
+      <path className="personal-assistant-avatar-spark one" d="m49 22 1 2 2 1-2 1-1 2-1-2-2-1 2-1Z"/>
     </svg>
   </button>;
 }
