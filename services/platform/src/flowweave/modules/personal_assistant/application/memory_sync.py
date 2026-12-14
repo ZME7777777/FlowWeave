@@ -364,6 +364,61 @@ def _record_memory_signal(
         )
 
 
+def queue_historical_event_backfill(db: Session, *, owner_user_id: str, limit: int = 1_000) -> int:
+    """Queue model evaluation of already-synced formal conversations once.
+
+    This does not read conversation content, call Hindsight, or emit a user
+    message.  It only derives idempotent evaluation inputs from the durable
+    sync ledger.  The Worker later fetches the same bounded formal context it
+    uses for ordinary incremental signals.
+    """
+
+    rows = list(
+        db.execute(
+            select(PersonalMemorySyncState, AgentConversationBinding)
+            .join(
+                AgentConversationBinding,
+                AgentConversationBinding.id == PersonalMemorySyncState.binding_id,
+            )
+            .where(
+                PersonalMemorySyncState.owner_user_id == owner_user_id,
+                PersonalMemorySyncState.state == "SYNCED",
+                PersonalMemorySyncState.synced_head_event_id.is_not(None),
+                AgentConversationBinding.owner_user_id == owner_user_id,
+            )
+            .order_by(PersonalMemorySyncState.synced_at.desc().nullslast())
+            .limit(limit)
+        )
+    )
+    queued = 0
+    for state, binding in rows:
+        head_event_id = state.synced_head_event_id
+        if head_event_id is None:
+            continue
+        dedupe_key = f"event-backfill:v1:{binding.id}:{head_event_id}"
+        exists = db.scalar(
+            select(PersonalAssistantSignal.id).where(
+                PersonalAssistantSignal.owner_user_id == owner_user_id,
+                PersonalAssistantSignal.dedupe_key == dedupe_key,
+            )
+        )
+        if exists is not None:
+            continue
+        db.add(
+            PersonalAssistantSignal(
+                owner_user_id=owner_user_id,
+                source_binding_id=binding.id,
+                source_event_id=head_event_id,
+                signal_type="HISTORICAL_MEMORY_BACKFILL",
+                dedupe_key=dedupe_key,
+                payload_json={"host_kind": binding.host_kind, "backfill": True},
+            )
+        )
+        queued += 1
+    db.flush()
+    return queued
+
+
 def record_failure(db: Session, claim: MemorySyncClaim, *, retry_seconds: int, code: str) -> None:
     state = _state(db, claim)
     if state is None:
@@ -384,5 +439,6 @@ __all__ = (
     "claim_due_bindings",
     "read_transcript",
     "record_failure",
+    "queue_historical_event_backfill",
     "sync_transcript",
 )

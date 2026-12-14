@@ -112,6 +112,11 @@ async def post_personal_assistant_event_action(
     )
 
 
+@router.post("/personal-assistant/events/historical-backfill")
+async def post_personal_assistant_historical_event_backfill(db: Db) -> dict[str, int]:
+    return await run_sync(db, service.queue_historical_event_backfill)
+
+
 @router.get("/personal-assistant/session-conversations")
 async def get_personal_assistant_session_conversations(db: Db) -> dict[str, object]:
     return await run_sync(db, service.session_conversation_page)

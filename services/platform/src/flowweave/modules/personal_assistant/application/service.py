@@ -17,6 +17,7 @@ from flowweave.modules.personal_assistant.application import (
     event_pool,
     hindsight,
     memory_integration,
+    memory_sync,
 )
 from flowweave.modules.personal_assistant.infrastructure.models import (
     PersonalAssistantConversation,
@@ -417,6 +418,16 @@ def apply_event_action(
     return _event_projection(item)
 
 
+def queue_historical_event_backfill(db: Session, *, limit: int = 1_000) -> dict[str, int]:
+    """Start a user-requested event-pool pass over their synced history."""
+
+    return {
+        "queued": memory_sync.queue_historical_event_backfill(
+            db, owner_user_id=current_user_id(), limit=limit
+        )
+    }
+
+
 __all__ = (
     "attach_conversation",
     "apply_event_action",
@@ -426,6 +437,7 @@ __all__ = (
     "list_memories",
     "list_conversations",
     "list_events",
+    "queue_historical_event_backfill",
     "require_conversation",
     "session_conversation_page",
     "update_profile",

@@ -108,6 +108,37 @@ def test_memory_sync_is_user_scoped_and_idempotent(
     assert signal.source_event_id == "user-1"
 
 
+def test_historical_event_backfill_queues_only_synced_formal_identities(
+    db_session_factory,
+) -> None:
+    with db_session_factory() as db:
+        with tenant_user(USER_USER_ID):
+            binding = _binding(owner_user_id=USER_USER_ID, identity="historical-event")
+            db.add(binding)
+            db.flush()
+            db.add(
+                PersonalMemorySyncState(
+                    owner_user_id=USER_USER_ID,
+                    binding_id=binding.id,
+                    document_id=f"flowweave-conversation-{binding.id}",
+                    state="SYNCED",
+                    synced_head_event_id="formal-head",
+                )
+            )
+            db.commit()
+        with tenant_bypass():
+            assert memory_sync.queue_historical_event_backfill(db, owner_user_id=USER_USER_ID) == 1
+            assert memory_sync.queue_historical_event_backfill(db, owner_user_id=USER_USER_ID) == 0
+        db.commit()
+        with tenant_bypass():
+            signals = list(db.scalars(select(PersonalAssistantSignal)))
+
+    assert len(signals) == 1
+    assert signals[0].signal_type == "HISTORICAL_MEMORY_BACKFILL"
+    assert signals[0].source_binding_id == binding.id
+    assert signals[0].source_event_id == "formal-head"
+
+
 def test_memory_sync_appends_only_events_after_the_formal_checkpoint(
     db_session_factory, monkeypatch
 ) -> None:
