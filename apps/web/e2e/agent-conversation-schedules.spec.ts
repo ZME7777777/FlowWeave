@@ -96,6 +96,8 @@ async function openWorkspace(page: Page, events: unknown[] = [], includeSecondCo
       : json(route, { error: { code: 'AUTHENTICATION_REQUIRED', message: '请先登录' } }, 401);
     if (path.endsWith('/auth/login')) { authenticated = true; return json(route, { id: 'schedule-user', username: 'schedule-user', role: 'USER', can_use_agent_sessions: true }); }
     if (path.endsWith('/agent-workspaces/default')) return json(route, workspace);
+    if (path.endsWith('/personal-assistant/conversations')) return json(route, { groups: [] });
+    if (path.endsWith('/personal-assistant/session-conversations')) return json(route, { items: [], next_cursor: null });
     if (path.endsWith('/session-configuration')) {
       const scope = configurationScope(request);
       if (request.method() === 'PUT') sessionConfigurations.set(scope, request.postDataJSON());
@@ -159,6 +161,25 @@ async function openWorkspace(page: Page, events: unknown[] = [], includeSecondCo
   await page.getByRole('button', { name: 'AI 工作台', exact: true }).click();
   return writes;
 }
+
+test('returning home from personal assistant clears the retained schedules panel', async ({ page }) => {
+  await openWorkspace(page);
+
+  const workspaceNav = page.getByRole('navigation', { name: 'Agent 工作区导航' });
+  await workspaceNav.getByRole('button', { name: '定时任务', exact: true }).click();
+  await expect(page).toHaveURL(/\/agent\/schedules$/);
+
+  await workspaceNav.getByRole('button', { name: '个人助手', exact: true }).click();
+  await expect(page).toHaveURL(/\/agent\/assistant$/);
+
+  const assistantNav = page.getByRole('navigation', { name: '个人助手导航' });
+  await assistantNav.getByRole('button', { name: '主页', exact: true }).click();
+
+  await expect(page).toHaveURL(/\/agent$/);
+  await expect(page.getByRole('navigation', { name: 'Agent 工作区导航' }).getByRole('button', { name: '主页', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('navigation', { name: 'Agent 工作区导航' }).getByRole('button', { name: '定时任务', exact: true })).not.toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('.agent-workbench-rail')).toBeVisible();
+});
 
 test('sending a restored draft reads its authorized image and sends it inline', async ({ page }) => {
   await openWorkspace(page);

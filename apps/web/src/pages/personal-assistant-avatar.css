@@ -1,0 +1,119 @@
+.personal-assistant-rail-header {
+  height: 64px;
+  padding-left: 12px;
+}
+
+.personal-assistant-avatar {
+  display: grid;
+  width: 52px;
+  height: 58px;
+  place-items: center;
+  cursor: default;
+}
+
+.personal-assistant-avatar svg {
+  width: 52px;
+  height: 52px;
+  overflow: visible;
+  filter: drop-shadow(0 3px 4px #3361471a);
+}
+
+.personal-assistant-avatar-field {
+  fill: url(#assistant-avatar-card);
+  stroke: #c7ddce;
+  stroke-width: 1;
+}
+
+.personal-assistant-avatar-companion {
+  transform-origin: 32px 39px;
+  animation: personal-assistant-breathe 4s ease-in-out infinite;
+}
+
+.personal-assistant-avatar-orbit {
+  fill: none;
+  stroke: #92c6a8;
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  stroke-dasharray: 2 3;
+  opacity: .8;
+  transform-origin: 32px 32px;
+  animation: personal-assistant-scan 7s linear infinite;
+}
+
+.personal-assistant-avatar-ear { fill: #a8cfb9; stroke: #4f8a6b; stroke-width: 1; transform-origin: 18px 32px; animation: personal-assistant-listen 4.6s ease-in-out infinite; }
+.personal-assistant-avatar-ear.right { transform-origin: 47px 32px; animation-delay: 180ms; }
+.personal-assistant-avatar-head { fill: url(#assistant-avatar-shell); stroke: #4f8a6b; stroke-width: 1.2; }
+.personal-assistant-avatar-crown { fill: #77b693; }
+.personal-assistant-avatar-visor { fill: url(#assistant-avatar-visor); }
+
+.personal-assistant-avatar-eyes {
+  fill: none;
+  stroke: #304a3d;
+  stroke-width: 1.45;
+  stroke-linecap: round;
+  transform-origin: 32px 30px;
+  animation: personal-assistant-human-blink 5.4s ease-in-out infinite;
+}
+
+.personal-assistant-avatar-body { fill: #407d60; }
+.personal-assistant-avatar-core { fill: #c8f06d; }
+.personal-assistant-avatar-smile { fill: none; stroke: #2a674c; stroke-width: 1.25; stroke-linecap: round; }
+
+.personal-assistant-avatar-spark {
+  fill: #6caf88;
+  transform-origin: 47.6px 15.5px;
+  animation: personal-assistant-spark 2.8s ease-in-out infinite;
+}
+
+.personal-assistant-avatar:hover .personal-assistant-avatar-companion {
+  animation: personal-assistant-greet 800ms ease-in-out 2;
+}
+
+.personal-assistant-avatar:hover .personal-assistant-avatar-ear { animation: personal-assistant-listen-hover 500ms ease-in-out 2; }
+.personal-assistant-avatar:hover .personal-assistant-avatar-eyes { animation: personal-assistant-glance 850ms ease-in-out 1; }
+.personal-assistant-avatar:hover .personal-assistant-avatar-spark { fill: #3f8a61; }
+
+@keyframes personal-assistant-breathe {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-1px) scale(1.012); }
+}
+
+@keyframes personal-assistant-human-blink {
+  0%, 45%, 49%, 100% { transform: scaleY(1); }
+  47% { transform: scaleY(.1); }
+}
+
+@keyframes personal-assistant-spark {
+  0%, 100% { transform: scale(.8); opacity: .58; }
+  50% { transform: scale(1.3); opacity: 1; }
+}
+
+@keyframes personal-assistant-scan {
+  0%, 100% { stroke-dashoffset: 0; opacity: .52; }
+  50% { stroke-dashoffset: 16; opacity: 1; }
+}
+
+@keyframes personal-assistant-listen {
+  0%, 100% { transform: rotate(0); }
+  46%, 54% { transform: rotate(-4deg); }
+}
+
+@keyframes personal-assistant-listen-hover {
+  0%, 100% { transform: rotate(0); }
+  45% { transform: rotate(-12deg); }
+}
+
+@keyframes personal-assistant-glance {
+  0%, 100% { transform: scaleY(1) translateX(0); }
+  36%, 63% { transform: scaleY(1) translateX(1.2px); }
+}
+
+@keyframes personal-assistant-greet {
+  0%, 100% { transform: rotate(0); }
+  25% { transform: rotate(-3deg) translateY(-1px); }
+  75% { transform: rotate(3deg) translateY(-1px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .personal-assistant-avatar * { animation: none !important; }
+}
