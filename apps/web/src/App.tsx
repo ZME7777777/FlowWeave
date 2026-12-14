@@ -50,7 +50,7 @@ const nav = [
 ];
 
 const settingsNav = [
-  { view: 'personal-assistant' as const, label: '个人助手与记忆', description: '配置个人助手并浏览长期记忆', icon: BrainCircuit },
+  { view: 'personal-assistant' as const, label: '记忆管理', description: '配置个人助手并浏览长期记忆', icon: BrainCircuit },
   { view: 'environments' as const, label: '终端环境', description: '管理 Agent 运行环境', icon: TerminalSquare },
   { view: 'credentials' as const, label: '认证管理', description: '维护访问凭据与密钥', icon: KeyRound },
   { view: 'models' as const, label: '供应商配置', description: '配置模型供应商与可用模型', icon: BrainCircuit },
