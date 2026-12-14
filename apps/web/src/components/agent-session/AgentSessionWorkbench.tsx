@@ -5655,7 +5655,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     // from the default Agent Workspace. Use its parsed binding identity rather
     // than the global `/agent/conversations` prefix so a retained workbench
     // cannot keep showing the schedules panel after a conversation switch.
-    else if (routeBindingId) setAgentWorkspaceView('home');
+    else if (routeBindingId || pathname === host.rootPath) setAgentWorkspaceView('home');
   }, [routeBindingId, scheduleRoute]);
   const homeRouteBeforeInternalNavigation = useRef<string | undefined>(undefined);
   const draftHomeRoute = conversationDraft?.workDirectoryId
