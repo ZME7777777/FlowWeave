@@ -18,6 +18,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from flowweave.bootstrap.settings import Settings
+from flowweave.modules.agent_sessions import public as agent_sessions
 from flowweave.modules.agent_sessions.application.event_branch import complete_active_branch
 from flowweave.modules.agent_sessions.application.usage_reconciliation import resolve_handle
 from flowweave.modules.agent_sessions.infrastructure.models import AgentConversationBinding
@@ -27,7 +28,7 @@ from flowweave.modules.personal_assistant.infrastructure.models import (
     PersonalMemorySyncState,
 )
 from flowweave.modules.users.application.security import tenant_user
-from flowweave.runtime.base import RuntimeEvent
+from flowweave.runtime.base import RuntimeEvent, RuntimeHandle
 from flowweave.runtime.dependencies import get_runtime
 from flowweave.shared.database import now
 from flowweave.shared.errors import DomainError
@@ -153,6 +154,41 @@ def _message_lines(events: Iterable[RuntimeEvent]) -> tuple[list[str], str | Non
     return lines, occurred_at
 
 
+def _restore_stopped_flow_node_runtime(
+    db: Session, binding: AgentConversationBinding
+) -> RuntimeHandle:
+    """Restore a terminal node Runtime only to read its existing conversation.
+
+    FlowRun terminal cleanup reclaims compute while retaining the immutable
+    workspace and OpenHands persistence.  The existing node-workbench recovery
+    path can safely re-provision that same Runtime for a read-only existing
+    conversation.  It deliberately grants no message, run, or node-control
+    permission.  We use it only after the regular authorized handle lookup
+    reports that a FLOW_NODE Runtime is stopped.
+    """
+
+    if binding.host_kind != "FLOW_NODE" or not binding.flow_run_id or not binding.node_attempt_id:
+        raise DomainError(
+            "RUNTIME_SESSION_NOT_ACTIVE",
+            "The Conversation Runtime is not active for memory synchronization",
+            409,
+            {"binding_id": binding.id},
+        )
+    with tenant_user(binding.owner_user_id):
+        agent_sessions.resolve_flow_node_session_host(
+            db,
+            flow_run_id=binding.flow_run_id,
+            attempt_id=binding.node_attempt_id,
+            require_start_permission=False,
+            ensure_startable_runtime=True,
+        )
+        # Runtime provisioning is a control-plane write. The active-generation
+        # fence must be durable before the subsequent Runtime read reloads the
+        # preserved OpenHands Conversation.
+        db.commit()
+        return resolve_handle(db, binding.id)
+
+
 def read_transcript(db: Session, claim: MemorySyncClaim) -> MemoryTranscript:
     """Read only newly appended formal messages, with a branch-safe fallback.
 
@@ -170,8 +206,13 @@ def read_transcript(db: Session, claim: MemorySyncClaim) -> MemoryTranscript:
         or binding.lifecycle != "ACTIVE"
     ):
         return MemoryTranscript(content="", head_event_id=None, occurred_at=None)
-    with tenant_user(claim.owner_user_id):
-        handle = resolve_handle(db, binding.id)
+    try:
+        with tenant_user(claim.owner_user_id):
+            handle = resolve_handle(db, binding.id)
+    except DomainError as exc:
+        if exc.code != "RUNTIME_SESSION_NOT_ACTIVE":
+            raise
+        handle = _restore_stopped_flow_node_runtime(db, binding)
     # The locator query must not keep a transaction open while the Runtime
     # hydrates historical pages.
     db.rollback()

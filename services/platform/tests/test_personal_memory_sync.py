@@ -246,6 +246,40 @@ def test_memory_sync_uses_hindsight_append_for_incremental_transcripts(
     assert captured[0].update_mode == "append"
 
 
+def test_memory_sync_restores_only_an_existing_stopped_flow_node_runtime(
+    db_session_factory, monkeypatch
+) -> None:
+    with db_session_factory() as db:
+        with tenant_user(USER_USER_ID):
+            binding = _binding(owner_user_id=USER_USER_ID, identity="stopped-flow-node")
+            binding.host_kind = "FLOW_NODE"
+            binding.flow_run_id = "flow-run"
+            binding.node_attempt_id = "node-attempt"
+            db.add(binding)
+            db.commit()
+
+        restored: list[tuple[str, str, bool, bool]] = []
+        handle = RuntimeHandle(job_id="job", conversation_id="conversation")
+
+        class AgentSessions:
+            @staticmethod
+            def resolve_flow_node_session_host(
+                _db, *, flow_run_id, attempt_id, require_start_permission, ensure_startable_runtime
+            ):
+                restored.append(
+                    (flow_run_id, attempt_id, require_start_permission, ensure_startable_runtime)
+                )
+
+        monkeypatch.setattr(memory_sync, "agent_sessions", AgentSessions)
+        monkeypatch.setattr(memory_sync, "resolve_handle", lambda _db, _id: handle)
+
+        with tenant_bypass():
+            restored_handle = memory_sync._restore_stopped_flow_node_runtime(db, binding)
+
+    assert restored_handle == handle
+    assert restored == [("flow-run", "node-attempt", False, True)]
+
+
 def test_memory_claims_archived_and_provisioning_bindings(db_session_factory) -> None:
     with db_session_factory() as db:
         with tenant_user(USER_USER_ID):
