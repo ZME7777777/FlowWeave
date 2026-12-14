@@ -10,6 +10,7 @@ PLATFORM_MANAGED_CAPABILITY_KEYS = frozenset(
         "flowweave-case-flows",
         "flowweave-case-materials",
         "flowweave-reference-history",
+        "flowweave-personal-memory",
     }
 )
 
@@ -17,6 +18,7 @@ PLATFORM_MANAGED_CAPABILITY_KEYS = frozenset(
 # Secret Registry placeholders, never credentials.
 PLATFORM_MCP_SECRET_REFERENCES = {
     "flowweave-reference-history": "Bearer ${FLOWWEAVE_HISTORY_ACCESS}",
+    "flowweave-personal-memory": "Bearer ${FLOWWEAVE_PERSONAL_MEMORY_ACCESS}",
     "flowweave-case-context": "Bearer ${FLOWWEAVE_CASE_ACCESS}",
     "flowweave-case-flows": "Bearer ${FLOWWEAVE_CASE_FLOW_ACCESS}",
     "flowweave-case-materials": "Bearer ${FLOWWEAVE_CASE_MATERIAL_ACCESS}",

@@ -54,6 +54,9 @@ from flowweave.modules.event_automations.presentation.router import (
 )
 from flowweave.modules.flows.presentation.router import router as flows_router
 from flowweave.modules.model_providers.presentation.router import router as providers_router
+from flowweave.modules.personal_assistant.presentation.memory_mcp import (
+    router as personal_memory_mcp_router,
+)
 from flowweave.modules.personal_assistant.presentation.router import (
     router as personal_assistant_router,
 )
@@ -555,6 +558,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(users_router, prefix="/api/v1")
     app.include_router(admin_control_router)
     app.include_router(history_mcp_router)
+    app.include_router(personal_memory_mcp_router)
     app.include_router(child_launcher_router)
     app.include_router(case_tools_mcp_router)
     app.include_router(artifact_content_router, prefix="/api/v1")
