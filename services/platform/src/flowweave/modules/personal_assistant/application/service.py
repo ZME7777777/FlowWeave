@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from flowweave.modules.agent_sessions.application import conversations
 from flowweave.modules.agent_sessions.infrastructure.models import AgentConversationBinding
+from flowweave.modules.agent_workspaces.application import service as agent_workspaces
 from flowweave.modules.model_providers.infrastructure.models import ModelProvider
 from flowweave.modules.agent_workspaces.application import work_directories
 from flowweave.modules.personal_assistant.application import (
@@ -46,25 +47,42 @@ def _profile_dict(profile: PersonalAssistantProfile) -> dict[str, Any]:
         "default_model_name": profile.default_model_name,
         "default_reasoning_effort": profile.default_reasoning_effort,
         "work_directory_id": profile.work_directory_id,
+        "workspace_id": profile.workspace_id,
         "capability_version_ids": profile.capability_version_ids_json,
         "credential_ids": profile.credential_ids_json,
     }
 
 
-def _assistant_work_directory(db: Session, profile: PersonalAssistantProfile) -> str:
+def _assistant_workspace(
+    db: Session, profile: PersonalAssistantProfile, owner_user_id: str
+) -> dict[str, Any]:
+    """Allocate the personal assistant's own formal Workspace Runtime host."""
+
+    workspace = agent_workspaces.ensure_personal_assistant_agent_workspace(db, owner_user_id)
+    if profile.workspace_id != workspace.id:
+        profile.workspace_id = workspace.id
+        # Work-directory IDs are scoped to a Workspace. A legacy directory in
+        # the ordinary workspace must not be reused in the isolated Runtime.
+        profile.work_directory_id = None
+        db.flush()
+    return conversations.get_workspace(db, workspace.id)
+
+
+def _assistant_work_directory(
+    db: Session, profile: PersonalAssistantProfile, workspace_id: str
+) -> str:
     """Return the user's dedicated assistant work directory, creating it once."""
 
-    workspace = conversations.default_workspace(db)
     if profile.work_directory_id:
         try:
-            work_directories.get_work_directory(db, str(workspace["id"]), profile.work_directory_id)
+            work_directories.get_work_directory(db, workspace_id, profile.work_directory_id)
             return profile.work_directory_id
         except DomainError:
             # A deleted/legacy directory must never route new assistant chats
             # back to the root workspace.  Allocate a fresh dedicated one.
             profile.work_directory_id = None
     directory = work_directories.create_personal_assistant_work_directory(
-        db, str(workspace["id"])
+        db, workspace_id
     )
     profile.work_directory_id = str(directory["id"])
     db.flush()
@@ -73,6 +91,11 @@ def _assistant_work_directory(db: Session, profile: PersonalAssistantProfile) ->
 
 def get_profile(db: Session) -> dict[str, Any]:
     return _profile_dict(_profile(db, current_user_id()))
+
+
+def get_workspace(db: Session) -> dict[str, Any]:
+    owner_user_id = current_user_id()
+    return _assistant_workspace(db, _profile(db, owner_user_id), owner_user_id)
 
 
 def update_profile(db: Session, payload: dict[str, Any]) -> dict[str, Any]:
@@ -194,8 +217,8 @@ def create_conversation(
             "请先在个人助手设置中选择可用的模型供应商",
             409,
         )
-    workspace = conversations.default_workspace(db)
-    work_directory_id = _assistant_work_directory(db, profile)
+    workspace = _assistant_workspace(db, profile, owner_user_id)
+    work_directory_id = _assistant_work_directory(db, profile, str(workspace["id"]))
 
     def prepare_native(binding: AgentConversationBinding) -> None:
         db.add(
@@ -245,7 +268,8 @@ def attach_conversation(db: Session, binding_id: str) -> dict[str, Any]:
     """Classify a just-bootstrapped formal conversation as personal-assistant-owned."""
 
     owner_user_id = current_user_id()
-    workspace = conversations.default_workspace(db)
+    profile = _profile(db, owner_user_id)
+    workspace = _assistant_workspace(db, profile, owner_user_id)
     binding = db.get(AgentConversationBinding, binding_id)
     if (
         binding is None

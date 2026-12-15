@@ -30,7 +30,8 @@ from flowweave.shared.errors import DomainError
 from flowweave.shared.models import BackgroundTask, TaskState
 from flowweave.shared.settings import get_settings
 
-_SCOPE_KEY = "platform-default"
+_DEFAULT_SCOPE_KEY = "platform-default"
+_PERSONAL_ASSISTANT_SCOPE_PREFIX = "personal-assistant:"
 _ROOT = PurePosixPath(".agent-workspaces")
 _MARKER = ".flowweave-allocation"
 _REQUESTED_REPLACEMENTS = {
@@ -70,14 +71,35 @@ def _workspace_root() -> Path:
     return root.resolve()
 
 
-def _relative_root() -> PurePosixPath:
-    return _ROOT / _SCOPE_KEY
+def _relative_root(workspace: AgentWorkspace) -> PurePosixPath:
+    """Derive the only allowed allocation root for a managed workspace.
+
+    The historical default allocation is deliberately unchanged.  Product
+    workspaces receive an opaque, record-id-derived directory so user input
+    (including a scope key) can never become part of a host filesystem path.
+    """
+
+    if workspace.scope_key == _DEFAULT_SCOPE_KEY:
+        return _ROOT / _DEFAULT_SCOPE_KEY
+    if workspace.scope_key.startswith(_PERSONAL_ASSISTANT_SCOPE_PREFIX):
+        return _ROOT / "personal-assistant" / workspace.id
+    raise DomainError(
+        "AGENT_WORKSPACE_SCOPE_INVALID",
+        "The Agent Workspace scope is not managed by this runtime lifecycle",
+        409,
+    )
 
 
 def _host_root(relative_root: str) -> Path:
     relative = PurePosixPath(relative_root)
+    allowed_default = _ROOT / _DEFAULT_SCOPE_KEY
+    allowed_personal = (
+        len(relative.parts) == 3
+        and relative.parts[:2] == (_ROOT.name, "personal-assistant")
+        and re.fullmatch(r"[0-9a-f-]{36}", relative.parts[2]) is not None
+    )
     if (
-        relative != _relative_root()
+        (relative != allowed_default and not allowed_personal)
         or relative.is_absolute()
         or any(part in {"", ".", ".."} for part in relative.parts)
     ):
@@ -110,12 +132,15 @@ def _ensure_directory(path: Path) -> None:
 
 
 def _verify_allocation(
-    allocation: AgentWorkspaceRuntimeAllocation, *, require_memory_isolation: bool = True
+    allocation: AgentWorkspaceRuntimeAllocation,
+    workspace: AgentWorkspace | None = None,
+    *,
+    require_memory_isolation: bool = True,
 ) -> Path:
-    if allocation.relative_root != _relative_root().as_posix():
+    if workspace is not None and allocation.relative_root != _relative_root(workspace).as_posix():
         raise DomainError(
             "AGENT_WORKSPACE_ALLOCATION_CONFLICT",
-            "The Agent Workspace allocation does not match the default scope",
+            "The Agent Workspace allocation does not match its managed scope",
             409,
         )
     root = _host_root(allocation.relative_root)
@@ -161,19 +186,25 @@ def _verify_allocation(
     return root
 
 
-def _upgrade_memory_isolation(allocation: AgentWorkspaceRuntimeAllocation) -> Path:
+def _upgrade_memory_isolation(
+    allocation: AgentWorkspaceRuntimeAllocation, workspace: AgentWorkspace | None = None
+) -> Path:
     """Safely add readonly-memory mount sources to a pre-FR-316 allocation."""
 
-    root = _verify_allocation(allocation, require_memory_isolation=False)
+    root = _verify_allocation(
+        allocation, workspace, require_memory_isolation=False
+    )
     for directory in _MEMORY_ISOLATION_DIRECTORIES:
         _ensure_directory(root / directory)
-    return _verify_allocation(allocation)
+    return _verify_allocation(allocation, workspace)
 
 
-def _ensure_builtin_runtime_user_root(allocation: AgentWorkspaceRuntimeAllocation) -> Path:
+def _ensure_builtin_runtime_user_root(
+    allocation: AgentWorkspaceRuntimeAllocation, workspace: AgentWorkspace | None = None
+) -> Path:
     """Create the Provider-mounted project root before Runtime provisioning."""
 
-    root = _upgrade_memory_isolation(allocation)
+    root = _upgrade_memory_isolation(allocation, workspace)
     try:
         users_root = root / "workspace" / "project" / "users"
         _ensure_directory(users_root)
@@ -194,9 +225,9 @@ def _ensure_allocation(db: Session, workspace: AgentWorkspace) -> AgentWorkspace
         .with_for_update()
     )
     if allocation is not None:
-        _ensure_builtin_runtime_user_root(allocation)
+        _ensure_builtin_runtime_user_root(allocation, workspace)
         return allocation
-    root = _host_root(_relative_root().as_posix())
+    root = _host_root(_relative_root(workspace).as_posix())
     if root.exists() or root.is_symlink():
         raise DomainError(
             "AGENT_WORKSPACE_ALLOCATION_CONFLICT",
@@ -226,7 +257,7 @@ def _ensure_allocation(db: Session, workspace: AgentWorkspace) -> AgentWorkspace
             id=allocation_id,
             workspace_id=workspace.id,
             secret_reference_id=secret_id,
-            relative_root=_relative_root().as_posix(),
+            relative_root=_relative_root(workspace).as_posix(),
         )
         # The allocation has an explicit FK but no ORM relationship to its
         # Secret Reference, so flush the reference first rather than relying
@@ -235,7 +266,7 @@ def _ensure_allocation(db: Session, workspace: AgentWorkspace) -> AgentWorkspace
         db.flush()
         db.add(allocation)
         db.flush()
-        _ensure_builtin_runtime_user_root(allocation)
+        _ensure_builtin_runtime_user_root(allocation, workspace)
         return allocation
     except BaseException:
         # The exclusive root belongs to this attempt; retain no partially valid
@@ -332,7 +363,9 @@ def _reset_terminal_runtime_task(
 def recover_default_agent_workspace_runtime_task(db: Session) -> bool:
     """Unstick an exhausted provision task without requiring a worker restart."""
 
-    workspace = db.scalar(select(AgentWorkspace).where(AgentWorkspace.scope_key == _SCOPE_KEY))
+    workspace = db.scalar(
+        select(AgentWorkspace).where(AgentWorkspace.scope_key == _DEFAULT_SCOPE_KEY)
+    )
     if workspace is None or workspace.desired_state != "RUNNING":
         return False
     runtime = db.scalar(
@@ -357,7 +390,10 @@ def runtime_allocation_for_agent_workspace(
             "The Agent Workspace external storage has not been allocated",
             409,
         )
-    _ensure_builtin_runtime_user_root(allocation)
+    workspace = db.get(AgentWorkspace, workspace_id)
+    if workspace is None:
+        raise DomainError("AGENT_WORKSPACE_NOT_FOUND", "Agent Workspace does not exist", 404)
+    _ensure_builtin_runtime_user_root(allocation, workspace)
     return allocation
 
 
@@ -410,16 +446,24 @@ def resolve_agent_workspace_runtime_secret(db: Session, allocation_id: str) -> s
     return value
 
 
-def ensure_default_agent_workspace(db: Session) -> AgentWorkspace:
+def _ensure_managed_agent_workspace(
+    db: Session, *, scope_key: str, display_name: str
+) -> AgentWorkspace:
+    """Create or recover one controlled Agent Workspace and its Runtime.
+
+    This is intentionally private to the workspace module. Product modules
+    may ask for a named managed scope, but cannot manufacture allocation paths
+    or bypass the Runtime provisioning lifecycle.
+    """
     from flowweave.modules.agent_sessions.application.child_recovery import (
         has_governed_workspace_parent,
     )
 
     workspace = db.scalar(
-        select(AgentWorkspace).where(AgentWorkspace.scope_key == _SCOPE_KEY).with_for_update()
+        select(AgentWorkspace).where(AgentWorkspace.scope_key == scope_key).with_for_update()
     )
     if workspace is None:
-        workspace = AgentWorkspace(scope_key=_SCOPE_KEY, display_name="Agent 工作区")
+        workspace = AgentWorkspace(scope_key=scope_key, display_name=display_name)
         db.add(workspace)
         db.flush()
     allocation = _ensure_allocation(db, workspace)
@@ -485,6 +529,24 @@ def ensure_default_agent_workspace(db: Session) -> AgentWorkspace:
         # no active resource remains writable.
         _reset_terminal_runtime_task(db, workspace, runtime)
     return workspace
+
+
+def ensure_default_agent_workspace(db: Session) -> AgentWorkspace:
+    return _ensure_managed_agent_workspace(
+        db, scope_key=_DEFAULT_SCOPE_KEY, display_name="Agent 工作区"
+    )
+
+
+def ensure_personal_assistant_agent_workspace(
+    db: Session, owner_user_id: str
+) -> AgentWorkspace:
+    """Return the owner-isolated Runtime host for personal assistant chats."""
+
+    return _ensure_managed_agent_workspace(
+        db,
+        scope_key=f"{_PERSONAL_ASSISTANT_SCOPE_PREFIX}{owner_user_id}",
+        display_name="个人助手",
+    )
 
 
 def agent_workspace_owner_is_active(db: Session, workspace_id: str) -> bool:
@@ -983,6 +1045,7 @@ __all__ = (
     "agent_workspace_owner_is_active",
     "agent_workspace_record_path",
     "ensure_default_agent_workspace",
+    "ensure_personal_assistant_agent_workspace",
     "mark_agent_workspace_runtime_lost",
     "process_agent_workspace_runtime",
     "request_agent_workspace_runtime_replacement",

@@ -17,7 +17,7 @@ from typing import cast as typing_cast
 from urllib.parse import urlencode
 from uuid import UUID, uuid4, uuid5
 
-from sqlalchemy import Numeric, and_, cast, delete, func, or_, select, update
+from sqlalchemy import Numeric, and_, cast, delete, func, or_, select, true, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -96,6 +96,7 @@ from flowweave.modules.agent_sessions.infrastructure.models import (
     AgentSidebarConversation,
 )
 from flowweave.modules.agent_workspaces import public as agent_workspace_host
+from flowweave.modules.personal_assistant.infrastructure.models import PersonalAssistantConversation
 from flowweave.modules.agent_workspaces.application.git_settings import (
     apply_git_credentials,
     apply_profile_identity,
@@ -217,6 +218,15 @@ def _workspace(db: Session, workspace_id: str) -> AgentWorkspace:
     item = db.get(AgentWorkspace, workspace_id)
     if item is None:
         raise not_found("agent_workspace", workspace_id)
+    principal = current_principal()
+    if (
+        principal is not None
+        and item.scope_key.startswith("personal-assistant:")
+        and item.scope_key != f"personal-assistant:{principal.user_id}"
+    ):
+        # A Workspace ID is never an authorization grant. Keep the assistant
+        # host private even for users who can otherwise use Agent sessions.
+        raise not_found("agent_workspace", workspace_id)
     return item
 
 
@@ -284,6 +294,16 @@ def _binding(
     if item is None:
         raise DomainError("AGENT_CONVERSATION_NOT_FOUND", "会话不存在或已删除", 404)
     return item
+
+
+def _not_personal_assistant_binding_clause(workspace: AgentWorkspace):
+    """Keep the personal-assistant product projection out of the root rail."""
+
+    if workspace.scope_key != "platform-default":
+        return true()
+    return ~AgentConversationBinding.id.in_(
+        select(PersonalAssistantConversation.binding_id)
+    )
 
 
 def history_reference_bindings(
@@ -1096,6 +1116,7 @@ def list_conversations(db: Session, workspace_id: str) -> list[dict[str, Any]]:
                 AgentConversationBinding.workspace_id == workspace_id,
                 AgentConversationBinding.lifecycle.in_(("ACTIVE", "DELETE_PENDING")),
                 ordinary_conversation_clause(),
+                _not_personal_assistant_binding_clause(workspace),
                 AgentConversationBinding.archived_at.is_(None),
                 ~AgentConversationBinding.id.in_(
                     select(AgentSidebarConversation.sidebar_binding_id)
@@ -1122,6 +1143,7 @@ def list_pinned_conversations(
                 AgentConversationBinding.workspace_id == workspace_id,
                 AgentConversationBinding.lifecycle.in_(("ACTIVE", "DELETE_PENDING")),
                 ordinary_conversation_clause(),
+                _not_personal_assistant_binding_clause(workspace),
                 AgentConversationBinding.archived_at.is_(None),
                 AgentConversationBinding.pinned.is_(True),
                 ~AgentConversationBinding.id.in_(
@@ -1158,6 +1180,7 @@ def conversation_activity(
                 AgentConversationBinding.workspace_id == workspace_id,
                 AgentConversationBinding.lifecycle.in_(("ACTIVE", "DELETE_PENDING")),
                 ordinary_conversation_clause(),
+                _not_personal_assistant_binding_clause(workspace),
                 AgentConversationBinding.archived_at.is_(None),
                 ~AgentConversationBinding.id.in_(
                     select(AgentSidebarConversation.sidebar_binding_id)

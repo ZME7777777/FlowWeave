@@ -303,6 +303,7 @@ export const personalAssistantSessionGateway: AgentSessionGateway = {
   id: 'personal-assistant',
   api: {
     ...agentWorkspaceSessionGateway.api,
+    defaultHost: api.personalAssistantWorkspace,
     conversations: async () => api.personalAssistantConversations(),
     pinnedConversations: async () => [],
     bootstrapConversation: async (workspaceId, draftId, providerId, _modelName, _reasoningEffort, content, attachments = [], references = [], workspaceReferences = [], _workDirectoryId, _capabilityVersionIds, _credentialIds, idempotencyKey, annotations = []) => {

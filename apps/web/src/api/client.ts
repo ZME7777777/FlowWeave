@@ -569,6 +569,8 @@ export const api = {
   },
   personalAssistantConversations: () =>
     request<import('../types').AgentConversationPage>('/personal-assistant/session-conversations'),
+  personalAssistantWorkspace: (signal?: AbortSignal) =>
+    request<AgentWorkspace>('/personal-assistant/workspace', { signal, timeoutMs: INTERACTIVE_REQUEST_TIMEOUT_MS }),
   createPersonalAssistantConversation: (body: { title?: string; model_provider_id?: string }, idempotencyKey: string) =>
     request<AgentConversation>('/personal-assistant/conversations', json('POST', body, idempotencyKey)),
   personalAssistantConversationGroups: () =>

@@ -667,12 +667,11 @@ def create_automation_work_directory(
 def create_personal_assistant_work_directory(
     db: Session, workspace_id: str, display_name: str = "个人助手"
 ) -> dict[str, Any]:
-    """Create the hidden-on-disk, user-isolated directory for assistant chats.
+    """Create the hidden-on-disk directory in the assistant-owned Workspace.
 
-    The product has one shared Agent Workspace Runtime per user-facing host.
-    A dedicated work directory is therefore the correct isolation boundary for
-    the personal assistant: it receives a separate project subtree while not
-    allocating a second unmanaged Runtime.
+    Its caller has already resolved the personal assistant's dedicated formal
+    Workspace and managed Runtime. This directory only groups assistant files
+    within that separate allocation.
     """
 
     root = _project_root(db, workspace_id)

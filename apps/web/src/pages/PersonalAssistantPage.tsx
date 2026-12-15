@@ -181,7 +181,7 @@ export function PersonalAssistantPage({ onNavigate, onOpenMemorySettings }: Pers
     queryKey: ['personal-assistant', 'date-conversations'],
     queryFn: api.personalAssistantConversationGroups,
   });
-  const workspace = useQuery({ queryKey: ['agent-workspace', 'default'], queryFn: ({ signal }) => api.defaultAgentWorkspace(signal) });
+  const workspace = useQuery({ queryKey: ['personal-assistant', 'workspace'], queryFn: ({ signal }) => api.personalAssistantWorkspace(signal) });
   const selectedId = personalAssistantSessionHost.bindingIdFromPathname(window.location.pathname);
   const removeConversation = useMutation({
     mutationFn: ({ workspaceId, bindingId }: { workspaceId: string; bindingId: string }) => api.deleteAgentConversation(workspaceId, bindingId),

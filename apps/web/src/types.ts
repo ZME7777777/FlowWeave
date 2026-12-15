@@ -252,6 +252,7 @@ export interface PersonalAssistantProfile {
   default_model_provider_id: string | null;
   default_model_name: string | null;
   default_reasoning_effort: string | null;
+  workspace_id?: string | null;
   capability_version_ids: string[];
   credential_ids: string[];
 }

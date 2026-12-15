@@ -72,6 +72,13 @@ async def get_personal_assistant_profile(db: Db) -> dict[str, object]:
     return await run_sync(db, service.get_profile)
 
 
+@router.get("/personal-assistant/workspace")
+async def get_personal_assistant_workspace(
+    container: ContainerDep,
+) -> dict[str, object]:
+    return await run_blocking_lifecycle(container, service.get_workspace)
+
+
 @router.put("/personal-assistant/profile")
 async def put_personal_assistant_profile(
     payload: PersonalAssistantProfileWrite, db: Db

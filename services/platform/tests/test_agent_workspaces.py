@@ -41,6 +41,7 @@ from flowweave.modules.agent_workspaces.application import (
 )
 from flowweave.modules.agent_workspaces.application.service import (
     ensure_default_agent_workspace,
+    ensure_personal_assistant_agent_workspace,
     process_agent_workspace_runtime,
     recover_default_agent_workspace_runtime_task,
     runtime_allocation_for_agent_workspace,
@@ -101,6 +102,30 @@ def _agent_project_root(settings, db, workspace):
     )
     assert allocation is not None
     return settings.workspace_root / allocation.relative_root / "workspace/project"
+
+
+def test_personal_assistant_workspace_has_an_independent_allocation_and_runtime(
+    settings, db_session_factory
+):
+    with settings_context(settings), db_session_factory() as db:
+        default = ensure_default_agent_workspace(db)
+        assistant = ensure_personal_assistant_agent_workspace(db, USER_USER_ID)
+        assistant_again = ensure_personal_assistant_agent_workspace(db, USER_USER_ID)
+
+        assert assistant.id == assistant_again.id
+        assert assistant.id != default.id
+        assert assistant.scope_key == f"personal-assistant:{USER_USER_ID}"
+        default_allocation = runtime_allocation_for_agent_workspace(db, default.id)
+        assistant_allocation = runtime_allocation_for_agent_workspace(db, assistant.id)
+        assert default_allocation.relative_root == ".agent-workspaces/platform-default"
+        assert assistant_allocation.relative_root == f".agent-workspaces/personal-assistant/{assistant.id}"
+        assert assistant_allocation.relative_root != default_allocation.relative_root
+        assert _agent_project_root(settings, db, assistant).is_dir()
+        runtime = db.scalar(
+            select(AgentWorkspaceRuntime).where(AgentWorkspaceRuntime.workspace_id == assistant.id)
+        )
+        assert runtime is not None
+        assert runtime.workspace_allocation_id == assistant_allocation.id
 
 
 def test_workspace_preview_chunk_stays_on_safe_utf8_and_line_boundaries(tmp_path):
