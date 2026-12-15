@@ -55,8 +55,10 @@ class PersonalAssistantProfile(Base):
     # Agent Workspace.  It isolates assistant files and prevents new assistant
     # conversations from being created in the ordinary root workspace.
     work_directory_id: Mapped[str | None] = mapped_column(String(36), unique=True, index=True)
-    # This is a dedicated Agent Workspace, Runtime allocation and OpenHands
-    # lifecycle. It is separate from the user's ordinary Agent Workspace.
+    # Legacy compatibility field from the brief independent-Runtime design.
+    # New assistant conversations never read or write it: they share the
+    # user's normal Agent Workspace and use ``work_directory_id`` for
+    # filesystem isolation.
     workspace_id: Mapped[str | None] = mapped_column(String(36), unique=True, index=True)
     instructions: Mapped[str | None] = mapped_column(Text)
     capability_version_ids_json: Mapped[list[str]] = mapped_column(JSON, default=list)

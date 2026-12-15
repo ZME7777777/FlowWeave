@@ -53,18 +53,18 @@ def _profile_dict(profile: PersonalAssistantProfile) -> dict[str, Any]:
     }
 
 
-def _assistant_workspace(
-    db: Session, profile: PersonalAssistantProfile, owner_user_id: str
-) -> dict[str, Any]:
-    """Allocate the personal assistant's own formal Workspace Runtime host."""
+def _assistant_workspace(db: Session) -> dict[str, Any]:
+    """Return the user's shared Agent Workspace without allocating a Runtime.
 
-    workspace = agent_workspaces.ensure_personal_assistant_agent_workspace(db, owner_user_id)
-    if profile.workspace_id != workspace.id:
-        profile.workspace_id = workspace.id
-        # Work-directory IDs are scoped to a Workspace. A legacy directory in
-        # the ordinary workspace must not be reused in the isolated Runtime.
-        profile.work_directory_id = None
-        db.flush()
+    The personal assistant is a product-level conversation projection, not a
+    second execution host.  Its conversations use the user's existing Agent
+    Runtime and are scoped to ``.flowweave/personal-assistant`` by their work
+    directory.  The legacy profile workspace field is deliberately not read:
+    it may reference the short-lived dedicated Runtime introduced by an older
+    release, which must never be revived for new assistant sessions.
+    """
+
+    workspace = agent_workspaces.ensure_default_agent_workspace(db)
     return conversations.get_workspace(db, workspace.id)
 
 
@@ -94,8 +94,7 @@ def get_profile(db: Session) -> dict[str, Any]:
 
 
 def get_workspace(db: Session) -> dict[str, Any]:
-    owner_user_id = current_user_id()
-    return _assistant_workspace(db, _profile(db, owner_user_id), owner_user_id)
+    return _assistant_workspace(db)
 
 
 def update_profile(db: Session, payload: dict[str, Any]) -> dict[str, Any]:
@@ -217,7 +216,7 @@ def create_conversation(
             "请先在个人助手设置中选择可用的模型供应商",
             409,
         )
-    workspace = _assistant_workspace(db, profile, owner_user_id)
+    workspace = _assistant_workspace(db)
     work_directory_id = _assistant_work_directory(db, profile, str(workspace["id"]))
 
     def prepare_native(binding: AgentConversationBinding) -> None:
@@ -269,7 +268,7 @@ def attach_conversation(db: Session, binding_id: str) -> dict[str, Any]:
 
     owner_user_id = current_user_id()
     profile = _profile(db, owner_user_id)
-    workspace = _assistant_workspace(db, profile, owner_user_id)
+    workspace = _assistant_workspace(db)
     binding = db.get(AgentConversationBinding, binding_id)
     if (
         binding is None

@@ -31,7 +31,6 @@ from flowweave.shared.models import BackgroundTask, TaskState
 from flowweave.shared.settings import get_settings
 
 _DEFAULT_SCOPE_KEY = "platform-default"
-_PERSONAL_ASSISTANT_SCOPE_PREFIX = "personal-assistant:"
 _ROOT = PurePosixPath(".agent-workspaces")
 _MARKER = ".flowweave-allocation"
 _REQUESTED_REPLACEMENTS = {
@@ -81,8 +80,6 @@ def _relative_root(workspace: AgentWorkspace) -> PurePosixPath:
 
     if workspace.scope_key == _DEFAULT_SCOPE_KEY:
         return _ROOT / _DEFAULT_SCOPE_KEY
-    if workspace.scope_key.startswith(_PERSONAL_ASSISTANT_SCOPE_PREFIX):
-        return _ROOT / "personal-assistant" / workspace.id
     raise DomainError(
         "AGENT_WORKSPACE_SCOPE_INVALID",
         "The Agent Workspace scope is not managed by this runtime lifecycle",
@@ -93,13 +90,8 @@ def _relative_root(workspace: AgentWorkspace) -> PurePosixPath:
 def _host_root(relative_root: str) -> Path:
     relative = PurePosixPath(relative_root)
     allowed_default = _ROOT / _DEFAULT_SCOPE_KEY
-    allowed_personal = (
-        len(relative.parts) == 3
-        and relative.parts[:2] == (_ROOT.name, "personal-assistant")
-        and re.fullmatch(r"[0-9a-f-]{36}", relative.parts[2]) is not None
-    )
     if (
-        (relative != allowed_default and not allowed_personal)
+        relative != allowed_default
         or relative.is_absolute()
         or any(part in {"", ".", ".."} for part in relative.parts)
     ):
@@ -534,18 +526,6 @@ def _ensure_managed_agent_workspace(
 def ensure_default_agent_workspace(db: Session) -> AgentWorkspace:
     return _ensure_managed_agent_workspace(
         db, scope_key=_DEFAULT_SCOPE_KEY, display_name="Agent 工作区"
-    )
-
-
-def ensure_personal_assistant_agent_workspace(
-    db: Session, owner_user_id: str
-) -> AgentWorkspace:
-    """Return the owner-isolated Runtime host for personal assistant chats."""
-
-    return _ensure_managed_agent_workspace(
-        db,
-        scope_key=f"{_PERSONAL_ASSISTANT_SCOPE_PREFIX}{owner_user_id}",
-        display_name="个人助手",
     )
 
 
@@ -1045,7 +1025,6 @@ __all__ = (
     "agent_workspace_owner_is_active",
     "agent_workspace_record_path",
     "ensure_default_agent_workspace",
-    "ensure_personal_assistant_agent_workspace",
     "mark_agent_workspace_runtime_lost",
     "process_agent_workspace_runtime",
     "request_agent_workspace_runtime_replacement",
