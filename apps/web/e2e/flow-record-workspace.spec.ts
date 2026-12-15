@@ -287,6 +287,39 @@ test('run directory permanently deletes a FlowRun and its owned records', async 
   await expect(page.locator('.run-directory-empty')).toContainText(definition.name);
 });
 
+test('run directory batch deletion reports individual FlowRun failures', async ({ page }) => {
+  const secondRun = { ...run, id: 'run-batch-second', name: '批量删除运行', run_no: 2 };
+  const deleted: string[] = [];
+  await page.route('**/api/v1/**', async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.replace(/^\/flowweave/, '');
+    const respond = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    if (path.endsWith('/auth/me')) return respond(authenticatedUser);
+    if (path === '/api/v1/flow-runs') return respond([run, secondRun].filter(item => !deleted.includes(item.id)));
+    if (path === '/api/v1/flows') return respond([definition]);
+    if (path === `/api/v1/flow-runs/${run.id}` && request.method() === 'DELETE') {
+      deleted.push(run.id);
+      return route.fulfill({ status: 204, body: '' });
+    }
+    if (path === `/api/v1/flow-runs/${secondRun.id}` && request.method() === 'DELETE') return respond({ error: { code: 'RUN_ACTIVE', message: '仍有运行中的执行' } }, 409);
+    if (path.endsWith('/records')) return respond({ items: [], next_cursor: null });
+    if (path.endsWith('/terminal-environments')) return respond([]);
+    return respond([]);
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: '流程运行', exact: true }).click();
+  await page.locator('.flow-run-tree-select').filter({ hasText: definition.name }).click();
+  await page.getByRole('checkbox', { name: `选择 FlowRun ${run.name}`, exact: true }).check();
+  await page.getByRole('checkbox', { name: `选择 FlowRun ${secondRun.name}`, exact: true }).check();
+  await page.getByRole('button', { name: '删除 (2)', exact: true }).click();
+  const confirmation = page.getByRole('alertdialog', { name: '删除 2 个 FlowRun？' });
+  await confirmation.getByRole('button', { name: '批量永久删除', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('已永久删除 1 个 FlowRun');
+  await expect(page.getByRole('alert')).toContainText('批量删除运行：仍有运行中的执行');
+  await expect(page.locator('.flow-run-tree-run').filter({ hasText: run.name })).toHaveCount(0);
+  await expect(page.locator('.flow-run-tree-run').filter({ hasText: secondRun.name })).toHaveCount(1);
+});
+
 test('flow library saves an empty draft before opening its node editor', async ({ page }) => {
   let saved: Record<string, unknown> | undefined;
   let flows: unknown[] = [];

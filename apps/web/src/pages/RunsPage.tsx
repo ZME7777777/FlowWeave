@@ -50,13 +50,14 @@ export function RunsPage() {
   const pendingFocusId = useWorkbenchStore(state => state.pendingRunDirectoryFocusId);
   const clearRunDirectoryFocus = useWorkbenchStore(state => state.clearRunDirectoryFocus);
   const [focusedRunId, setFocusedRunId] = useState<string>();
-  const runRowRefs = useRef(new Map<string, HTMLButtonElement>());
+  const runRowRefs = useRef(new Map<string, HTMLElement>());
   const [creatingRecordRunId, setCreatingRecordRunId] = useState<string>();
   const [terminalRun, setTerminalRun] = useState<{ id: string; name: string }>();
   const [starting, setStarting] = useState<FlowDefinition>();
   const [lifecycleRunId, setLifecycleRunId] = useState<string>();
-  const [deletingRunId, setDeletingRunId] = useState<string>();
+  const [deletingRunIds, setDeletingRunIds] = useState<string[]>([]);
   const [lifecycleError, setLifecycleError] = useState('');
+  const [lifecycleNotice, setLifecycleNotice] = useState('');
   const [search, setSearch] = useState('');
   const selectedFlowId = runDirectory.selectedFlowId;
   const selectedRunId = runDirectory.selectedRunId;
@@ -64,6 +65,7 @@ export function RunsPage() {
   const collapsedScheduleIds = useMemo(() => new Set(runDirectory.collapsedScheduleIds), [runDirectory.collapsedScheduleIds]);
   const recordFilter = runDirectory.recordFilter;
   const recordSearch = runDirectory.recordSearch;
+  const selectedRunIds = useMemo(() => new Set(runDirectory.selectedRunIds), [runDirectory.selectedRunIds]);
   const [debouncedRecordSearch, setDebouncedRecordSearch] = useState({ runId: selectedRunId, term: recordSearch.trim() });
   const recordSearchTerm = debouncedRecordSearch.runId === selectedRunId && recordSearch.trim() ? debouncedRecordSearch.term : '';
   useEffect(() => {
@@ -183,6 +185,7 @@ export function RunsPage() {
       ...(runId !== selectedRunId ? { recordSearch: '', selectedRecordKeys: [] } : {}),
     });
     setLifecycleError('');
+    setLifecycleNotice('');
   };
   const toggleRuntime = async (run: FlowRunSummary) => {
     const isPaused = run.runtime_status === 'STOPPED';
@@ -208,25 +211,42 @@ export function RunsPage() {
       setLifecycleRunId(undefined);
     }
   };
-  const deleteRun = async (run: FlowRunSummary) => {
+  const deleteRuns = async (items: FlowRunSummary[]) => {
+    if (!items.length) return;
+    const count = items.length;
     if (!await dialog.confirm({
-      title: `删除 FlowRun“${run.name}”？`,
+      title: count === 1 ? `删除 FlowRun“${items[0].name}”？` : `删除 ${count} 个 FlowRun？`,
       message: '将永久删除本次 FlowRun 下的全部运行记录、节点执行、Agent 会话、工作区、产物和容器资源；此操作不可恢复。',
-      confirmLabel: '永久删除',
+      confirmLabel: count === 1 ? '永久删除' : '批量永久删除',
       tone: 'danger',
     })) return;
-    setDeletingRunId(run.id);
+    setDeletingRunIds(items.map(item => item.id));
     setLifecycleError('');
+    setLifecycleNotice('');
     try {
-      await api.deleteRun(run.id);
-      if (selectedRunId === run.id) updateRunDirectory({ selectedRunId: undefined, recordSearch: '', selectedRecordKeys: [] });
+      const results = await Promise.allSettled(items.map(item => api.deleteRun(item.id)));
+      const deletedIds = new Set(items.filter((_item, index) => results[index].status === 'fulfilled').map(item => item.id));
+      const failed = results.flatMap((result, index) => result.status === 'rejected'
+        ? [`${items[index].name}：${result.reason instanceof Error ? result.reason.message : '删除失败'}`]
+        : []);
+      if (deletedIds.has(selectedRunId ?? '')) updateRunDirectory({ selectedRunId: undefined, recordSearch: '', selectedRecordKeys: [] });
+      updateRunDirectory({ selectedRunIds: runDirectory.selectedRunIds.filter(id => !deletedIds.has(id)) });
       await qc.invalidateQueries({ queryKey: ['runs'] });
-      await qc.invalidateQueries({ queryKey: ['flow-run-record-directory', run.id] });
+      await Promise.all([...deletedIds].map(id => qc.invalidateQueries({ queryKey: ['flow-run-record-directory', id] })));
+      if (deletedIds.size) setLifecycleNotice(`已永久删除 ${deletedIds.size} 个 FlowRun。`);
+      if (failed.length) setLifecycleError(`${failed.length} 个 FlowRun 删除失败：${failed.join('；')}`);
     } catch (reason) {
       setLifecycleError(reason instanceof Error ? reason.message : '删除 FlowRun 失败，请重试。');
     } finally {
-      setDeletingRunId(undefined);
+      setDeletingRunIds([]);
     }
+  };
+  const deletingRunIdSet = useMemo(() => new Set(deletingRunIds), [deletingRunIds]);
+  const selectedRuns = runs.filter(run => selectedRunIds.has(run.id));
+  const toggleRun = (runId: string, checked: boolean) => {
+    const next = new Set(selectedRunIds);
+    if (checked) next.add(runId); else next.delete(runId);
+    updateRunDirectory({ selectedRunIds: [...next] });
   };
   const records = useMemo<DirectoryRecord[]>(() => {
     const seen = new Set<string>();
@@ -340,7 +360,7 @@ export function RunsPage() {
   };
   return <section className="page runs-page run-directory-page">
     <div className="run-directory-layout">
-      <aside className="flow-run-directory"><header><div><b>流程编排</b><small>{runDirectories.length} 个流程</small></div><button className="agent-schedule-new" disabled={!selectedFlow || !isStartableFlow(selectedFlow)} title={!selectedFlow ? '请先选择一个流程编排' : isStartableFlow(selectedFlow) ? undefined : '该流程未配置启动节点'} onClick={() => selectedFlow && setStarting(selectedFlow)}><Plus size={14}/>新建</button></header><label className="run-directory-search"><Search size={14}/><input aria-label="搜索流程或运行" value={search} placeholder="搜索流程或运行" onChange={event => setSearch(event.target.value)}/></label><div className="flow-run-directory-list">{runDirectories.map(flow => { const expanded = expandedFlowIds.has(flow.id); const selected = selectedFlowId === flow.id; return <section className={`flow-run-tree-group${selected ? ' selected' : ''}`} key={flow.id}><div className="flow-run-tree-flow"><button type="button" className="flow-run-tree-select" aria-current={selected ? 'true' : undefined} aria-expanded={expanded} onClick={() => selectFlow(flow.id)}><FolderClosed size={14}/><span><b>{flow.name}</b><small>{flow.runs.length} 个 FlowRun</small></span></button></div>{expanded && <div className="flow-run-tree-runs">{flow.runs.length ? flow.runs.map(run => <button type="button" className={`flow-run-tree-run${selectedRunId === run.id ? ' active' : ''}${focusedRunId === run.id ? ' located' : ''}`} key={run.id} ref={element => { if (element) runRowRefs.current.set(run.id, element); else runRowRefs.current.delete(run.id); }} onClick={() => selectRun(flow.id, run.id)}><i/><span><b>Run #{run.run_no} · {run.name}</b><small>快照 v{run.active_snapshot_version ?? '—'} · {environmentLabel(run)}</small><em className={`run-runtime-badge ${run.runtime_write_available ? 'available' : run.runtime_status === 'STOPPED' ? 'paused' : 'pending'}`}>{runtimeLabel(run)}</em></span></button>) : <p>该流程尚未创建 FlowRun。</p>}</div>}</section>; })}{!runDirectories.length && <p>没有匹配的流程或 FlowRun。</p>}</div></aside>
+      <aside className="flow-run-directory"><header><div><b>流程编排</b><small>{runDirectories.length} 个流程</small></div><div className="flow-run-directory-actions"><button type="button" className="danger" disabled={!selectedRuns.length || deletingRunIds.length > 0} title={selectedRuns.length ? `删除已选 ${selectedRuns.length} 个 FlowRun` : '请先勾选需要删除的 FlowRun'} onClick={() => void deleteRuns(selectedRuns)}><Trash2 size={14}/>{selectedRuns.length ? `删除 (${selectedRuns.length})` : '删除'}</button><button className="agent-schedule-new" disabled={!selectedFlow || !isStartableFlow(selectedFlow)} title={!selectedFlow ? '请先选择一个流程编排' : isStartableFlow(selectedFlow) ? undefined : '该流程未配置启动节点'} onClick={() => selectedFlow && setStarting(selectedFlow)}><Plus size={14}/>新建</button></div></header>{lifecycleError && <p className="error run-directory-lifecycle-error" role="alert">{lifecycleError}</p>}{lifecycleNotice && <p className="notice run-directory-lifecycle-notice" role="status">{lifecycleNotice}</p>}<label className="run-directory-search"><Search size={14}/><input aria-label="搜索流程或运行" value={search} placeholder="搜索流程或运行" onChange={event => setSearch(event.target.value)}/></label><div className="flow-run-directory-list">{runDirectories.map(flow => { const expanded = expandedFlowIds.has(flow.id); const selected = selectedFlowId === flow.id; return <section className={`flow-run-tree-group${selected ? ' selected' : ''}`} key={flow.id}><div className="flow-run-tree-flow"><button type="button" className="flow-run-tree-select" aria-current={selected ? 'true' : undefined} aria-expanded={expanded} onClick={() => selectFlow(flow.id)}><FolderClosed size={14}/><span><b>{flow.name}</b><small>{flow.runs.length} 个 FlowRun</small></span></button></div>{expanded && <div className="flow-run-tree-runs">{flow.runs.length ? flow.runs.map(run => { const checked = selectedRunIds.has(run.id); return <article className={`flow-run-tree-run${selectedRunId === run.id ? ' active' : ''}${checked ? ' selected' : ''}${focusedRunId === run.id ? ' located' : ''}`} key={run.id} ref={element => { if (element) runRowRefs.current.set(run.id, element); else runRowRefs.current.delete(run.id); }} tabIndex={0} onClick={event => { if (event.target instanceof Element && event.target.closest('button, input, label')) return; toggleRun(run.id, !checked); }} onKeyDown={event => { if (event.key === ' ') { event.preventDefault(); toggleRun(run.id, !checked); } else if (event.key === 'Enter') selectRun(flow.id, run.id); }}><label className="flow-run-tree-selection" title={`选择 FlowRun ${run.name}`} onClick={event => event.stopPropagation()}><input type="checkbox" aria-label={`选择 FlowRun ${run.name}`} checked={checked} disabled={deletingRunIdSet.has(run.id)} onChange={event => toggleRun(run.id, event.target.checked)}/></label><button type="button" className="flow-run-tree-open" onClick={event => { event.stopPropagation(); selectRun(flow.id, run.id); }}><i/><span><b>Run #{run.run_no} · {run.name}</b><small>快照 v{run.active_snapshot_version ?? '—'} · {environmentLabel(run)}</small><em className={`run-runtime-badge ${run.runtime_write_available ? 'available' : run.runtime_status === 'STOPPED' ? 'paused' : 'pending'}`}>{runtimeLabel(run)}</em></span></button></article>; }) : <p>该流程尚未创建 FlowRun。</p>}</div>}</section>; })}{!runDirectories.length && <p>没有匹配的流程或 FlowRun。</p>}</div></aside>
       <main className="flow-run-directory-detail">{selectedRun ? <section className="flow-run-record-directory">
         <header className="run-record-directory-header">
           <h3 title={selectedRun.name}>{selectedRun.name}</h3>
@@ -356,9 +376,8 @@ export function RunsPage() {
               <div><dt>流程版本</dt><dd>v{selectedRun.flow_row_version ?? '—'} · 快照 v{selectedRun.active_snapshot_version ?? '—'}</dd></div>
             </dl>
           </details>
-          <div className="run-directory-actions"><button className="secondary" disabled={!canOpenTerminal} title={canOpenTerminal ? undefined : lifecycleRunId === selectedRun.id ? '正在处理容器，请稍候' : selectedRun.runtime_status === 'STOPPED' ? '容器已暂停，请先恢复容器' : '容器就绪后可进入终端'} onClick={() => setTerminalRun({ id: selectedRun.id, name: selectedRun.name })}><Terminal size={14}/>进入终端</button>{(selectedRun.runtime_status === 'ACTIVE' || selectedRun.runtime_status === 'STOPPED') && <button className="secondary" disabled={lifecycleRunId === selectedRun.id || deletingRunId === selectedRun.id} onClick={() => void toggleRuntime(selectedRun)}>{selectedRun.runtime_status === 'STOPPED' ? <Play size={14}/> : <Pause size={14}/>}{lifecycleRunId === selectedRun.id ? '处理中…' : selectedRun.runtime_status === 'STOPPED' ? '恢复容器' : '暂停容器'}</button>}<button type="button" className="danger" disabled={lifecycleRunId === selectedRun.id || deletingRunId === selectedRun.id} onClick={() => void deleteRun(selectedRun)}><Trash2 size={14}/>{deletingRunId === selectedRun.id ? '删除中…' : '删除 FlowRun'}</button></div>
+          <div className="run-directory-actions"><button className="secondary" disabled={!canOpenTerminal} title={canOpenTerminal ? undefined : lifecycleRunId === selectedRun.id ? '正在处理容器，请稍候' : selectedRun.runtime_status === 'STOPPED' ? '容器已暂停，请先恢复容器' : '容器就绪后可进入终端'} onClick={() => setTerminalRun({ id: selectedRun.id, name: selectedRun.name })}><Terminal size={14}/>进入终端</button>{(selectedRun.runtime_status === 'ACTIVE' || selectedRun.runtime_status === 'STOPPED') && <button className="secondary" disabled={lifecycleRunId === selectedRun.id || deletingRunIdSet.has(selectedRun.id)} onClick={() => void toggleRuntime(selectedRun)}>{selectedRun.runtime_status === 'STOPPED' ? <Play size={14}/> : <Pause size={14}/>}{lifecycleRunId === selectedRun.id ? '处理中…' : selectedRun.runtime_status === 'STOPPED' ? '恢复容器' : '暂停容器'}</button>}<button type="button" className="danger" disabled={lifecycleRunId === selectedRun.id || deletingRunIdSet.has(selectedRun.id)} onClick={() => void deleteRuns([selectedRun])}><Trash2 size={14}/>{deletingRunIdSet.has(selectedRun.id) ? '删除中…' : '删除 FlowRun'}</button></div>
         </header>
-        {lifecycleError && <p className="error run-directory-lifecycle-error" role="alert">{lifecycleError}</p>}
         <section className="flow-run-record-table" aria-label="运行记录表格">
           <div className="run-record-management-toolbar"><nav className="run-record-filter" aria-label="运行记录类型"><button className={recordFilter === 'ALL' ? 'active' : ''} onClick={() => updateRunDirectory({ recordFilter: 'ALL' })}>全部</button><button className={recordFilter === 'MANUAL' ? 'active' : ''} onClick={() => updateRunDirectory({ recordFilter: 'MANUAL' })}>逐步</button><button className={recordFilter === 'AUTOMATIC' ? 'active' : ''} onClick={() => updateRunDirectory({ recordFilter: 'AUTOMATIC' })}>连续</button></nav><button type="button" className="secondary" aria-pressed={allSelected} disabled={!records.length || managingRecords} title="选择当前已加载的记录" onClick={toggleAllRecords}>{allSelected ? <CheckSquare size={14}/> : <Square size={14}/>}{allSelected ? '取消全选' : '全选'}</button><span>已选择 {selectedRecords.length} 条</span><label className="run-record-search"><Search size={14}/><input type="search" aria-label="搜索运行记录" placeholder="搜索记录名称或 ID" maxLength={220} value={recordSearch} onChange={event => changeRecordSearch(event.target.value)}/>{recordSearch && <button type="button" className="ghost" aria-label="清除运行记录搜索" title="清除搜索" onClick={() => changeRecordSearch('')}><X size={13}/></button>}</label><button type="button" className="secondary" disabled={selectedRecords.length !== 1 || managingRecords} onClick={() => setCopyRecord(selectedRecords[0])}><Copy size={14}/>拷贝</button><button type="button" className="secondary" disabled={!canExport || managingRecords} title={canExport ? undefined : '请只选择同一类型的记录后导出'} onClick={() => void exportSelectedRecords()}><Download size={14}/>导出</button><button type="button" className="secondary" disabled={managingRecords} onClick={() => setImportKind(recordFilter === 'AUTOMATIC' ? 'AUTOMATIC' : 'MANUAL')}><Upload size={14}/>导入</button><button type="button" className="danger" disabled={!selectedRecords.length || managingRecords} onClick={() => void deleteSelectedRecords()}><Trash2 size={14}/>删除</button><button type="button" className="primary" disabled={managingRecords} onClick={() => setCreatingRecordRunId(selectedRun.id)}><Plus size={14}/>新增</button></div>
           <div className="flow-run-record-directory-list" ref={recordListRef} aria-busy={directoryQuery.isFetching}>{standaloneRecords.map(recordItem)}{scheduledContinuousGroups.map(group => { const open = !collapsedScheduleIds.has(group.id); return <section className="flow-run-schedule-directory" key={group.id}><button type="button" className="flow-run-schedule-directory-toggle" aria-expanded={open} onClick={() => { const next = new Set(collapsedScheduleIds); if (next.has(group.id)) next.delete(group.id); else next.add(group.id); updateRunDirectory({ collapsedScheduleIds: [...next] }); }}>{open ? <ChevronDown size={14}/> : <ChevronRight size={14}/>}<FolderClosed size={14}/><span><b>{group.name}</b><small>{group.records.length} 条定时连续运行记录</small></span></button>{open && <div className="flow-run-schedule-directory-records">{group.records.map(recordItem)}</div>}</section>; })}{directoryQuery.hasNextPage && <div ref={recordPageSentinelRef} className="run-record-page-sentinel" aria-hidden="true"/>}{directoryQuery.isPending && <div className="run-directory-record-empty" role="status">正在加载运行记录…</div>}{directoryQuery.isError && !directoryQuery.data && <div className="run-directory-record-empty" role="alert">读取运行记录失败<button type="button" className="secondary" onClick={() => void directoryQuery.refetch()}>重试</button></div>}{directoryQuery.isFetchingNextPage && <div className="run-record-page-status" role="status">正在加载更多…</div>}{directoryQuery.isFetchNextPageError && <div className="run-record-page-status" role="alert">加载更多失败<button type="button" onClick={() => void directoryQuery.fetchNextPage({ cancelRefetch: false })}>重试</button></div>}{!directoryQuery.isPending && !directoryQuery.isError && !records.length && <div className="run-directory-record-empty"><CircleDot size={20}/>{recordSearchTerm ? <><span>没有匹配的运行记录。</span><button className="secondary" onClick={() => changeRecordSearch('')}>清除搜索</button></> : <><span>该 FlowRun 尚未创建{recordFilter === 'AUTOMATIC' ? '连续' : recordFilter === 'MANUAL' ? '逐步' : ''}运行记录。</span><button className="secondary" onClick={() => setCreatingRecordRunId(selectedRun.id)}>新增运行记录</button></>}</div>}</div></section></section> : selectedFlow ? <div className="run-directory-empty"><FolderClosed size={30}/><b>{selectedFlow.name}</b><span>选择左侧的 FlowRun，查看运行记录或新增记录。</span></div> : <div className="run-directory-empty"><Box size={30}/><b>选择一个流程编排</b><span>点击流程目录后，选择其下的 FlowRun。</span></div>}</main>

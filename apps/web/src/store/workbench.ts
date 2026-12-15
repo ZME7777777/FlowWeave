@@ -14,6 +14,7 @@ interface RunDirectoryState {
   recordFilter: 'ALL' | 'MANUAL' | 'AUTOMATIC';
   recordSearch: string;
   selectedRecordKeys: string[];
+  selectedRunIds: string[];
 }
 
 interface WorkbenchState {
@@ -86,12 +87,13 @@ export const useWorkbenchStore = create<WorkbenchState>()(
         recordFilter: 'ALL',
         recordSearch: '',
         selectedRecordKeys: [],
+        selectedRunIds: [],
       },
       focusRunDirectory: (flowId, runId) => set(state => ({
         view: 'runs', pendingRunDirectoryFocusId: runId,
         runDirectory: { ...state.runDirectory, selectedFlowId: flowId, selectedRunId: runId,
           expandedFlowIds: [...new Set([...state.runDirectory.expandedFlowIds, flowId])],
-          recordFilter: 'ALL', recordSearch: '', selectedRecordKeys: [] },
+          recordFilter: 'ALL', recordSearch: '', selectedRecordKeys: [], selectedRunIds: [] },
       })),
       clearRunDirectoryFocus: runId => set(state => state.pendingRunDirectoryFocusId === runId ? { pendingRunDirectoryFocusId: undefined } : {}),
       setView: view => set({ view }),
