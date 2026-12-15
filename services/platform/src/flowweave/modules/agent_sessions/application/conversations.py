@@ -92,11 +92,11 @@ from flowweave.modules.agent_sessions.infrastructure.models import (
     AgentConversationCommand,
     AgentConversationCredentialSync,
     AgentConversationMessageAttachment,
+    AgentConversationScheduleOccurrence,
     AgentMessageModelChange,
     AgentSidebarConversation,
 )
 from flowweave.modules.agent_workspaces import public as agent_workspace_host
-from flowweave.modules.personal_assistant.infrastructure.models import PersonalAssistantConversation
 from flowweave.modules.agent_workspaces.application.git_settings import (
     apply_git_credentials,
     apply_profile_identity,
@@ -115,6 +115,7 @@ from flowweave.modules.model_providers.public import (
     has_connected_default_model,
     provider_model_label,
 )
+from flowweave.modules.personal_assistant.infrastructure.models import PersonalAssistantConversation
 from flowweave.modules.sandboxes.public import ManagedSandbox
 from flowweave.modules.tasks.public import enqueue
 from flowweave.modules.users.application.security import (
@@ -303,6 +304,19 @@ def _not_personal_assistant_binding_clause(workspace: AgentWorkspace):
         return true()
     return ~AgentConversationBinding.id.in_(
         select(PersonalAssistantConversation.binding_id)
+    )
+
+
+def _not_schedule_run_binding_clause():
+    """Keep schedule-owned runs in the schedule projection only.
+
+    A schedule can target either its default automation directory or a user
+    selected directory.  Neither kind belongs in the ordinary workspace rail,
+    pinned rows, or activity list; the occurrence is the authoritative link.
+    """
+
+    return ~AgentConversationBinding.id.in_(
+        select(AgentConversationScheduleOccurrence.binding_id)
     )
 
 
@@ -1117,6 +1131,7 @@ def list_conversations(db: Session, workspace_id: str) -> list[dict[str, Any]]:
                 AgentConversationBinding.lifecycle.in_(("ACTIVE", "DELETE_PENDING")),
                 ordinary_conversation_clause(),
                 _not_personal_assistant_binding_clause(workspace),
+                _not_schedule_run_binding_clause(),
                 AgentConversationBinding.archived_at.is_(None),
                 ~AgentConversationBinding.id.in_(
                     select(AgentSidebarConversation.sidebar_binding_id)
@@ -1144,6 +1159,7 @@ def list_pinned_conversations(
                 AgentConversationBinding.lifecycle.in_(("ACTIVE", "DELETE_PENDING")),
                 ordinary_conversation_clause(),
                 _not_personal_assistant_binding_clause(workspace),
+                _not_schedule_run_binding_clause(),
                 AgentConversationBinding.archived_at.is_(None),
                 AgentConversationBinding.pinned.is_(True),
                 ~AgentConversationBinding.id.in_(
@@ -1181,6 +1197,7 @@ def conversation_activity(
                 AgentConversationBinding.lifecycle.in_(("ACTIVE", "DELETE_PENDING")),
                 ordinary_conversation_clause(),
                 _not_personal_assistant_binding_clause(workspace),
+                _not_schedule_run_binding_clause(),
                 AgentConversationBinding.archived_at.is_(None),
                 ~AgentConversationBinding.id.in_(
                     select(AgentSidebarConversation.sidebar_binding_id)
@@ -1596,6 +1613,7 @@ def list_conversation_page(
         AgentConversationBinding.workspace_id == workspace_id,
         AgentConversationBinding.lifecycle.in_(("ACTIVE", "DELETE_PENDING")),
         ordinary_conversation_clause(),
+        _not_schedule_run_binding_clause(),
         AgentConversationBinding.archived_at.is_(None),
         ~AgentConversationBinding.id.in_(select(AgentSidebarConversation.sidebar_binding_id)),
     )

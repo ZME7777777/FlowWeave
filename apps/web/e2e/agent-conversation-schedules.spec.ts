@@ -87,7 +87,7 @@ async function openWorkspace(page: Page, events: unknown[] = [], includeSecondCo
     credential_ids: scheduleOptions.defaultCredentialIds ?? ['credential-1'] as string[],
   });
   schedules[0].prompt = scheduleOptions.prompt ?? schedules[0].prompt;
-  schedules.push({ ...schedules[0], id: 'weekly-schedule', name: '每周复核', prompt: '复核周报。', row_version: 7 });
+  schedules.push({ ...schedules[0], id: 'weekly-schedule', name: '每周复核', prompt: '复核周报。', workspace_mode: 'EXISTING', work_directory_id: 'existing-directory', work_directory_name: '已有项目目录', row_version: 7 });
   await page.routeWebSocket('**/agent-workspaces/**/stream', () => undefined);
   await page.route('**/api/v1/**', async route => {
     const request = route.request();
@@ -187,6 +187,19 @@ test('returning home from personal assistant clears the retained schedules panel
   await expect(page.getByRole('navigation', { name: 'Agent 工作区导航' }).getByRole('button', { name: '主页', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('navigation', { name: 'Agent 工作区导航' }).getByRole('button', { name: '定时任务', exact: true })).not.toHaveAttribute('aria-current', 'page');
   await expect(page.locator('.agent-workbench-rail')).toBeVisible();
+});
+
+test('schedule details identify the default or a selected workspace', async ({ page }) => {
+  await openWorkspace(page);
+  const navigation = page.getByRole('navigation', { name: 'Agent 工作区导航' });
+  await navigation.getByRole('button', { name: '定时任务', exact: true }).click();
+  const tasks = page.getByRole('region', { name: '会话定时任务' });
+
+  await tasks.getByRole('button', { name: /每日项目检查/ }).first().click();
+  await expect(tasks.getByText('默认工作区 · 自动化 · 每日项目检查', { exact: true })).toBeVisible();
+
+  await tasks.getByRole('button', { name: /每周复核/ }).first().click();
+  await expect(tasks.getByText('特定工作区 · 已有项目目录', { exact: true })).toBeVisible();
 });
 
 test('personal assistant companion is a movable page overlay', async ({ page }) => {

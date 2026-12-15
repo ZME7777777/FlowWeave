@@ -8,7 +8,7 @@ from alembic.config import Config
 from sqlalchemy import delete, select, text
 
 from flowweave.bootstrap.worker import _DELIVERY_TASK_TYPES
-from flowweave.modules.agent_sessions.application import schedules
+from flowweave.modules.agent_sessions.application import conversations, schedules
 from flowweave.modules.agent_sessions.infrastructure.models import (
     AgentConversationBinding,
     AgentConversationCommand,
@@ -259,6 +259,69 @@ def test_automation_work_directory_is_hidden_from_conversation_workspace_list(
                 "source_id": created["id"],
             }
         ]
+
+
+def test_schedule_run_conversations_are_excluded_from_the_workspace_home_projection(
+    settings, db_session_factory
+):
+    """Scheduled runs stay reachable through their schedule, not the home rail."""
+
+    from uuid import uuid4
+
+    with db_session_factory() as db:
+        workspace = ensure_default_agent_workspace(db)
+        created = schedules.create_schedule(
+            db,
+            workspace.id,
+            name="主页隔离检查",
+            prompt="生成报告。",
+            cron_expression="0 9 * * *",
+            workspace_mode="AUTOMATION",
+            work_directory_id=None,
+            conversation_mode="NEW",
+            model_provider_id="provider-1",
+            model_name="model-1",
+            reasoning_effort=None,
+            capability_version_ids=(),
+            credential_ids=(),
+        )
+        ordinary = AgentConversationBinding(
+            workspace_id=workspace.id,
+            runtime_session_id=str(uuid4()),
+            host_id=workspace.id,
+            conversation_scope_id=workspace.id,
+            openhands_conversation_id=str(uuid4()),
+            create_idempotency_key=str(uuid4()),
+            lifecycle="ACTIVE",
+            display_title="普通会话",
+        )
+        scheduled = AgentConversationBinding(
+            workspace_id=workspace.id,
+            runtime_session_id=str(uuid4()),
+            host_id=workspace.id,
+            conversation_scope_id=workspace.id,
+            openhands_conversation_id=str(uuid4()),
+            create_idempotency_key=str(uuid4()),
+            lifecycle="ACTIVE",
+            display_title="定时运行会话",
+            pinned=True,
+        )
+        db.add_all((ordinary, scheduled))
+        db.flush()
+        db.add(
+            AgentConversationScheduleOccurrence(
+                schedule_id=created["id"], binding_id=scheduled.id, state="STARTED"
+            )
+        )
+        db.flush()
+
+        page = conversations.list_conversation_page(db, workspace.id, limit=5)
+        pinned = conversations.list_pinned_conversations(db, workspace.id)
+
+        assert [item["id"] for item in page["items"]] == [ordinary.id]
+        assert pinned == []
+        history = schedules.list_occurrences(db, workspace.id, created["id"])
+        assert [item["binding_id"] for item in history] == [scheduled.id]
 
 
 def test_agent_conversation_schedule_delivery_is_claimed_by_worker() -> None:
