@@ -45,6 +45,8 @@ scripts/verify-windows-wsl-deploy.sh --config .local/windows-wsl-control.env
 
 3. 在 Windows 的 **WSL** 中，以 root 调用定向部署脚本。若当前会话运行在另一台电脑，通过上节已经验证的 SSH 连接调用 Windows 的 `wsl.exe` 进入同一 WSL；不要在发起部署的非 Windows 电脑上直接运行该命令。脚本先验证受保护 Compose 配置，为当前 Web 镜像创建回滚标签，再无缓存构建并只重建 `web`。
 
+   从非 Windows 电脑发起时，使用 `wsl.exe -u root -e bash` 进入 WSL 的 root 用户后再执行脚本。不要在无交互 SSH 会话中调用 `sudo`，否则在未配置免密 sudo 时会等待密码并超时。Windows 本机已在 root shell 中时可直接执行脚本；普通 WSL shell 中仍可使用 `sudo`。
+
    ```bash
    cd <WSL Linux 文件系统中的 FlowWeave 工作树>
    sudo FLOWWEAVE_REPO_ROOT="$PWD" scripts/deploy-wsl-web.sh \
@@ -52,6 +54,24 @@ scripts/verify-windows-wsl-deploy.sh --config .local/windows-wsl-control.env
    ```
 
 4. 验证容器状态、首页和发布的静态资源。失败时保留日志，使用脚本输出的回滚镜像标签仅重建 `web`；不要删除卷、工作区或数据库。
+
+### WSL 部署配置故障排查
+
+`.local/windows-wsl-deploy.env` 位于 **WSL 独立工作树**，不在发起部署的开发电脑上。`FLOWWEAVE_WSL_CONFIG_DIR` 必须是 WSL 中受保护 Compose 目录的绝对路径，并且该目录必须同时包含 `docker-compose.yaml` 和 `.env`。它不能指向 Git 工作树、`infra/compose.yaml` 或 Windows 挂载路径。
+
+若部署脚本报告 “Protected Compose configuration is incomplete”，先在 WSL 中只检查配置的目录和文件存在性，不输出 `.env` 内容：
+
+```bash
+cd <WSL Linux 文件系统中的 FlowWeave 工作树>
+set -a
+source .local/windows-wsl-deploy.env
+set +a
+test -d "$FLOWWEAVE_WSL_CONFIG_DIR"
+test -f "$FLOWWEAVE_WSL_CONFIG_DIR/docker-compose.yaml"
+test -f "$FLOWWEAVE_WSL_CONFIG_DIR/.env"
+```
+
+路径失效时，只更新该 Git 忽略配置中的 `FLOWWEAVE_WSL_CONFIG_DIR`，并保留配置副本以便回退。修正后重新执行前置预检；不得以复制、打印或覆盖受保护 `.env` 的方式排障。
 
 ### 从 Windows 挂载工作树迁移
 
