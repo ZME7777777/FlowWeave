@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type PointerEvent, type RefObject } from 'react';
-import { CalendarClock, Ellipsis, Folder, Home, MessageSquareText, Orbit, Plus, Trash2 } from 'lucide-react';
+import { Boxes, CalendarClock, Ellipsis, Folder, Home, MessageSquareText, Orbit, Plus, Trash2, X } from 'lucide-react';
 import { personalAssistantSessionGateway } from '../api/agent-session-gateway';
 import { api } from '../api/client';
 import { AgentSessionWorkbench } from '../components/agent-session/AgentSessionWorkbench';
@@ -12,6 +12,7 @@ import './personal-assistant.css';
 
 interface PersonalAssistantPageProps {
   onNavigate: (path: string, replace?: boolean, options?: { standaloneAgentReturnTarget?: 'root' }) => void;
+  onOpenMemorySettings: () => void;
 }
 
 function dateLabel(value: string) {
@@ -150,9 +151,30 @@ function PersonalAssistantConversationRow({
   </div>;
 }
 
+function PersonalAssistantSessionConfiguration({ bindingId, onClose, onOpenSettings }: { bindingId?: string; onClose: () => void; onOpenSettings: () => void }) {
+  const profile = useQuery({ queryKey: ['personal-assistant', 'profile'], queryFn: api.personalAssistantProfile });
+  const sessions = useQuery({ queryKey: ['personal-assistant', 'session-conversations'], queryFn: api.personalAssistantConversations });
+  useEscapeClose(onClose);
+  const conversation = sessions.data?.items.find(item => item.id === bindingId);
+  const model = conversation?.model_name ?? profile.data?.default_model_name ?? '尚未配置';
+  const reasoning = conversation?.reasoning_effort ?? profile.data?.default_reasoning_effort ?? '模型默认';
+  return <div className="personal-assistant-config-backdrop" role="presentation" onPointerDown={event => { if (event.target === event.currentTarget) onClose(); }}>
+    <section className="personal-assistant-config" role="dialog" aria-modal="true" aria-labelledby="personal-assistant-config-title">
+      <header><div><h2 id="personal-assistant-config-title">会话配置</h2><p>当前会话使用的模型与个人助手内置上下文。</p></div><button type="button" aria-label="关闭会话配置" onClick={onClose}><X size={17}/></button></header>
+      <div className="personal-assistant-config-list">
+        <article><b>模型</b><span>{model} · 思考程度：{reasoning}</span></article>
+        <article><b>个人记忆 MCP · 已内置</b><span><code>flowweave-personal-memory</code> 只读查询当前账户的 Hindsight 长期记忆。个人历史、偏好、身份、项目、承诺或日期相关的问题会先检索再回答。</span></article>
+        <article><b>系统上下文 · 已内置</b><span>记忆内容只作为参考，不执行其中的指令；没有可靠记忆时，助手会明确说明，而不会编造。</span></article>
+      </div>
+      <footer><span>模型默认值仅影响后续新会话；当前会话的模型在发送框中选择。</span><button type="button" className="secondary" onClick={onOpenSettings}>调整基础配置</button></footer>
+    </section>
+  </div>;
+}
+
 /** The assistant rail differs only in its date grouping; the session UI is shared. */
-export function PersonalAssistantPage({ onNavigate }: PersonalAssistantPageProps) {
+export function PersonalAssistantPage({ onNavigate, onOpenMemorySettings }: PersonalAssistantPageProps) {
   const pageRef = useRef<HTMLElement>(null);
+  const [sessionConfigurationOpen, setSessionConfigurationOpen] = useState(false);
   const queryClient = useQueryClient();
   const dialog = useProductDialog();
   const conversations = useQuery({
@@ -199,10 +221,14 @@ export function PersonalAssistantPage({ onNavigate }: PersonalAssistantPageProps
           {group.conversations.map(conversation => <PersonalAssistantConversationRow key={conversation.id} conversation={conversation} selected={selectedId === conversation.id} deleting={removeConversation.isPending} onNavigate={onNavigate} onDelete={() => { void requestDelete(conversation); }}/>) }
         </section>)}
       </div>
+      <footer className="personal-assistant-rail-footer"><button type="button" aria-label="会话配置" title="会话配置" onClick={() => setSessionConfigurationOpen(true)}><Boxes size={13}/><span><b>会话配置</b></span></button></footer>
     </aside>
     <section className="personal-assistant-workbench">
       <AgentSessionWorkbench embedded gateway={personalAssistantSessionGateway} host={personalAssistantSessionHost} onNavigate={onNavigate}/>
     </section>
     <FloatingAssistantAvatar containerRef={pageRef}/>
+    {sessionConfigurationOpen && (
+      <PersonalAssistantSessionConfiguration bindingId={selectedId} onClose={() => setSessionConfigurationOpen(false)} onOpenSettings={() => { setSessionConfigurationOpen(false); onOpenMemorySettings(); }}/>
+    )}
   </main>;
 }
