@@ -1219,14 +1219,7 @@ def _case_has_active_execution(db: Session, case_id: str) -> bool:
             )
         )
     )
-    return bool(
-        execution_ids
-        and db.scalar(
-            select(FlowRun.id).where(
-                FlowRun.id.in_(execution_ids), FlowRun.state.in_(("ACTIVE", "WAITING_HUMAN"))
-            )
-        )
-    )
+    return bool(orchestration.case_execution_run_delete_blocker(db, execution_ids))
 
 
 def _case_has_unresolved_control_plan(db: Session, case_id: str) -> bool:

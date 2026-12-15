@@ -11578,33 +11578,60 @@ def _delete_run_records(db: Session, run_id: str, *, allow_schedule_record: bool
 
 
 def case_execution_run_delete_blocker(db: Session, run_ids: Sequence[str]) -> str | None:
-    """Return the first Case-owned run whose execution has not fully settled."""
+    """Return an active Case execution whose Runtime has not been stopped.
+
+    Stopping a FlowRun Runtime fences the native Agent Server and leaves its
+    conversations read-only.  A Case deletion can then use the normal durable
+    FlowRun cleanup path to remove the stopped execution and all of its
+    bindings.  Before that fence is in place, retain the existing fail-closed
+    protection for in-flight model and tool work.
+    """
 
     if not run_ids:
         return None
-    active = db.scalar(
-        select(FlowRun.id)
-        .where(
-            FlowRun.id.in_(run_ids),
-            FlowRun.state.in_((FlowRunState.ACTIVE, FlowRunState.WAITING_HUMAN)),
+    active_ids = set(
+        db.scalars(
+            select(FlowRun.id).where(
+                FlowRun.id.in_(run_ids),
+                FlowRun.state.in_((FlowRunState.ACTIVE, FlowRunState.WAITING_HUMAN)),
+            )
         )
-        .limit(1)
     )
-    if active:
-        return active
-    return db.scalar(
-        select(NodeRun.flow_run_id)
-        .join(NodeAttempt, NodeAttempt.node_run_id == NodeRun.id)
-        .where(
-            NodeRun.flow_run_id.in_(run_ids),
-            or_(
-                NodeAttempt.state.not_in(
-                    (AttemptState.ACCEPTED, AttemptState.REJECTED, AttemptState.CANCELLED)
+    unsettled_attempt_ids = set(
+        db.scalars(
+            select(NodeRun.flow_run_id)
+            .join(NodeAttempt, NodeAttempt.node_run_id == NodeRun.id)
+            .where(
+                NodeRun.flow_run_id.in_(run_ids),
+                or_(
+                    NodeAttempt.state.not_in(
+                        (AttemptState.ACCEPTED, AttemptState.REJECTED, AttemptState.CANCELLED)
+                    ),
+                    NodeAttempt.runtime_phase.in_(("CANCELLING", "CANCEL_FAILED")),
                 ),
-                NodeAttempt.runtime_phase.in_(("CANCELLING", "CANCEL_FAILED")),
-            ),
+            )
         )
-        .limit(1)
+    )
+    candidate_ids = active_ids | unsettled_attempt_ids
+    if not candidate_ids:
+        return None
+    runtime_rows = list(
+        db.scalars(select(FlowRunRuntime).where(FlowRunRuntime.flow_run_id.in_(candidate_ids)))
+    )
+    runtime_ids = {runtime.flow_run_id for runtime in runtime_rows}
+    active_runtime = next(
+        (
+            runtime.flow_run_id
+            for runtime in runtime_rows
+            if runtime.status not in {"STOPPED", "DELETING"}
+        ),
+        None,
+    )
+    # A run without a Runtime may still have queued execution work.  Keep the
+    # previous protection for it; only a confirmed stopped Runtime unlocks
+    # deletion of an otherwise active Case execution.
+    return active_runtime or next(
+        (run_id for run_id in candidate_ids if run_id not in runtime_ids), None
     )
 
 

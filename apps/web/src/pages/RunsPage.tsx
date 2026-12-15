@@ -55,6 +55,7 @@ export function RunsPage() {
   const [terminalRun, setTerminalRun] = useState<{ id: string; name: string }>();
   const [starting, setStarting] = useState<FlowDefinition>();
   const [lifecycleRunId, setLifecycleRunId] = useState<string>();
+  const [deletingRunId, setDeletingRunId] = useState<string>();
   const [lifecycleError, setLifecycleError] = useState('');
   const [search, setSearch] = useState('');
   const selectedFlowId = runDirectory.selectedFlowId;
@@ -207,6 +208,26 @@ export function RunsPage() {
       setLifecycleRunId(undefined);
     }
   };
+  const deleteRun = async (run: FlowRunSummary) => {
+    if (!await dialog.confirm({
+      title: `删除 FlowRun“${run.name}”？`,
+      message: '将永久删除本次 FlowRun 下的全部运行记录、节点执行、Agent 会话、工作区、产物和容器资源；此操作不可恢复。',
+      confirmLabel: '永久删除',
+      tone: 'danger',
+    })) return;
+    setDeletingRunId(run.id);
+    setLifecycleError('');
+    try {
+      await api.deleteRun(run.id);
+      if (selectedRunId === run.id) updateRunDirectory({ selectedRunId: undefined, recordSearch: '', selectedRecordKeys: [] });
+      await qc.invalidateQueries({ queryKey: ['runs'] });
+      await qc.invalidateQueries({ queryKey: ['flow-run-record-directory', run.id] });
+    } catch (reason) {
+      setLifecycleError(reason instanceof Error ? reason.message : '删除 FlowRun 失败，请重试。');
+    } finally {
+      setDeletingRunId(undefined);
+    }
+  };
   const records = useMemo<DirectoryRecord[]>(() => {
     const seen = new Set<string>();
     return (directoryQuery.data?.pages.flatMap(page => page.items) ?? []).flatMap(item => {
@@ -335,7 +356,7 @@ export function RunsPage() {
               <div><dt>流程版本</dt><dd>v{selectedRun.flow_row_version ?? '—'} · 快照 v{selectedRun.active_snapshot_version ?? '—'}</dd></div>
             </dl>
           </details>
-          <div className="run-directory-actions"><button className="secondary" disabled={!canOpenTerminal} title={canOpenTerminal ? undefined : lifecycleRunId === selectedRun.id ? '正在处理容器，请稍候' : selectedRun.runtime_status === 'STOPPED' ? '容器已暂停，请先恢复容器' : '容器就绪后可进入终端'} onClick={() => setTerminalRun({ id: selectedRun.id, name: selectedRun.name })}><Terminal size={14}/>进入终端</button>{(selectedRun.runtime_status === 'ACTIVE' || selectedRun.runtime_status === 'STOPPED') && <button className="secondary" disabled={lifecycleRunId === selectedRun.id} onClick={() => void toggleRuntime(selectedRun)}>{selectedRun.runtime_status === 'STOPPED' ? <Play size={14}/> : <Pause size={14}/>}{lifecycleRunId === selectedRun.id ? '处理中…' : selectedRun.runtime_status === 'STOPPED' ? '恢复容器' : '暂停容器'}</button>}</div>
+          <div className="run-directory-actions"><button className="secondary" disabled={!canOpenTerminal} title={canOpenTerminal ? undefined : lifecycleRunId === selectedRun.id ? '正在处理容器，请稍候' : selectedRun.runtime_status === 'STOPPED' ? '容器已暂停，请先恢复容器' : '容器就绪后可进入终端'} onClick={() => setTerminalRun({ id: selectedRun.id, name: selectedRun.name })}><Terminal size={14}/>进入终端</button>{(selectedRun.runtime_status === 'ACTIVE' || selectedRun.runtime_status === 'STOPPED') && <button className="secondary" disabled={lifecycleRunId === selectedRun.id || deletingRunId === selectedRun.id} onClick={() => void toggleRuntime(selectedRun)}>{selectedRun.runtime_status === 'STOPPED' ? <Play size={14}/> : <Pause size={14}/>}{lifecycleRunId === selectedRun.id ? '处理中…' : selectedRun.runtime_status === 'STOPPED' ? '恢复容器' : '暂停容器'}</button>}<button type="button" className="danger" disabled={lifecycleRunId === selectedRun.id || deletingRunId === selectedRun.id} onClick={() => void deleteRun(selectedRun)}><Trash2 size={14}/>{deletingRunId === selectedRun.id ? '删除中…' : '删除 FlowRun'}</button></div>
         </header>
         {lifecycleError && <p className="error run-directory-lifecycle-error" role="alert">{lifecycleError}</p>}
         <section className="flow-run-record-table" aria-label="运行记录表格">

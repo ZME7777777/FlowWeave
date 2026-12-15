@@ -255,6 +255,38 @@ test('run directory pauses and restores the selected container', async ({ page }
   await expect(terminal).toBeEnabled();
 });
 
+test('run directory permanently deletes a FlowRun and its owned records', async ({ page }) => {
+  let present = true;
+  const requests: string[] = [];
+  await page.route('**/api/v1/**', async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.replace(/^\/flowweave/, '');
+    const respond = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    if (path.endsWith('/auth/me')) return respond(authenticatedUser);
+    if (path === '/api/v1/flow-runs') return respond(present ? [run] : []);
+    if (path === '/api/v1/flows') return respond([definition]);
+    if (path === `/api/v1/flow-runs/${run.id}` && request.method() === 'DELETE') {
+      requests.push(path);
+      present = false;
+      return route.fulfill({ status: 204, body: '' });
+    }
+    if (path.endsWith('/records')) return respond({ items: [], next_cursor: null });
+    if (path.endsWith('/terminal-environments')) return respond([]);
+    return respond([]);
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: '流程运行', exact: true }).click();
+  await page.locator('.flow-run-tree-select').filter({ hasText: definition.name }).click();
+  await page.locator('.flow-run-tree-run').filter({ hasText: run.name }).click();
+  await page.getByRole('button', { name: '删除 FlowRun', exact: true }).click();
+  const confirmation = page.getByRole('alertdialog', { name: `删除 FlowRun“${run.name}”？` });
+  await expect(confirmation).toContainText('Agent 会话、工作区、产物和容器资源');
+  await confirmation.getByRole('button', { name: '永久删除', exact: true }).click();
+  await expect.poll(() => requests).toEqual([`/api/v1/flow-runs/${run.id}`]);
+  await expect(page.locator('.flow-run-tree-run').filter({ hasText: run.name })).toHaveCount(0);
+  await expect(page.locator('.run-directory-empty')).toContainText(definition.name);
+});
+
 test('flow library saves an empty draft before opening its node editor', async ({ page }) => {
   let saved: Record<string, unknown> | undefined;
   let flows: unknown[] = [];

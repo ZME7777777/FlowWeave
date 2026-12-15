@@ -237,6 +237,54 @@ def test_case_delete_rejects_active_execution(client, skill_capability, db_sessi
     assert rejected.json()["error"]["code"] == "CASE_EXECUTION_RUNNING"
 
 
+def test_case_delete_removes_active_execution_after_runtime_is_paused(
+    client, skill_capability, db_session_factory, monkeypatch
+):
+    from flowweave.modules.cases.infrastructure.models import CaseFlowRun, CaseStage
+    from flowweave.modules.sandboxes.infrastructure.docker import DockerSandboxProvider
+
+    monkeypatch.setattr(
+        DockerSandboxProvider, "delete_flow_run_runtime_network", lambda self, run_id: None
+    )
+    asset = create_asset(client, skill_capability, "暂停后删除事项节点")
+    flow = create_flow(client, asset["id"])
+    execution = client.post(
+        f"/api/v1/flows/{flow['id']}/runs",
+        json={"environment_version_id": client.environment_version_id},
+    )
+    assert execution.status_code == 201, execution.text
+    case = client.post(
+        "/api/v1/cases",
+        json={"name": "暂停后删除事项", "stages": [{"stage_key": "run", "name": "执行"}]},
+    )
+    assert case.status_code == 201, case.text
+    with db_session_factory() as db:
+        from flowweave.shared.models import FlowRun, FlowRunRuntime
+
+        stage = db.get(CaseStage, case.json()["stages"][0]["id"])
+        run = db.get(FlowRun, execution.json()["id"])
+        runtime = db.scalar(
+            select(FlowRunRuntime).where(FlowRunRuntime.flow_run_id == execution.json()["id"])
+        )
+        assert stage is not None and run is not None and runtime is not None
+        stage.current_execution_flow_run_id = run.id
+        run.state = "ACTIVE"
+        runtime.status = "STOPPED"
+        db.add(
+            CaseFlowRun(
+                owner_user_id=stage.owner_user_id,
+                case_id=case.json()["id"],
+                flow_run_id=run.id,
+                ownership="EXECUTION",
+            )
+        )
+        db.commit()
+
+    deleted = client.delete(f"/api/v1/cases/{case.json()['id']}")
+    assert deleted.status_code == 204, deleted.text
+    assert client.get(f"/api/v1/flow-runs/{execution.json()['id']}").status_code == 404
+
+
 def test_case_attaches_top_level_flow_run_and_projects_idempotently(client, skill_capability):
     asset = create_asset(client, skill_capability, "事项观察节点")
     flow = create_flow(client, asset["id"])
