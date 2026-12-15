@@ -173,6 +173,7 @@ def _request() -> StartAttemptRequest:
             agent_context=RuntimeAgentContext(
                 system_message_suffix="Frozen organization policy",
                 user_message_suffix="Use the governed capabilities only.",
+                current_datetime="2026-12-15T14:26:05+08:00",
                 disabled_skills=("unreviewed-skill",),
             ),
             skills=(
@@ -1309,6 +1310,7 @@ def test_openhands_starts_real_agent_with_selected_provider_and_skill(
         "skills": [],
         "system_message_suffix": system_context,
         "user_message_suffix": "Use the governed capabilities only.",
+        "current_datetime": "2026-12-15T14:26:05+08:00",
         "load_user_skills": False,
         "load_public_skills": False,
         "marketplace_path": None,

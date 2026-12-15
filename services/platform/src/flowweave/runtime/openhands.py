@@ -2311,6 +2311,8 @@ class OpenHandsRuntime:
             "load_memory": spec.agent_context.load_memory,
             "disabled_skills": list(spec.agent_context.disabled_skills),
         }
+        if spec.agent_context.current_datetime is not None:
+            agent["agent_context"]["current_datetime"] = spec.agent_context.current_datetime
         if spec.mcp_servers:
             agent["mcp_config"] = {server.name: server.config for server in spec.mcp_servers}
         if spec.subagent_policy is not None:

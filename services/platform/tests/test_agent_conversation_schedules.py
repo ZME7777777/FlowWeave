@@ -304,24 +304,27 @@ def test_agent_conversation_schedule_delivery_creates_a_distinct_native_conversa
         assert occurrence is not None
         run_binding_id = occurrence.binding_id
 
-        expected_prompt = schedules._automation_prompt(schedule)
         schedules.deliver_occurrence(db, occurrence.id)
 
-        assert created_runs == [
-            {
-                "workspace_id": workspace.id,
-                "work_directory_id": created["work_directory_id"],
-                "model_provider_id": "provider-1",
-                "model_name": "model-1",
-                "reasoning_effort": None,
-                "content": expected_prompt,
-                "capability_version_ids": (),
-                "credential_ids": (),
-                "conversation_id": run_binding_id,
-                "idempotency_key": f"schedule:{created['id']}:{occurrence.id}",
-                "interactive": False,
-            }
-        ]
+        assert len(created_runs) == 1
+        delivered_run = created_runs[0]
+        content = delivered_run.pop("content")
+        assert isinstance(content, str)
+        assert delivered_run == {
+            "workspace_id": workspace.id,
+            "work_directory_id": created["work_directory_id"],
+            "model_provider_id": "provider-1",
+            "model_name": "model-1",
+            "reasoning_effort": None,
+            "capability_version_ids": (),
+            "credential_ids": (),
+            "conversation_id": run_binding_id,
+            "idempotency_key": f"schedule:{created['id']}:{occurrence.id}",
+            "interactive": False,
+        }
+        assert "Platform time zone: Asia/Shanghai (UTC+08:00)" in content
+        assert "Platform execution time: " in content
+        assert "+08:00" in content
         assert occurrence.binding_id != created["work_directory_id"]
         assert occurrence.state == "STARTED"
         assert occurrence.message_cursor == "scheduled-user-event"

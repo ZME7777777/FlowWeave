@@ -346,6 +346,10 @@ class RuntimeAgentContext:
 
     system_message_suffix: str = ""
     user_message_suffix: str = ""
+    # The platform supplies a fully offset local timestamp for every managed
+    # execution. ``None`` preserves the native default for callers that do not
+    # provide time context.
+    current_datetime: str | None = None
     load_user_skills: bool = False
     load_public_skills: bool = False
     marketplace_path: str | None = None

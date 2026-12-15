@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, cast
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -62,6 +64,14 @@ from flowweave.shared.domain.runtime_policy import (
 from flowweave.shared.errors import DomainError
 from flowweave.shared.models import ProviderModel
 from flowweave.shared.settings import get_settings
+
+_SHANGHAI = ZoneInfo("Asia/Shanghai")
+
+
+def _platform_current_datetime() -> str:
+    """Return the platform-provided Agent clock in China Standard Time."""
+
+    return datetime.now(UTC).astimezone(_SHANGHAI).isoformat(timespec="seconds")
 
 
 def runtime_memory_policy(
@@ -826,6 +836,7 @@ def build_runtime_request(
         tools=tuple(RuntimeTool(name=name) for name in FIXED_RUNTIME_TOOL_NAMES),
         tool_concurrency_limit=FIXED_TOOL_CONCURRENCY_LIMIT,
         agent_context=RuntimeAgentContext(
+            current_datetime=_platform_current_datetime(),
             system_message_suffix=str(context_config["system_message_suffix"]),
             user_message_suffix=str(context_config["user_message_suffix"]),
             load_user_skills=False,

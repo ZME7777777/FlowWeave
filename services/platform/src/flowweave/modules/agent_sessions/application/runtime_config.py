@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -94,6 +96,7 @@ def runtime_contract_tool_names() -> tuple[str, ...]:
 
 
 PROJECT_ROOT = "/runtime/workspace/project"
+_SHANGHAI = ZoneInfo("Asia/Shanghai")
 # Event-count pressure is a complementary native guard for many small Tool
 # events; token pressure remains governed by ``NATIVE_CONDENSER_MAX_TOKENS``.
 CONDENSER_MAX_EVENTS = 500
@@ -107,6 +110,14 @@ CONTEXT_COMPACTION_RATIO = 0.8
 NATIVE_CONDENSER_MAX_TOKENS = int(CONTEXT_WINDOW_TOKENS * CONTEXT_COMPACTION_RATIO)
 AGENT_WORKSPACE_MAX_ITERATIONS = 300
 MATERIALIZED_CAPABILITY_TYPES = frozenset({"SKILL", "MCP", "PLUGIN"})
+
+
+def _platform_current_datetime() -> str:
+    """Return the sole platform-provided Agent clock in China Standard Time."""
+
+    return datetime.now(UTC).astimezone(_SHANGHAI).isoformat(timespec="seconds")
+
+
 PROJECT_ROOT_SYSTEM_CONTEXT = "\n".join(
     (
         "当前会话的项目根目录是 /runtime/workspace/project。",
@@ -835,6 +846,7 @@ def build_agent_spec(
         ask_user=ask_user,
         llm_timeout_policy=llm_timeout_policy,
         agent_context=RuntimeAgentContext(
+            current_datetime=_platform_current_datetime(),
             system_message_suffix="\n\n".join(
                 part
                 for part in (

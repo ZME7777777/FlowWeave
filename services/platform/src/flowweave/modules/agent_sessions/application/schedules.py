@@ -33,6 +33,7 @@ from flowweave.shared.database import now
 from flowweave.shared.errors import DomainError, conflict, not_found
 
 _CRON_BOUNDS = ((0, 59), (0, 23), (1, 31), (1, 12), (0, 7))
+_SHANGHAI = ZoneInfo("Asia/Shanghai")
 
 
 def _model_execution_blocker(
@@ -139,7 +140,7 @@ def _next_cron_at(expression: str, after: datetime) -> datetime:
     minute, hour, day, month, weekday = tuple(
         _cron_values(field, *bounds) for field, bounds in zip(fields, _CRON_BOUNDS, strict=True)
     )
-    candidate = after.astimezone(ZoneInfo("Asia/Shanghai")).replace(
+    candidate = after.astimezone(_SHANGHAI).replace(
         second=0, microsecond=0
     ) + timedelta(minutes=1)
     for _ in range(366 * 24 * 60):
@@ -332,8 +333,17 @@ def list_schedules(db: Session, workspace_id: str) -> list[dict[str, Any]]:
     return [_schedule_dict(db, item) for item in db.scalars(query)]
 
 
-def _automation_prefix(schedule: AgentConversationSchedule) -> str:
-    last_run = schedule.last_run_at.isoformat() if schedule.last_run_at else "never"
+def _shanghai_timestamp(value: datetime) -> str:
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=UTC)
+    return value.astimezone(_SHANGHAI).isoformat(timespec="seconds")
+
+
+def _automation_prefix(
+    schedule: AgentConversationSchedule, *, execution_time: datetime | None = None
+) -> str:
+    execution_time = execution_time or now()
+    last_run = _shanghai_timestamp(schedule.last_run_at) if schedule.last_run_at else "never"
     metadata_root = (
         "." if schedule.workspace_mode == "AUTOMATION" else f".flowweave/automations/{schedule.id}"
     )
@@ -345,13 +355,20 @@ def _automation_prefix(schedule: AgentConversationSchedule) -> str:
         f"Automation config: {config_path}\n"
         f"Automation memory: {memory_path}\n"
         f"Last run: {last_run}\n\n"
+        "Platform time zone: Asia/Shanghai (UTC+08:00)\n"
+        f"Platform execution time: {_shanghai_timestamp(execution_time)}\n"
+        "All platform-provided timestamps in this message use Asia/Shanghai (UTC+08:00). "
+        "Use the platform execution time as the current time for this run; do not relabel a UTC "
+        "timestamp as Asia/Shanghai without conversion.\n\n"
         f"仅在当前自动化工作区中工作。先读取 {config_path} 和 {memory_path}；"
         f"完成后更新 {memory_path}。所有新建文件、报告和日志必须写入当前工作区。\n\n"
     )
 
 
-def _automation_prompt(schedule: AgentConversationSchedule) -> str:
-    return _automation_prefix(schedule) + schedule.prompt
+def _automation_prompt(
+    schedule: AgentConversationSchedule, *, execution_time: datetime | None = None
+) -> str:
+    return _automation_prefix(schedule, execution_time=execution_time) + schedule.prompt
 
 
 def _write_automation_files(db: Session, schedule: AgentConversationSchedule) -> None:
@@ -733,6 +750,8 @@ def _bootstrap_run(
     db: Session,
     schedule: AgentConversationSchedule,
     occurrence: AgentConversationScheduleOccurrence,
+    *,
+    execution_time: datetime,
 ) -> dict[str, Any]:
     if not schedule.work_directory_id:
         raise DomainError("AGENT_SCHEDULE_WORKSPACE_MISSING", "定时任务工作区不可用", 409)
@@ -745,7 +764,7 @@ def _bootstrap_run(
         model_provider_id=schedule.model_provider_id,
         model_name=schedule.model_name,
         reasoning_effort=schedule.reasoning_effort,
-        content=_automation_prompt(schedule),
+        content=_automation_prompt(schedule, execution_time=execution_time),
         capability_version_ids=tuple(schedule.capability_version_ids_json or []),
         credential_ids=_schedule_credential_ids(db, schedule),
         conversation_id=occurrence.binding_id,
@@ -773,24 +792,30 @@ def deliver_occurrence(db: Session, occurrence_id: str) -> None:
         db.flush()
         return
     try:
+        execution_time = now()
         # Also reconcile templates saved by older clients before the mode-switch fix.
         if schedule.conversation_mode == "CONTINUE" and not schedule.binding_id:
             schedule.binding_id = _latest_run_binding_id(db, schedule)
         if schedule.conversation_mode == "CONTINUE" and schedule.binding_id:
             delivered = conversations.message(
-                db, schedule.workspace_id, schedule.binding_id, _automation_prompt(schedule)
+                db,
+                schedule.workspace_id,
+                schedule.binding_id,
+                _automation_prompt(schedule, execution_time=execution_time),
             )
             occurrence.binding_id = schedule.binding_id
             occurrence.message_cursor = delivered.get("cursor")
         else:
-            created = _bootstrap_run(db, schedule, occurrence)
+            created = _bootstrap_run(
+                db, schedule, occurrence, execution_time=execution_time
+            )
             run_binding = created["conversation"]
             occurrence.binding_id = str(run_binding["id"])
             occurrence.message_cursor = created.get("cursor")
             if schedule.conversation_mode == "CONTINUE":
                 schedule.binding_id = occurrence.binding_id
         occurrence.state = "STARTED"
-        schedule.last_run_at = now()
+        schedule.last_run_at = execution_time
     except DomainError as exc:
         occurrence.state = "FAILED"
         occurrence.error_detail = f"{exc.code}: {exc.message}"
