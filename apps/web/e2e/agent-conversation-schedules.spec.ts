@@ -65,7 +65,7 @@ async function settleWorkspaceLayout(page: Page) {
   });
 }
 
-async function openWorkspace(page: Page, events: unknown[] = [], includeSecondConversation = false, conversationTitle = '日报会话', scheduleOptions: { prompt?: string; occurrenceCount?: number; capabilityVersionIds?: string[]; credentialIds?: string[]; defaultCapabilityIds?: string[]; defaultCredentialIds?: string[]; executionBlocker?: string } = {}) {
+async function openWorkspace(page: Page, events: unknown[] = [], includeSecondConversation = false, conversationTitle = '日报会话', scheduleOptions: { prompt?: string; occurrenceCount?: number; capabilityVersionIds?: string[]; credentialIds?: string[]; defaultCapabilityIds?: string[]; defaultCredentialIds?: string[]; executionBlocker?: string; personalAssistantGroups?: Array<{ date: string; conversations: Array<{ id: string; display_title: string | null; lifecycle: string; unread: boolean; unread_origin: 'MANUAL' | 'SYSTEM' | null; origin: 'USER' | 'PROACTIVE'; conversation_kind: 'STANDARD' | 'DAILY_FOCUS'; created_at: string; last_message_at: string | null }> }> } = {}) {
   const writes: { method: string; id?: string; body: Record<string, unknown> }[] = [];
   let authenticated = false;
   const workspace = { id: 'schedule-workspace', display_name: 'Agent 工作区', desired_state: 'RUNNING', updated_at: now };
@@ -74,6 +74,7 @@ async function openWorkspace(page: Page, events: unknown[] = [], includeSecondCo
     streaming_callback_ready: true, write_available: true, execution_status: 'idle', model_provider_id: 'provider-1', model_name: 'model-1', reasoning_effort: 'high', created_at: now, updated_at: now,
   };
   const conversations = includeSecondConversation ? [conversation, { ...conversation, id: 'scheduled-conversation-2', display_title: '周报会话' }] : [conversation];
+  const personalAssistantGroups = scheduleOptions.personalAssistantGroups ?? [];
   const schedules = [{ id: 'daily-schedule', workspace_id: workspace.id, binding_id: null, work_directory_id: 'automation-directory', work_directory_name: '自动化 · 每日项目检查', workspace_mode: 'AUTOMATION', conversation_mode: 'NEW', model_provider_id: 'provider-1', model_name: 'model-1', reasoning_effort: 'medium', capability_version_ids: scheduleOptions.capabilityVersionIds ?? [], credential_ids: scheduleOptions.credentialIds ?? [], name: '每日项目检查', prompt: '请检查项目状态。', cron_expression: '0 9 * * 1-5', status: 'ACTIVE', next_run_at: '2026-10-20T01:00:00Z', last_run_at: now, execution_blocker: scheduleOptions.executionBlocker ?? null, row_version: 1, created_at: now, updated_at: now }];
   const capabilities = [
     { id: 'capability-1', capability_key: '日报技能', capability_type: 'SKILL', description: '汇总每日检查结果', filename: 'daily.md', is_latest: true },
@@ -96,7 +97,7 @@ async function openWorkspace(page: Page, events: unknown[] = [], includeSecondCo
       : json(route, { error: { code: 'AUTHENTICATION_REQUIRED', message: '请先登录' } }, 401);
     if (path.endsWith('/auth/login')) { authenticated = true; return json(route, { id: 'schedule-user', username: 'schedule-user', role: 'USER', can_use_agent_sessions: true }); }
     if (path.endsWith('/agent-workspaces/default')) return json(route, workspace);
-    if (path.endsWith('/personal-assistant/conversations')) return json(route, { groups: [] });
+    if (path.endsWith('/personal-assistant/conversations')) return json(route, { groups: personalAssistantGroups });
     if (path.endsWith('/personal-assistant/session-conversations')) return json(route, { items: [], next_cursor: null });
     if (path.endsWith('/session-configuration')) {
       const scope = configurationScope(request);
@@ -115,6 +116,11 @@ async function openWorkspace(page: Page, events: unknown[] = [], includeSecondCo
       const id = path.split('/').at(-1)!;
       writes.push({ method: 'DELETE', id, body: {} });
       schedules.splice(schedules.findIndex(item => item.id === id), 1);
+      return route.fulfill({ status: 204 });
+    }
+    if (/\/agent-workspaces\/[^/]+\/conversations\/[^/]+$/.test(path) && request.method() === 'DELETE') {
+      const bindingId = path.split('/').at(-1)!;
+      for (const group of personalAssistantGroups) group.conversations = group.conversations.filter(item => item.id !== bindingId);
       return route.fulfill({ status: 204 });
     }
     if (path.includes('/conversation-schedules/') && request.method() === 'PUT') {
@@ -202,6 +208,26 @@ test('personal assistant companion is a movable page overlay', async ({ page }) 
   expect(after?.x).toBeLessThan(before.x);
   expect(after?.y).toBeLessThan(before.y);
   await expect.poll(() => page.evaluate(() => window.localStorage.getItem('flowweave.personal-assistant.avatar-position.v1'))).not.toBeNull();
+});
+
+test('personal assistant conversations expose a confirmed delete action', async ({ page }) => {
+  await openWorkspace(page, [], false, '日报会话', {
+    personalAssistantGroups: [{
+      date: '2026-10-19',
+      conversations: [{
+        id: 'personal-conversation', display_title: '需要清理的会话', lifecycle: 'ACTIVE', unread: false, unread_origin: null,
+        origin: 'USER', conversation_kind: 'STANDARD', created_at: now, last_message_at: now,
+      }],
+    }],
+  });
+  await page.goto('/agent/assistant/conversations/personal-conversation');
+  await expect(page.getByRole('button', { name: '操作会话 需要清理的会话' })).toBeVisible();
+  await page.getByRole('button', { name: '操作会话 需要清理的会话' }).click();
+  await page.getByRole('menuitem', { name: '删除会话' }).click();
+  await expect(page.getByRole('alertdialog', { name: '删除会话“需要清理的会话”？' })).toBeVisible();
+  await page.getByRole('button', { name: '删除会话', exact: true }).click();
+  await expect(page).toHaveURL(/\/agent\/assistant$/);
+  await expect(page.getByRole('button', { name: '需要清理的会话', exact: true })).toHaveCount(0);
 });
 
 test('sending a restored draft reads its authorized image and sends it inline', async ({ page }) => {

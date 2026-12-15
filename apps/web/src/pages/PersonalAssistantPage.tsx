@@ -1,10 +1,13 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type PointerEvent, type RefObject } from 'react';
-import { CalendarClock, Folder, Home, MessageSquareText, Orbit, Plus } from 'lucide-react';
+import { CalendarClock, Ellipsis, Folder, Home, MessageSquareText, Orbit, Plus, Trash2 } from 'lucide-react';
 import { personalAssistantSessionGateway } from '../api/agent-session-gateway';
 import { api } from '../api/client';
 import { AgentSessionWorkbench } from '../components/agent-session/AgentSessionWorkbench';
 import { personalAssistantSessionHost } from '../components/agent-session/session-host';
+import { useProductDialog } from '../components/ProductDialogContext';
+import { ViewportPopover } from '../components/ViewportPopover';
+import { useEscapeClose } from '../components/useEscapeClose';
 import './personal-assistant.css';
 
 interface PersonalAssistantPageProps {
@@ -111,14 +114,74 @@ function FloatingAssistantAvatar({ containerRef }: { containerRef: RefObject<HTM
   </div>;
 }
 
+function PersonalAssistantConversationRow({
+  conversation,
+  selected,
+  deleting,
+  onNavigate,
+  onDelete,
+}: {
+  conversation: { id: string; display_title: string | null; lifecycle: string; unread: boolean; origin: 'USER' | 'PROACTIVE'; conversation_kind: 'STANDARD' | 'DAILY_FOCUS'; last_message_at: string | null };
+  selected: boolean;
+  deleting: boolean;
+  onNavigate: (path: string) => void;
+  onDelete: () => void;
+}) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const actionRef = useRef<HTMLButtonElement>(null);
+  const title = conversation.display_title || (conversation.conversation_kind === 'DAILY_FOCUS' ? '今日关注' : '新会话');
+  useEscapeClose(() => setMenuOpen(false), menuOpen);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const close = (event: globalThis.PointerEvent) => {
+      if (!actionRef.current?.contains(event.target as Node)) setMenuOpen(false);
+    };
+    window.addEventListener('pointerdown', close);
+    return () => window.removeEventListener('pointerdown', close);
+  }, [menuOpen]);
+  return <div className={`personal-assistant-conversation-item${selected ? ' active' : ''}`}>
+    <button type="button" className="personal-assistant-conversation-row" onClick={() => onNavigate(personalAssistantSessionHost.conversationPath(conversation.id))}>
+      <MessageSquareText size={14}/><span><b>{title}</b><small>{conversation.origin === 'PROACTIVE' ? '助手主动发起' : conversation.last_message_at ? '最近有新消息' : '等待第一条消息'}</small></span>{conversation.unread && <i aria-label="未读"/>}
+    </button>
+    <button ref={actionRef} type="button" className="personal-assistant-conversation-actions" aria-label={`操作会话 ${title}`} title="会话操作" aria-expanded={menuOpen} aria-haspopup="menu" disabled={deleting} onClick={event => { event.stopPropagation(); setMenuOpen(current => !current); }}><Ellipsis size={15}/></button>
+    {menuOpen && <ViewportPopover anchor={() => actionRef.current} align="end" className="personal-assistant-conversation-menu" role="menu" aria-label={`会话操作菜单：${title}`} onPointerDown={event => event.stopPropagation()}>
+      <button type="button" className="danger" role="menuitem" disabled={deleting} onClick={() => { setMenuOpen(false); onDelete(); }}><Trash2 size={14}/>删除会话</button>
+    </ViewportPopover>}
+  </div>;
+}
+
 /** The assistant rail differs only in its date grouping; the session UI is shared. */
 export function PersonalAssistantPage({ onNavigate }: PersonalAssistantPageProps) {
   const pageRef = useRef<HTMLElement>(null);
+  const queryClient = useQueryClient();
+  const dialog = useProductDialog();
   const conversations = useQuery({
     queryKey: ['personal-assistant', 'date-conversations'],
     queryFn: api.personalAssistantConversationGroups,
   });
+  const workspace = useQuery({ queryKey: ['agent-workspace', 'default'], queryFn: ({ signal }) => api.defaultAgentWorkspace(signal) });
   const selectedId = personalAssistantSessionHost.bindingIdFromPathname(window.location.pathname);
+  const removeConversation = useMutation({
+    mutationFn: ({ workspaceId, bindingId }: { workspaceId: string; bindingId: string }) => api.deleteAgentConversation(workspaceId, bindingId),
+    onSuccess: (_result, { workspaceId, bindingId }) => {
+      queryClient.removeQueries({ queryKey: personalAssistantSessionHost.queryKey('conversation', workspaceId, bindingId), exact: true });
+      void queryClient.invalidateQueries({ queryKey: ['personal-assistant', 'date-conversations'] });
+      void queryClient.invalidateQueries({ queryKey: personalAssistantSessionHost.queryKey('conversations', workspaceId) });
+      void queryClient.invalidateQueries({ queryKey: personalAssistantSessionHost.queryKey('conversation-activity', workspaceId) });
+      if (selectedId === bindingId) onNavigate('/agent/assistant', true);
+    },
+  });
+  const requestDelete = async (conversation: { id: string; display_title: string | null; conversation_kind: 'STANDARD' | 'DAILY_FOCUS' }) => {
+    if (!workspace.data || removeConversation.isPending) return;
+    const title = conversation.display_title || (conversation.conversation_kind === 'DAILY_FOCUS' ? '今日关注' : '新会话');
+    const confirmed = await dialog.confirm({
+      title: `删除会话“${title}”？`,
+      message: '会永久删除该会话、附件和事件记录，无法恢复。个人助手会话不会写入长期记忆。',
+      confirmLabel: '删除会话',
+      tone: 'danger',
+    });
+    if (confirmed) removeConversation.mutate({ workspaceId: workspace.data.id, bindingId: conversation.id });
+  };
   return <main ref={pageRef} className="personal-assistant-page" aria-label="个人助手">
     <nav className="agent-workbench-app-nav personal-assistant-nav" aria-label="个人助手导航">
       <button type="button" aria-label="主页" title="主页" onClick={() => onNavigate('/agent', false, { standaloneAgentReturnTarget: 'root' })}><Home size={17}/></button>
@@ -133,9 +196,7 @@ export function PersonalAssistantPage({ onNavigate }: PersonalAssistantPageProps
         {conversations.isError && <p className="personal-assistant-status">会话列表暂时不可用。</p>}
         {conversations.data?.groups.map(group => <section className="personal-assistant-day-group" key={group.date} aria-labelledby={`personal-assistant-day-${group.date}`}>
           <h2 id={`personal-assistant-day-${group.date}`}><span className="personal-assistant-day-toggle"><Folder size={14}/><span>{dateLabel(group.date)}</span></span></h2>
-          {group.conversations.map(conversation => <button type="button" key={conversation.id} className={`personal-assistant-conversation-row${selectedId === conversation.id ? ' active' : ''}`} onClick={() => onNavigate(personalAssistantSessionHost.conversationPath(conversation.id))}>
-            <MessageSquareText size={14}/><span><b>{conversation.display_title || (conversation.conversation_kind === 'DAILY_FOCUS' ? '今日关注' : '新会话')}</b><small>{conversation.origin === 'PROACTIVE' ? '助手主动发起' : conversation.last_message_at ? '最近有新消息' : '等待第一条消息'}</small></span>{conversation.unread && <i aria-label="未读"/>}
-          </button>)}
+          {group.conversations.map(conversation => <PersonalAssistantConversationRow key={conversation.id} conversation={conversation} selected={selectedId === conversation.id} deleting={removeConversation.isPending} onNavigate={onNavigate} onDelete={() => { void requestDelete(conversation); }}/>) }
         </section>)}
       </div>
     </aside>
