@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from flowweave.modules.agent_sessions.application import conversations
 from flowweave.modules.agent_sessions.infrastructure.models import AgentConversationBinding
 from flowweave.modules.model_providers.infrastructure.models import ModelProvider
+from flowweave.modules.agent_workspaces.application import work_directories
 from flowweave.modules.personal_assistant.application import (
     event_pool,
     hindsight,
@@ -44,9 +45,30 @@ def _profile_dict(profile: PersonalAssistantProfile) -> dict[str, Any]:
         "default_model_provider_id": profile.default_model_provider_id,
         "default_model_name": profile.default_model_name,
         "default_reasoning_effort": profile.default_reasoning_effort,
+        "work_directory_id": profile.work_directory_id,
         "capability_version_ids": profile.capability_version_ids_json,
         "credential_ids": profile.credential_ids_json,
     }
+
+
+def _assistant_work_directory(db: Session, profile: PersonalAssistantProfile) -> str:
+    """Return the user's dedicated assistant work directory, creating it once."""
+
+    workspace = conversations.default_workspace(db)
+    if profile.work_directory_id:
+        try:
+            work_directories.get_work_directory(db, str(workspace["id"]), profile.work_directory_id)
+            return profile.work_directory_id
+        except DomainError:
+            # A deleted/legacy directory must never route new assistant chats
+            # back to the root workspace.  Allocate a fresh dedicated one.
+            profile.work_directory_id = None
+    directory = work_directories.create_personal_assistant_work_directory(
+        db, str(workspace["id"])
+    )
+    profile.work_directory_id = str(directory["id"])
+    db.flush()
+    return profile.work_directory_id
 
 
 def get_profile(db: Session) -> dict[str, Any]:
@@ -173,6 +195,7 @@ def create_conversation(
             409,
         )
     workspace = conversations.default_workspace(db)
+    work_directory_id = _assistant_work_directory(db, profile)
 
     def prepare_native(binding: AgentConversationBinding) -> None:
         db.add(
@@ -191,6 +214,7 @@ def create_conversation(
         title,
         provider_id,
         idempotency_key,
+        work_directory_id=work_directory_id,
         prepare_native=prepare_native,
         system_message_suffix_append=memory_integration.SYSTEM_MESSAGE_SUFFIX,
     )

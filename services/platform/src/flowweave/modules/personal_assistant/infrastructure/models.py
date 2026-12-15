@@ -51,6 +51,10 @@ class PersonalAssistantProfile(Base):
     default_model_provider_id: Mapped[str | None] = mapped_column(String(36), index=True)
     default_model_name: Mapped[str | None] = mapped_column(String(240))
     default_reasoning_effort: Mapped[str | None] = mapped_column(String(30))
+    # The assistant has a dedicated logical work directory in the user's
+    # Agent Workspace.  It isolates assistant files and prevents new assistant
+    # conversations from being created in the ordinary root workspace.
+    work_directory_id: Mapped[str | None] = mapped_column(String(36), unique=True, index=True)
     instructions: Mapped[str | None] = mapped_column(Text)
     capability_version_ids_json: Mapped[list[str]] = mapped_column(JSON, default=list)
     credential_ids_json: Mapped[list[str]] = mapped_column(JSON, default=list)

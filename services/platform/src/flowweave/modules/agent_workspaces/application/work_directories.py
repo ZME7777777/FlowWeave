@@ -664,6 +664,27 @@ def create_automation_work_directory(
         raise
 
 
+def create_personal_assistant_work_directory(
+    db: Session, workspace_id: str, display_name: str = "个人助手"
+) -> dict[str, Any]:
+    """Create the hidden-on-disk, user-isolated directory for assistant chats.
+
+    The product has one shared Agent Workspace Runtime per user-facing host.
+    A dedicated work directory is therefore the correct isolation boundary for
+    the personal assistant: it receives a separate project subtree while not
+    allocating a second unmanaged Runtime.
+    """
+
+    root = _project_root(db, workspace_id)
+    relative_path = ".flowweave/personal-assistant"
+    target = root / relative_path
+    try:
+        target.mkdir(mode=0o700, parents=True, exist_ok=True)
+    except OSError as exc:
+        raise DomainError("PERSONAL_ASSISTANT_WORKSPACE_UNAVAILABLE", "无法创建个人助手工作区", 503) from exc
+    return create_work_directory(db, workspace_id, display_name, (relative_path,))
+
+
 def create_case_work_directory(
     db: Session, workspace_id: str, case_id: str, display_name: str
 ) -> dict[str, Any]:
@@ -1431,6 +1452,7 @@ __all__ = (
     "conversation_context",
     "create_work_directory",
     "create_flow_run_work_directory",
+    "create_personal_assistant_work_directory",
     "flow_run_conversation_context",
     "frozen_flow_run_conversation_context",
     "frozen_conversation_context",

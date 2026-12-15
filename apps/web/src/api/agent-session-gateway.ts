@@ -305,10 +305,18 @@ export const personalAssistantSessionGateway: AgentSessionGateway = {
     ...agentWorkspaceSessionGateway.api,
     conversations: async () => api.personalAssistantConversations(),
     pinnedConversations: async () => [],
-    bootstrapConversation: async (...args) => {
-      const created = await agentWorkspaceSessionGateway.api.bootstrapConversation(...args);
-      await api.attachPersonalAssistantConversation(created.conversation.id);
-      return created;
+    bootstrapConversation: async (workspaceId, draftId, providerId, _modelName, _reasoningEffort, content, attachments = [], references = [], workspaceReferences = [], _workDirectoryId, _capabilityVersionIds, _credentialIds, idempotencyKey, annotations = []) => {
+      // A personal session must be classified and have its internal memory
+      // MCP frozen before the native Conversation is created.  The former
+      // generic-bootstrap-then-attach flow was too late and placed it in root.
+      const conversation = await api.createPersonalAssistantConversation(
+        { model_provider_id: providerId }, idempotencyKey ?? draftId,
+      );
+      const delivered = await api.sendAgentMessage(
+        workspaceId, conversation.id, content, attachments, references, workspaceReferences,
+        annotations, idempotencyKey ?? draftId,
+      );
+      return { conversation, ...delivered };
     },
   },
 };

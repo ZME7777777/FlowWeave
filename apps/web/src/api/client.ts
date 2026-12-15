@@ -569,6 +569,8 @@ export const api = {
   },
   personalAssistantConversations: () =>
     request<import('../types').AgentConversationPage>('/personal-assistant/session-conversations'),
+  createPersonalAssistantConversation: (body: { title?: string; model_provider_id?: string }, idempotencyKey: string) =>
+    request<AgentConversation>('/personal-assistant/conversations', json('POST', body, idempotencyKey)),
   personalAssistantConversationGroups: () =>
     request<{ groups: Array<{ date: string; conversations: Array<{ id: string; display_title: string | null; lifecycle: string; unread: boolean; unread_origin: 'MANUAL' | 'SYSTEM' | null; origin: 'USER' | 'PROACTIVE'; conversation_kind: 'STANDARD' | 'DAILY_FOCUS'; created_at: string; last_message_at: string | null }> }> }>('/personal-assistant/conversations'),
   personalAssistantProfile: () => request<import('../types').PersonalAssistantProfile>('/personal-assistant/profile'),

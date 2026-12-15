@@ -23,6 +23,7 @@ from flowweave.modules.agent_sessions.application.usage_reconciliation import re
 from flowweave.modules.agent_sessions.infrastructure.models import AgentConversationBinding
 from flowweave.modules.personal_assistant.application import hindsight
 from flowweave.modules.personal_assistant.infrastructure.models import (
+    PersonalAssistantConversation,
     PersonalAssistantSignal,
     PersonalMemorySyncState,
 )
@@ -80,6 +81,11 @@ def claim_due_bindings(
                 (PersonalMemorySyncState.binding_id == AgentConversationBinding.id)
                 & (PersonalMemorySyncState.owner_user_id == AgentConversationBinding.owner_user_id),
             )
+            .outerjoin(
+                PersonalAssistantConversation,
+                (PersonalAssistantConversation.binding_id == AgentConversationBinding.id)
+                & (PersonalAssistantConversation.owner_user_id == AgentConversationBinding.owner_user_id),
+            )
             .where(
                 # Archival is a presentation state (`archived_at`), not a
                 # retention decision. Every persisted *personal* conversation
@@ -88,6 +94,10 @@ def claim_due_bindings(
                 # their first formal message arrives, so they do not fall
                 # outside an initial full-history backfill.
                 AgentConversationBinding.host_kind == _PERSONAL_MEMORY_HOST_KIND,
+                # Assistant chats consume memory but are not source material.
+                # Otherwise summaries and proactive replies can recursively
+                # become Hindsight facts and contaminate future recall.
+                PersonalAssistantConversation.id.is_(None),
                 AgentConversationBinding.lifecycle.in_(("ACTIVE", "PROVISIONING")),
                 or_(
                     PersonalMemorySyncState.id.is_(None),

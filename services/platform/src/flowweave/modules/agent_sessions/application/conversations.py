@@ -2071,6 +2071,7 @@ def create_conversation(
     title: str | None,
     model_provider_id: str | None,
     idempotency_key: str,
+    work_directory_id: str | None = None,
     prepare_native: Callable[[AgentConversationBinding], None] | None = None,
     system_message_suffix_append: str = "",
 ) -> dict[str, Any]:
@@ -2101,6 +2102,9 @@ def create_conversation(
     provider = runtime_provider(
         db, {"asset": {"executor": {"model_provider_id": model_provider_id}}}
     )
+    version_id, working_directory = agent_workspace_host.conversation_work_directory_context(
+        db, workspace.id, work_directory_id
+    )
     conversation_id = str(uuid4())
     binding = AgentConversationBinding(
         workspace_id=workspace.id,
@@ -2113,7 +2117,8 @@ def create_conversation(
         reasoning_effort=provider.reasoning_effort,
         streaming_callback_ready=True,
         openhands_conversation_id=conversation_id,
-        working_directory=user_runtime_project_root(workspace.id),
+        work_directory_version_id=version_id,
+        working_directory=working_directory,
         display_title=title.strip() if title and title.strip() else None,
         create_idempotency_key=idempotency_key,
     )
@@ -2141,7 +2146,7 @@ def create_conversation(
             workspace,
             binding,
             provider,
-            user_runtime_project_root(workspace.id),
+            working_directory,
             system_message_suffix_append=system_message_suffix_append,
             credential_ids=_workspace_credential_defaults(db, workspace.id),
         )
@@ -2675,6 +2680,7 @@ def bootstrap_conversation(
     credential_ids: tuple[str, ...] | None = None,
     idempotency_key: str,
     system_message_suffix_append: str = "",
+    prepare_native: Callable[[AgentConversationBinding], None] | None = None,
     allow_child_capability: bool = True,
     implicit_history_source_ids: tuple[str, ...] = (),
     case_control_round_id: str | None = None,
@@ -2809,6 +2815,8 @@ def bootstrap_conversation(
                 else tuple(default_capability_ids)
             ),
         )
+        if prepare_native is not None:
+            prepare_native(binding)
         if credential_ids is None and default_credential_ids is not None:
             credential_ids = tuple(default_credential_ids)
         command = AgentConversationCommand(
