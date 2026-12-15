@@ -177,6 +177,8 @@ test('returning home from personal assistant clears the retained schedules panel
 
   await workspaceNav.getByRole('button', { name: '个人助手', exact: true }).click();
   await expect(page).toHaveURL(/\/agent\/assistant$/);
+  await expect(page.locator('.personal-assistant-rail')).toBeVisible();
+  await expect(page.getByRole('region', { name: '会话定时任务' })).not.toBeVisible();
 
   const assistantNav = page.getByRole('navigation', { name: '个人助手导航' });
   await assistantNav.getByRole('button', { name: '主页', exact: true }).click();

@@ -5679,9 +5679,15 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   // Retained pages intentionally keep the workspace alive while the personal
   // assistant is open. The root route is nevertheless authoritative: it must
   // never render a retained schedule panel before the route-sync effect runs.
-  const visibleAgentWorkspaceView = !scheduleRoute && pathname === host.rootPath && agentWorkspaceView === 'schedules'
+  // Personal Assistant embeds this shared workbench but owns its own rail and
+  // date-organized conversation surface. Its host must never inherit a
+  // schedule, management or settings panel retained by the root workspace.
+  // Derive that invariant during render instead of waiting for route-sync.
+  const visibleAgentWorkspaceView = host.id === 'personal-assistant'
     ? 'home'
-    : agentWorkspaceView;
+    : !scheduleRoute && pathname === host.rootPath && agentWorkspaceView === 'schedules'
+      ? 'home'
+      : agentWorkspaceView;
   const homeRouteBeforeInternalNavigation = useRef<string | undefined>(undefined);
   const draftHomeRoute = conversationDraft?.workDirectoryId
     ? `${host.rootPath}?draft_work_directory_id=${encodeURIComponent(conversationDraft.workDirectoryId)}`
