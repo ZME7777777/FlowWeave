@@ -3222,7 +3222,7 @@ type WorkspaceToolTab =
   | { id: 'sidebar-chat'; kind: 'sidebar-chat' }
   | { id: string; kind: 'child'; childId: string; title: string }
   | { id: string; kind: 'terminal'; terminalInstanceId: string; bindingId?: string; workDirectoryId?: string; workingDirectory?: string };
-type WorkspaceToolScopeState = { tabs: WorkspaceToolTab[]; activeTabId?: string; selectedFile?: string; selectedChangeId?: string; selectedGitFile?: string; selectedGitCommit?: string; selectedGitRepositoryPath?: string; gitMode?: 'history' | 'changes'; selectedRuntimeTaskId?: string };
+type WorkspaceToolScopeState = { tabs: WorkspaceToolTab[]; tabOrder?: string[]; activeTabId?: string; selectedFile?: string; selectedChangeId?: string; selectedGitFile?: string; selectedGitCommit?: string; selectedGitRepositoryPath?: string; gitMode?: 'history' | 'changes'; selectedRuntimeTaskId?: string };
 type MarkdownFileRequest = { key: string; path: string; line?: number };
 
 type ChangedFileTreeNode<T> = { name: string; path: string; value?: T; children: ChangedFileTreeNode<T>[] };
@@ -4176,8 +4176,19 @@ function WorkspaceDrawer({
   const isDeletedEntryPath = useCallback((path?: string) => Boolean(path && [...deletedEntryPaths.current].some(deleted => path === deleted || path.startsWith(`${deleted}/`))), []);
   const scopeState = scopeStates[scopeKey] ?? { tabs: [] };
   // Workspace-owned terminals join the current scope's tabs in the tab bar and
-  // stay visible across conversation switches.
-  const visibleTabs = useMemo(() => [...scopeState.tabs.filter(tab => tab.kind !== 'terminal'), ...workspaceTerminalTabs], [scopeState.tabs, workspaceTerminalTabs]);
+  // stay visible across conversation switches. `tabOrder` records their place
+  // among scope-owned tabs, so a tab created from an active terminal follows it.
+  const visibleTabs = useMemo(() => {
+    const tabs = [...scopeState.tabs.filter(tab => tab.kind !== 'terminal'), ...workspaceTerminalTabs];
+    const tabById = new Map(tabs.map(tab => [tab.id, tab]));
+    const orderedIds = Array.isArray(scopeState.tabOrder) ? scopeState.tabOrder : tabs.map(tab => tab.id);
+    const ordered = orderedIds.flatMap(id => {
+      const tab = tabById.get(id);
+      return tab ? [tab] : [];
+    });
+    const orderedSet = new Set(ordered.map(tab => tab.id));
+    return [...ordered, ...tabs.filter(tab => !orderedSet.has(tab.id))];
+  }, [scopeState.tabOrder, scopeState.tabs, workspaceTerminalTabs]);
   const activeChildTab = scopeState.tabs.find((tab): tab is Extract<WorkspaceToolTab, { kind: 'child' }> => tab.kind === 'child' && tab.id === scopeState.activeTabId);
   const childPaneVisible = drawerToolsOpen && (!fullScreen || fullScreenView === 'tool') && Boolean(activeChildTab);
   const childrenQuery = useQuery({ queryKey: childConversationsQueryKey(host, workspaceId, bindingId),
@@ -4507,11 +4518,19 @@ function WorkspaceDrawer({
     updateScope(current => ({
       ...current,
       tabs: [...current.tabs, { id: launcherId, kind: 'launcher' }],
+      tabOrder: (() => {
+        const availableIds = [...current.tabs.filter(tab => tab.kind !== 'terminal'), ...workspaceTerminalTabs].map(tab => tab.id);
+        const order = [...(Array.isArray(current.tabOrder) ? current.tabOrder : availableIds)];
+        for (const id of availableIds) if (!order.includes(id)) order.push(id);
+        const activeIndex = current.activeTabId ? order.indexOf(current.activeTabId) : -1;
+        order.splice(activeIndex < 0 ? order.length : activeIndex + 1, 0, launcherId);
+        return order;
+      })(),
       activeTabId: launcherId,
     }));
     setFullScreenView('tool');
     onOpen();
-  }, [onOpen, updateScope]);
+  }, [onOpen, updateScope, workspaceTerminalTabs]);
   const chooseLauncherTool = useCallback((launcherId: string, openTool: () => void) => {
     updateScope(current => ({
       ...current,

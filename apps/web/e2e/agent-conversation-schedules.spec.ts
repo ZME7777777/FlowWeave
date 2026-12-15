@@ -3739,6 +3739,19 @@ test('terminal tabs use the terminal icon', async ({ page }) => {
   await expect(page.locator('.agent-workspace-tabs .lucide-square-terminal')).toHaveCount(1);
 });
 
+test('a new workspace tab follows the active terminal tab', async ({ page }) => {
+  await openWorkspace(page);
+  await page.goto('/agent/conversations/scheduled-conversation');
+  await page.getByRole('button', { name: '新建工作区页签', exact: true }).first().click();
+  await page.locator('.agent-workspace-tab-launcher.active').getByRole('button', { name: '终端', exact: true }).click();
+
+  await page.getByRole('button', { name: '新建工作区页签', exact: true }).first().click();
+  const tabOrder = await page.locator('.agent-workspace-tabs').evaluate(tabs => Array.from(tabs.children)
+    .filter(tab => tab.tagName === 'DIV' && !tab.classList.contains('fixed'))
+    .map(tab => tab.querySelector('.lucide-square-terminal') ? 'terminal' : tab.querySelector('.agent-workspace-tab-select span')?.textContent));
+  expect(tabOrder.slice(-2)).toEqual(['terminal', '新标签页']);
+});
+
 test('double-clicking the root workspace opens tools without a conversation and keeps the rail', async ({ page }) => {
   await openWorkspace(page);
   await page.goto('/agent/conversations/scheduled-conversation');
