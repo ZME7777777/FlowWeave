@@ -21,7 +21,10 @@ def upgrade() -> None:
     op.execute(
         sa.text(
             "UPDATE agent_workspaces "
-            "SET desired_state = 'STOPPED' "
+            # ``MAINTENANCE`` is the non-running state allowed by the
+            # AgentWorkspace desired-state constraint. Runtime provisioning
+            # only accepts ``RUNNING`` workspaces.
+            "SET desired_state = 'MAINTENANCE' "
             "WHERE scope_key LIKE 'personal-assistant:%'"
         )
     )
