@@ -11,17 +11,19 @@
 
 ## Windows 本地开发部署
 
-FlowWeave 当前只部署到用户管理的 Windows 开发主机。所有构建、迁移、排障和服务重建均直接在该主机使用仓库的 `infra/compose.yaml` 和本机 `.env` 执行；不再使用 SSH、远端发布脚本、受管发布上下文或生产服务器流程。
+FlowWeave 当前只部署到用户管理的 Windows 开发主机。Docker Engine 运行在该主机的 WSL 中；已恢复的服务使用 WSL 受保护目录内的 `docker-compose.yaml` 与 `.env`，而不是仓库的 `infra/compose.yaml` 或工作树 `.env`。`infra/compose.yaml` 只用于没有待恢复持久数据的全新本地栈，绝不可用它覆盖恢复后的 WSL 栈。
 
-部署前阅读 `docs/deployment.md` 和 `docs/local-build-and-deploy.md`，并先执行：
+部署前完整阅读 `docs/deployment.md` 和 `docs/local-build-and-deploy.md`。在 Windows 主机本机执行时，使用工作树中的 `.local/windows-wsl-deploy.env` 和 `scripts/deploy-wsl-web.sh`。从另一台开发机或 Codex 会话发起时，先读取 Git 忽略的 `.local/windows-wsl-control.env`，再执行：
 
 ```bash
-docker compose --env-file .env -f infra/compose.yaml config --quiet
+scripts/verify-windows-wsl-deploy.sh --config .local/windows-wsl-control.env
 ```
 
-按变更范围重建服务。更新 API 时，必须从同一工作树同步更新并 recreate `stream-api`；不得以 orphan 或 `--remove-orphans` 忽略它。发生故障时先保留日志和数据库错误状态，再仅回滚受影响服务；禁止使用删除 volume、清空 Workspace、`reset --hard` 或 `clean -f` 代替回滚。
+该预检只通过已配置的 SSH 目标检查 Windows、WSL、工作树和运行配置是否可用，不会拉取、构建或重启服务。若配置缺失、目标不可达或工作树不干净，停止并向用户说明；不得猜测 SSH 目标、Windows/WSL 路径、Compose 入口，也不得自行 `reset --hard`、`clean` 或覆盖文件。只有用户明确要求部署且预检通过后，才按文档对相应服务执行更新。
 
-这是局域网开发环境，不需要生产发布审批或远端部署预检。真实局域网地址、端口和路径可按开发需要在本机配置和沟通，但 `.env`、密码、令牌和密钥仍不得提交、回显到日志或写入镜像。普通重建仍禁止 `docker compose down -v`、删除 volume 或工作区；任何清理持久数据的操作必须先获得明确授权。
+更新 API 时，必须从同一工作树同步更新并 recreate `stream-api`；不得以 orphan 或 `--remove-orphans` 忽略它。发生故障时先保留日志和数据库错误状态，再仅回滚受影响服务；禁止使用删除 volume、清空 Workspace、`reset --hard` 或 `clean -f` 代替回滚。
+
+这是局域网开发环境，不需要生产发布审批。真实局域网地址、端口和路径只保存在 Git 忽略的本机控制配置中；`.env`、密码、令牌和密钥仍不得提交、回显到日志或写入镜像。普通重建仍禁止 `docker compose down -v`、删除 volume 或工作区；任何清理持久数据的操作必须先获得明确授权。
 
 ## OpenHands-first 架构原则
 
