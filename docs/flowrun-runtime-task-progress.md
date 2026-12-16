@@ -18755,6 +18755,26 @@ SDK `baseline` 提交 `89dd0d1b0c9bccdee8bbae4eb710500d12115455`：`ask_user` �
 
 未完成项：尚未用真实模型端到端验证“只答部分问题后模型回应并重新提问”；`tests/architecture` 既有 11 项失败与发布前一致。
 
+### OPS-BL1586 tmux 空闲回收与 baseline c281b6b00 同步 — DONE（已部署 c56b4127）
+
+SDK `baseline` 提交 `c281b6b0088fa4c33a4e9707f5b1ac5b8e0a06c5`，归档 SHA-256
+`788cfb7e0b149330faf8b02e56d6555160b4e86375ebca1462d22a972d1d3a3b`。agent-server 新增
+`Config.tmux_idle_ttl_seconds`（默认 24h，可设 null 关闭）与 `_reap_idle_tmux_sessions` 后台循环：
+仅回收本进程拥有的 socket 上空闲超过 TTL 的 tmux 会话，兄弟 agent-server 的会话不受影响。
+容器内真实 tmux 验证：ttl=3600 不杀新会话、ttl=1 杀掉、sibling 会话保留。
+
+平台配置：`api` mem_limit 2.5GiB，`runtime-provider` 6GiB，`AGENT_WORKSPACE_RUNTIME_MEMORY=6g`
+（既有沙盒容器仍为 4GiB，下次重建生效）。`admin-metrics` 新增飞书告警（连续 3 次采样超 90% 阈值推送，
+回落才重发），并修复 `_docker_byte_size` 无法解析 `StorageOpt.size: "4g"` 导致 Runtime 用量采样恒为空的问题。
+
+门禁：原生会话 100+，无运行态（running／starting／executing／stopping 均无）；`runtime-replace` 前
+Runtime 为 ACTIVE。新容器 `fw-sbx-agent-84c5eb98-b2f53e61…` digest `sha256:37f0c2e9…`，
+`/server_info.build_git_sha=c281b6b00…`，四包 1.58.2，历史会话数量与状态分布不变，
+`conversations/{id}` 为 200（0.2s）。替换后 Runtime 状态 ACTIVE。
+
+未完成项：`api` 内存长期贴近上限的问题未根治（仅提高上限）；会话空闲 TTL 仍为默认 20 分钟；
+`services/platform/tests/test_sandbox_controller.py` 有 4 项在改动前即失败的既有用例。
+
 ### OPS-BL1585 ask_user 先处理已答问题再重问与 baseline 805bb3fe0 同步 — DONE（已部署 7c1e7604）
 
 SDK `baseline` 提交 `805bb3fe0a57cdc3e383e26019fa216a6892e608`，归档 SHA-256 `eaf4322c182d2ea80202840b43834cb72697371e479eca91aaf03dc458adb208`。线上试验（`89dd0d1b0`）发现模型在用户只答一题后立即重新调用 `ask_user`，没有先做已答问题对应的实际工作；描述改为：先依据已答内容完成实际工作并汇报，再仅对未答问题重问。Web：提问卡片出现导致会话容器变矮时，跟随最新内容的会话保持贴底，不被卡片遮挡。已随合并提交 `7c1e76046f5bc99e36951feb48145b9e2eb72b4b` 发布（含远程 origin 的 `1ee81f3b` 与另一会话的 Git 分支功能）：Runtime 镜像 `flowweave-openhands-runtime:1` = `bl-805bb3fe`（sha256:7ed73c05…），platform/web 镜像带 revision 标签，migration 退出码 0，runtime-provider/api/stream-api healthy，`runtime-replace` 后 `/server_info.build_git_sha=805bb3fe…`，公网 `/flowweave/`、`/agent`、`/agent/schedules` 均 200；发布前备份了 Agent 工作区 state。回退锚点：`rollback-89dd0d1b-pre` 标签。
