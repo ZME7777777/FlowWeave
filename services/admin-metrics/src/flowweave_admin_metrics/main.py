@@ -3,7 +3,12 @@ from __future__ import annotations
 import logging
 import time
 
-from flowweave_admin_metrics.sampler import cleanup_expired_temporary_services, collect_once
+from flowweave_admin_metrics.alerts import RuntimeUsageAlertNotifier
+from flowweave_admin_metrics.sampler import (
+    cleanup_expired_temporary_services,
+    collect_once,
+    observations,
+)
 from flowweave_admin_metrics.settings import Settings
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -12,12 +17,15 @@ logger = logging.getLogger(__name__)
 
 def main() -> None:
     settings = Settings()
+    notifier = RuntimeUsageAlertNotifier(settings)
     next_temporary_service_cleanup = 0.0
     while True:
         try:
             collected = collect_once(settings)
             if collected:
                 logger.info("admin metrics sample stored")
+            for alert_key in notifier.evaluate(observations(settings)):
+                logger.warning("admin usage alert delivered key=%s", alert_key)
         except Exception:
             logger.exception("admin metrics collection failed")
         if time.monotonic() >= next_temporary_service_cleanup:

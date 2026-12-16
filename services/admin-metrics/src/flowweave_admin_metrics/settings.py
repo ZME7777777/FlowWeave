@@ -17,6 +17,11 @@ class Settings(BaseSettings):
     admin_temporary_service_max_age_seconds: int = Field(default=86_400, ge=3_600, le=604_800)
     admin_metrics_retention_days: int = Field(default=14, ge=1, le=365)
     admin_metrics_request_timeout_seconds: float = Field(default=5.0, gt=0, le=30)
+    admin_alert_feishu_webhook: str = ""
+    admin_alert_cpu_percent_threshold: float = Field(default=90.0, ge=1, le=100)
+    admin_alert_memory_percent_threshold: float = Field(default=90.0, ge=1, le=100)
+    admin_alert_consecutive_samples: int = Field(default=3, ge=1, le=100)
+    agent_workspace_runtime_memory: str = "4g"
 
     @property
     def normalized_database_url(self) -> str:

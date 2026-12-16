@@ -13,8 +13,8 @@ _LOCK_KEY = 8_142_661
 
 
 def collect_once(settings: Settings) -> bool:
-    observations = _observations(settings)
-    samples = _samples(observations)
+    snapshot = observations(settings)
+    samples = _samples(snapshot)
     if not samples:
         return False
     with psycopg.connect(
@@ -65,7 +65,7 @@ def cleanup_expired_temporary_services(settings: Settings) -> int:
             return 0
         try:
             stopped = 0
-            for resource in _managed_runtime_resources(_observations(settings)):
+            for resource in _managed_runtime_resources(observations(settings)):
                 for service in _runtime_services(settings, resource):
                     age = service.get("age_seconds")
                     if (
@@ -148,7 +148,7 @@ def _stop_runtime_service(
     return body["stopped"]
 
 
-def _observations(settings: Settings) -> dict[str, Any]:
+def observations(settings: Settings) -> dict[str, Any]:
     with httpx.Client(timeout=settings.admin_metrics_request_timeout_seconds) as client:
         response = client.get(
             f"{settings.runtime_provider_url.rstrip('/')}/v1/admin/observability",
