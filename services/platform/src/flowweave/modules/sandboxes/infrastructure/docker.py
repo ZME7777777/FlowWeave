@@ -2715,13 +2715,15 @@ chmod 0700 "$target"
 
     @staticmethod
     def _docker_byte_size(value: object) -> int | None:
-        match = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)\s*([kmgt]?i?b)", str(value).strip(), re.I)
+        match = re.fullmatch(r"([0-9]+(?:\.[0-9]+)?)\s*([kmgt]i?b?)", str(value).strip(), re.I)
         if match is None:
             return None
         magnitude = float(match.group(1))
         if magnitude < 0:
             return None
         unit = match.group(2).lower()
+        if unit in ("k", "m", "g", "t"):
+            unit += "b"
         multipliers = {
             "b": 1,
             "kb": 1000,

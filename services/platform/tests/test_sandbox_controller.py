@@ -172,6 +172,17 @@ def test_docker_usage_keeps_cpu_and_memory_when_writable_layer_size_is_unknown()
     assert usage.storage_limit is None
 
 
+def test_docker_usage_accepts_compose_binary_storage_limit() -> None:
+    usage = DockerSandboxProvider._usage_from_local(
+        '{"CPUPerc":"3.87%","MemUsage":"3.821GiB / 4GiB"}',
+        '{"SizeRw":77824,"HostConfig":{"StorageOpt":{"size":"4g"}}}',
+    )
+
+    assert usage.cpu_usage_percent == 3.87
+    assert usage.storage_usage_bytes == 77824
+    assert usage.storage_limit == "4g"
+
+
 def test_admin_observability_samples_usage_concurrently(monkeypatch) -> None:
     barrier = threading.Barrier(4)
 
