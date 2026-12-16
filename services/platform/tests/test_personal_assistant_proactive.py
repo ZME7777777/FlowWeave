@@ -9,11 +9,16 @@ from flowweave.modules.personal_assistant.application import proactive
 from flowweave.modules.personal_assistant.infrastructure.models import (
     PersonalAssistantEvent,
     PersonalAssistantEventEvidence,
+    PersonalAssistantConversation,
     PersonalAssistantProfile,
     PersonalAssistantProposal,
     PersonalAssistantSignal,
 )
+from flowweave.modules.agent_workspaces.infrastructure.models import (
+    AgentConversationBinding,
+)
 from flowweave.modules.users.application.security import USER_USER_ID, tenant_bypass, tenant_user
+from flowweave.shared.settings import settings_context
 
 
 def _signal(
@@ -29,9 +34,11 @@ def _signal(
     )
 
 
-def test_reconcile_signals_suppresses_candidates_below_automatic_threshold(
-    db_session_factory,
-) -> None:
+def test_reconcile_signals_queues_normal_candidates(db_session_factory, monkeypatch) -> None:
+    enqueued: list[str] = []
+    monkeypatch.setattr(
+        proactive, "enqueue", lambda _db, **kwargs: enqueued.append(kwargs["aggregate_id"])
+    )
     with db_session_factory() as db:
         with tenant_user(USER_USER_ID):
             db.add(_signal(dedupe_key="signal-1"))
@@ -45,12 +52,19 @@ def test_reconcile_signals_suppresses_candidates_below_automatic_threshold(
 
     assert signal is not None and signal.state == "CONSUMED"
     assert proposal is not None
-    assert proposal.state == "SUPPRESSED"
-    assert proposal.policy_reason == "below automatic delivery threshold"
+    assert proposal.state == "PENDING"
+    assert proposal.priority == "NORMAL"
+    assert enqueued == [proposal.id]
     assert proposal.source_refs_json == [{"binding_id": "binding-1", "event_id": "event-1"}]
 
 
-def test_reconcile_signals_uses_platform_policy_not_legacy_profile_mode(db_session_factory) -> None:
+def test_reconcile_signals_uses_platform_policy_not_legacy_profile_mode(
+    db_session_factory, monkeypatch
+) -> None:
+    enqueued: list[str] = []
+    monkeypatch.setattr(
+        proactive, "enqueue", lambda _db, **kwargs: enqueued.append(kwargs["aggregate_id"])
+    )
     with db_session_factory() as db:
         with tenant_user(USER_USER_ID):
             db.add(PersonalAssistantProfile(owner_user_id=USER_USER_ID, proactive_mode="OFF"))
@@ -64,7 +78,8 @@ def test_reconcile_signals_uses_platform_policy_not_legacy_profile_mode(db_sessi
             proposal = db.scalar(select(PersonalAssistantProposal))
 
     assert signal is not None and signal.state == "CONSUMED"
-    assert proposal is not None and proposal.state == "SUPPRESSED"
+    assert proposal is not None and proposal.state == "PENDING"
+    assert enqueued == [proposal.id]
 
 
 def test_high_priority_candidate_is_queued_even_with_legacy_suggestion_mode(
@@ -97,7 +112,7 @@ def test_high_priority_candidate_is_queued_even_with_legacy_suggestion_mode(
     assert enqueued == [proposal.id]
 
 
-def test_platform_policy_does_not_enqueue_ordinary_memory_candidate(
+def test_platform_policy_enqueues_ordinary_memory_candidate(
     db_session_factory, monkeypatch
 ) -> None:
     enqueued: list[str] = []
@@ -114,8 +129,8 @@ def test_platform_policy_does_not_enqueue_ordinary_memory_candidate(
         db.commit()
         with tenant_bypass():
             proposal = db.scalar(select(PersonalAssistantProposal))
-    assert proposal is not None and proposal.state == "SUPPRESSED"
-    assert enqueued == []
+    assert proposal is not None and proposal.state == "PENDING"
+    assert enqueued == [proposal.id]
 
 
 def test_record_candidate_preserves_only_validated_signal_provenance(db_session_factory) -> None:
@@ -228,17 +243,24 @@ def test_reconcile_event_pool_queues_one_due_high_priority_event(
     assert enqueued == [proposals[0].id]
 
 
-def test_reconcile_event_pool_ignores_low_priority_events(db_session_factory, monkeypatch) -> None:
-    monkeypatch.setattr(proactive, "enqueue", lambda *_args, **_kwargs: None)
+def test_reconcile_event_pool_queues_normal_priority_events(
+    db_session_factory, monkeypatch
+) -> None:
+    enqueued: list[str] = []
+    monkeypatch.setattr(
+        proactive, "enqueue", lambda _db, **kwargs: enqueued.append(kwargs["aggregate_id"])
+    )
     with db_session_factory() as db:
         with tenant_user(USER_USER_ID):
             db.add(_due_event(priority="NORMAL"))
             db.commit()
         with tenant_bypass():
-            assert proactive.reconcile_event_pool(db) == 0
+            assert proactive.reconcile_event_pool(db) == 1
         db.commit()
         with tenant_bypass():
-            assert db.scalar(select(PersonalAssistantProposal)) is None
+            proposal = db.scalar(select(PersonalAssistantProposal))
+    assert proposal is not None
+    assert enqueued == [proposal.id]
 
 
 def test_topic_interest_requires_three_distinct_conversation_evidence(
@@ -305,3 +327,68 @@ def test_weekly_review_summarizes_existing_open_events(db_session_factory, monke
     assert review is not None
     assert review.priority == "HIGH"
     assert review.next_action_at == monday
+
+
+def test_delivered_proactive_message_uses_the_personal_assistant_directory(
+    settings, db_session_factory, monkeypatch
+) -> None:
+    captured: list[dict[str, object]] = []
+
+    def capture(_db, _workspace_id, **kwargs):
+        captured.append(kwargs)
+        binding_id = "delivered-binding"
+        if _db.get(AgentConversationBinding, binding_id) is None:
+            _db.add(
+                AgentConversationBinding(
+                    id=binding_id,
+                    owner_user_id=USER_USER_ID,
+                    workspace_id=_workspace_id,
+                    runtime_session_id="runtime-1",
+                    openhands_conversation_id="native-delivered",
+                    host_kind="AGENT_WORKSPACE",
+                    host_id=_workspace_id,
+                    conversation_scope_id=_workspace_id,
+                    create_idempotency_key=f"test-{binding_id}",
+                    lifecycle="ACTIVE",
+                )
+            )
+            _db.flush()
+        return {"conversation": {"id": binding_id}}
+
+    monkeypatch.setattr(proactive.conversations, "bootstrap_conversation", capture)
+    monkeypatch.setattr(proactive, "_policy_allows", lambda *_args: None)
+    monkeypatch.setattr(proactive, "now", lambda: datetime(2026, 12, 16, 6, tzinfo=UTC))
+    with settings_context(settings), db_session_factory() as db:
+        with tenant_user(USER_USER_ID):
+            db.add(
+                PersonalAssistantProfile(
+                    owner_user_id=USER_USER_ID, default_model_provider_id="provider-1"
+                )
+            )
+            proposal = PersonalAssistantProposal(
+                owner_user_id=USER_USER_ID,
+                category="MEMORY_FOLLOW_UP",
+                priority="NORMAL",
+                dedupe_key="deliver-normal",
+                content="需要跟进的事项。",
+            )
+            db.add(proposal)
+            db.commit()
+            proposal_id = proposal.id
+        with tenant_user(USER_USER_ID):
+            proactive.deliver_proposal(db, proposal_id)
+            db.commit()
+        with tenant_bypass():
+            stored = db.get(PersonalAssistantProposal, proposal_id)
+            work_directory_id = proactive._profile(db, USER_USER_ID).work_directory_id
+            projected = db.scalar(
+                select(PersonalAssistantConversation).where(
+                    PersonalAssistantConversation.binding_id == "delivered-binding"
+                )
+            )
+
+    assert captured
+    assert captured[0]["work_directory_id"] == work_directory_id
+    assert work_directory_id is not None
+    assert stored is not None and stored.state == "DELIVERED"
+    assert projected is not None and projected.origin == "PROACTIVE"

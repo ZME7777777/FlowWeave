@@ -12,7 +12,10 @@ from sqlalchemy.orm import Session
 
 from flowweave.modules.agent_sessions.application import conversations
 from flowweave.modules.agent_sessions.infrastructure.models import AgentConversationBinding
-from flowweave.modules.personal_assistant.application.service import _profile
+from flowweave.modules.personal_assistant.application.service import (
+    _profile,
+    assistant_workspace_and_directory,
+)
 from flowweave.modules.personal_assistant.infrastructure.models import (
     PersonalAssistantConversation,
     PersonalAssistantEvent,
@@ -34,7 +37,7 @@ _CATEGORIES = frozenset({"MEMORY_FOLLOW_UP", "TASK_DUE", "USER_REQUESTED", "WATC
 # per-user dial: a candidate must clear this threshold before it can create a
 # notification.  Frequency and quiet-time limits below are deliberately
 # fixed, so a profile update cannot weaken delivery safeguards.
-_DELIVERABLE_PRIORITIES = frozenset({"HIGH", "URGENT"})
+_DELIVERABLE_PRIORITIES = frozenset({"HIGH", "URGENT", "NORMAL"})
 _DAILY_DELIVERY_LIMIT = 3
 _MINIMUM_INTERVAL_MINUTES = 120
 _QUIET_HOURS_START = 22
@@ -495,7 +498,7 @@ def deliver_proposal(db: Session, proposal_id: str) -> None:
         proposal.state = "SUPPRESSED"
         proposal.policy_reason = "assistant model is not configured"
         return
-    workspace = conversations.default_workspace(db)
+    workspace, work_directory_id = assistant_workspace_and_directory(db)
     local_day = now().astimezone(_SHANGHAI).date()
     mapped = db.execute(
         select(PersonalAssistantConversation, AgentConversationBinding)
@@ -525,7 +528,7 @@ def deliver_proposal(db: Session, proposal_id: str) -> None:
         created = conversations.bootstrap_conversation(
             db,
             str(workspace["id"]),
-            work_directory_id=None,
+            work_directory_id=work_directory_id,
             model_provider_id=profile.default_model_provider_id,
             model_name=profile.default_model_name,
             reasoning_effort=profile.default_reasoning_effort,

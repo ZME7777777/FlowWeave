@@ -89,6 +89,21 @@ def _assistant_work_directory(
     return profile.work_directory_id
 
 
+def assistant_workspace_and_directory(db: Session) -> tuple[dict[str, Any], str]:
+    """Resolve the shared Runtime Workspace and the assistant's own directory.
+
+    Both interactive assistant chats and proactive outreach must use this
+    entry point so no assistant conversation can land in the ordinary root
+    workspace.
+    """
+
+    workspace = _assistant_workspace(db)
+    owner_user_id = current_user_id()
+    profile = _profile(db, owner_user_id)
+    directory_id = _assistant_work_directory(db, profile, str(workspace["id"]))
+    return workspace, directory_id
+
+
 def get_profile(db: Session) -> dict[str, Any]:
     return _profile_dict(_profile(db, current_user_id()))
 
