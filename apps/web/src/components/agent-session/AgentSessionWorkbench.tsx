@@ -11643,9 +11643,16 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   const pendingForkItems = (workDirectoryId?: string) => visibleForkCreations
     .filter(item => !item.result && (item.request.workDirectoryId ?? undefined) === workDirectoryId)
     .map(({ request, error }) => <div key={request.key} className="agent-workspace-conversation agent-workspace-fork-creation" role="status" aria-live="polite" aria-busy={!error} data-fork-request-id={request.key}>
-      <button type="button" className="agent-workspace-conversation-select" disabled aria-label={`${request.title}，${error ? '分叉创建失败' : '正在创建分叉会话'}`} title={error?.message}>
-        <span><b>{request.title}</b><small>{error ? '分叉创建失败' : '正在创建分叉会话'}</small></span>
-      </button>
+      {error ? (
+        <span className="agent-workspace-fork-error">
+          <b>{request.title}</b>
+          <small>分叉创建失败: {error.message}</small>
+        </span>
+      ) : (
+        <button type="button" className="agent-workspace-conversation-select" aria-label={`${request.title}，正在创建分叉会话`} title={request.title}>
+          <span><b>{request.title}</b><small>正在创建分叉会话</small></span>
+        </button>
+      )}
       {error
         ? <button type="button" className="agent-workspace-conversation-sync" aria-label={`移除失败的分叉记录 ${request.title}`} title="移除失败记录" onClick={() => setForkCreations(current => current.filter(item => item.request.key !== request.key))}><X size={14}/></button>
         : <LoaderCircle className="agent-workspace-conversation-running" aria-hidden="true" size={14}/>}
