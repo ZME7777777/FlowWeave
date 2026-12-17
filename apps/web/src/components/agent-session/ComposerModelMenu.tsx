@@ -77,7 +77,7 @@ export function ComposerModelMenu({
           return <button type="button" role="option" key={model.model_name} aria-selected={selected} aria-label={`模型 ${model.model_name}`} className={`agent-model-picker-option${selected ? ' selected' : ''}`} onClick={() => choose(shownProviderId, model.model_name)}><span>{model.model_name}</span>{selected && <Check size={15}/>}</button>;
         })}{shownProvider && !shownModels.length && <p className="agent-model-picker-empty">该供应商没有可用模型</p>}</div>
       </div>
-      <button type="button" className="agent-model-picker-row" aria-label={`思考程度 ${effort ? reasoningEffortLabel(effort) : '默认'}`} disabled={disabled || !providerId} onClick={() => setPanel('effort')}><span>思考程度</span><em>{effort ? reasoningEffortLabel(effort) : '默认'}</em><ChevronRight size={15}/></button>}
+      <button type="button" className="agent-model-picker-row" aria-label={`思考程度 ${effort ? reasoningEffortLabel(effort) : '默认'}`} disabled={disabled || !providerId} onClick={() => setPanel('effort')}><span>思考程度</span><em>{effort ? reasoningEffortLabel(effort) : '默认'}</em><ChevronRight size={15}/></button>
       <footer className="agent-model-picker-footer"><span>设置仅作用于当前会话。</span></footer>
     </> : <><header><button type="button" aria-label="返回模型设置" onClick={() => setPanel('root')}><ChevronLeft size={16}/></button><b>选择思考程度</b></header>
       <div className="agent-model-slider-section">
