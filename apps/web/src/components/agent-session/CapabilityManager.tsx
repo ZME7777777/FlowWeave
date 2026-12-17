@@ -242,13 +242,17 @@ export function CapabilityManager({ workspaceId, bindingId, conversationCapabili
         const [id, status] = unavailable;
         const capability = byId.get(id);
         const reason = status.error_kind === 'timeout' ? '连接超时' : status.error_kind === 'connection' ? '无法连接' : '暂时不可用';
-        throw new Error(`MCP「${capability?.capability_key ?? '未命名'}」${reason}，请重新检测后再保存。`);
+        // Unavailable MCP assets should not block saving configuration updates
+        // for other capabilities; the frozen conversation version stays untouched.
+        console.warn(`MCP「${capability?.capability_key ?? '未命名'}」${reason}，本次保存保持会话冻结版本。`);
       }
       if (!bindingId) return selectedIds;
       const loaded = new Set((conversationCapabilities ?? []).map(item => item.id));
       const pending = selectedIds.filter(id => !loaded.has(id));
       if (!pending.length) return undefined;
-      return api.registerConversationCapabilities(workspaceId, bindingId, pending);
+      const readyMcpIds = new Set(readiness.filter(([, status]) => status.state === 'READY').map(([id]) => id));
+      const pendingReady = pending.filter(id => !readyMcpIds.size || readyMcpIds.has(id));
+      return api.registerConversationCapabilities(workspaceId, bindingId, pendingReady);
     },
     onMutate: () => setRegistrationFailure(null),
     onSuccess: value => {
