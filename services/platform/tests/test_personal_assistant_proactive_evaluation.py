@@ -152,3 +152,37 @@ def test_evaluation_failure_retries_with_backoff(db_session_factory) -> None:
     assert signal.evaluation_attempts == 1
     assert signal.evaluation_after is not None
     assert signal.evaluation_error_code == "PROACTIVE_EVALUATION_UNAVAILABLE"
+
+
+def test_evaluation_configuration_error_is_parked_and_projected(db_session_factory) -> None:
+    with db_session_factory() as db:
+        with tenant_user(USER_USER_ID):
+            db.add(PersonalAssistantProfile(owner_user_id=USER_USER_ID, default_model_provider_id="invalid-provider"))
+            db.add(_signal("retry"))
+            db.commit()
+        with tenant_bypass():
+            claim = proactive_evaluation.claim_due_signals(db)[0]
+            signal = db.scalar(select(PersonalAssistantSignal))
+            signal.evaluation_error_code = "PROACTIVE_EVALUATION_MODEL_CONFIG_INVALID"
+            proactive_evaluation.record_evaluation_failure(
+                db, claim, code="PROACTIVE_EVALUATION_MODEL_CONFIG_INVALID"
+            )
+        db.commit()
+        with tenant_bypass():
+            signal = db.scalar(
+                select(PersonalAssistantSignal)
+                .where(
+                    PersonalAssistantSignal.owner_user_id == USER_USER_ID,
+                    PersonalAssistantSignal.state == "PENDING",
+                    PersonalAssistantSignal.evaluation_error_code
+                    == "PROACTIVE_EVALUATION_MODEL_CONFIG_INVALID",
+                )
+            )
+            assert signal is not None
+            assert signal.evaluation_attempts == 0
+            assert signal.evaluation_after is None
+            assert signal.evaluation_error_code == "PROACTIVE_EVALUATION_MODEL_CONFIG_INVALID"
+            status = proactive_evaluation.latest_evaluation_status(db, USER_USER_ID)
+            assert status["configuration_error"] is True
+            assert status["error_code"] == "PROACTIVE_EVALUATION_MODEL_CONFIG_INVALID"
+            assert status["attempts"] == 0

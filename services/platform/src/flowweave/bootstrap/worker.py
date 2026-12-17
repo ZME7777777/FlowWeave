@@ -829,21 +829,28 @@ class TaskWorker:
                         return True
                     except Exception as exc:
                         db.rollback()
+                        configuration_error = isinstance(
+                            exc, proactive_evaluation.EvaluationConfigurationError
+                        )
                         with tenant_bypass():
                             proactive_evaluation.record_evaluation_failure(
                                 db,
                                 evaluation_claim,
                                 code=(
-                                    exc.code
+                                    proactive_evaluation.MODEL_CONFIG_INVALID
+                                    if configuration_error
+                                    else exc.code
                                     if isinstance(exc, DomainError)
-                                    else "PROACTIVE_EVALUATION_UNAVAILABLE"
+                                    else proactive_evaluation.EVALUATION_UNAVAILABLE
                                 ),
+                                retryable=not configuration_error,
                             )
                         db.commit()
                         logger.warning(
-                            "Personal proactive evaluation deferred signal_id=%s error=%s",
+                            "Personal proactive evaluation deferred signal_id=%s error=%s configuration=%s",
                             evaluation_claim.signal_id,
                             type(exc).__name__,
+                            configuration_error,
                         )
                         return False
 

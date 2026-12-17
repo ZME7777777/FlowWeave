@@ -41,12 +41,25 @@ from flowweave.modules.personal_assistant.infrastructure.models import PersonalA
 from flowweave.modules.users.application.security import tenant_user
 from flowweave.runtime.dependencies import get_runtime
 from flowweave.shared.database import now
+from flowweave.shared.errors import DomainError
 
 _MESSAGE_SOURCES = frozenset({"user", "human", "agent", "assistant"})
 _MAX_CONTEXT_MESSAGES = 12
 _MAX_CONTEXT_CHARS = 8_000
 _RETRY_BASE_SECONDS = 60
 _RETRY_MAX_SECONDS = 3_600
+# A configuration error cannot heal by retrying: the provider/model selection
+# is invalid until the user changes it.  These codes surface in the assistant
+# UI instead of silently backing off for an hour.
+MODEL_CONFIG_INVALID = "PROACTIVE_EVALUATION_MODEL_CONFIG_INVALID"
+EVALUATION_UNAVAILABLE = "PROACTIVE_EVALUATION_UNAVAILABLE"
+_CONFIG_ERROR_CODES = frozenset({MODEL_CONFIG_INVALID})
+
+
+class EvaluationConfigurationError(Exception):
+    """The assistant's provider/model selection cannot serve an evaluation."""
+
+    code = MODEL_CONFIG_INVALID
 
 
 @dataclass(frozen=True, slots=True)
@@ -167,9 +180,16 @@ def prepare_evaluation(db: Session, claim: EvaluationClaim) -> EvaluationPlan:
         profile = _profile(db, claim.owner_user_id)
         if not profile.default_model_provider_id:
             raise ValueError("assistant model is not configured")
-        provider = prompt_provider_snapshot(
-            db, profile.default_model_provider_id, profile.default_model_name
-        )
+        try:
+            provider = prompt_provider_snapshot(
+                db, profile.default_model_provider_id, profile.default_model_name
+            )
+        except DomainError as exc:
+            # The selected provider was deleted or is otherwise unavailable.
+            raise EvaluationConfigurationError(str(exc.message)) from exc
+        except ValueError as exc:
+            # No enabled model, unusable credentials, unsupported protocol.
+            raise EvaluationConfigurationError(str(exc)) from exc
     source_ref, context = _context_from_binding(db, claim)
     return EvaluationPlan(claim.signal_id, provider, source_ref, context)
 
@@ -319,12 +339,28 @@ def record_evaluation(db: Session, claim: EvaluationClaim, decision: _ModelDecis
 
 
 def record_evaluation_failure(db: Session, claim: EvaluationClaim, *, code: str) -> None:
+    """Persist a bounded retry, or park a configuration error for the user.
+
+    Configuration failures are kept visible: the signal stays PENDING with a
+    fixed error code.  The worker does not spin because the error code is
+    recognised as a configuration problem (see ``_CONFIG_ERROR_CODES``).
+    """
+
     signal = db.get(PersonalAssistantSignal, claim.signal_id)
     if (
         signal is None
         or signal.owner_user_id != claim.owner_user_id
-        or signal.state != "EVALUATING"
+        or signal.state not in {"PENDING", "EVALUATING"}
     ):
+        return
+    if code in _CONFIG_ERROR_CODES:
+        # Configuration errors are not retried; park the signal so the UI can
+        # display the exact error until the user changes the model selection.
+        signal.state = "PENDING"
+        signal.evaluation_after = None
+        signal.evaluation_error_code = code[:100]
+        signal.evaluation_attempts = 0
+        db.flush()
         return
     delay = min(
         _RETRY_BASE_SECONDS * (2 ** max(0, signal.evaluation_attempts - 1)),
@@ -336,11 +372,39 @@ def record_evaluation_failure(db: Session, claim: EvaluationClaim, *, code: str)
     db.flush()
 
 
+def latest_evaluation_status(db: Session, owner_user_id: str) -> dict[str, object]:
+    """Project the most recent unresolved evaluation error for the assistant UI."""
+
+    signal = db.scalar(
+        select(PersonalAssistantSignal)
+        .where(
+            PersonalAssistantSignal.owner_user_id == owner_user_id,
+            PersonalAssistantSignal.state == "PENDING",
+            PersonalAssistantSignal.evaluation_error_code.is_not(None),
+        )
+        .order_by(PersonalAssistantSignal.updated_at.desc())
+        .limit(1)
+    )
+    if signal is None:
+        return {"error_code": None, "attempts": 0, "configuration_error": False}
+    code = signal.evaluation_error_code or ""
+    return {
+        "error_code": code,
+        "attempts": signal.evaluation_attempts,
+        "configuration_error": code in _CONFIG_ERROR_CODES,
+        "updated_at": signal.updated_at.isoformat(),
+    }
+
+
 __all__ = (
+    "EVALUATION_UNAVAILABLE",
     "EvaluationClaim",
+    "EvaluationConfigurationError",
     "EvaluationPlan",
+    "MODEL_CONFIG_INVALID",
     "claim_due_signals",
     "evaluate_plan",
+    "latest_evaluation_status",
     "prepare_evaluation",
     "record_evaluation",
     "record_evaluation_failure",

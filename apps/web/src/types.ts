@@ -255,6 +255,15 @@ export interface PersonalAssistantProfile {
   workspace_id?: string | null;
   capability_version_ids: string[];
   credential_ids: string[];
+  /** Most recent unresolved background evaluation error, if any. */
+  evaluation_status?: PersonalAssistantEvaluationStatus | null;
+}
+
+export interface PersonalAssistantEvaluationStatus {
+  error_code: string | null;
+  attempts: number;
+  configuration_error: boolean;
+  updated_at?: string;
 }
 
 export interface PersonalAssistantMemory {

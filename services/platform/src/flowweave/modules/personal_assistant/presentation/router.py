@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from flowweave.bootstrap.container import Container
 from flowweave.modules.personal_assistant.application import service
@@ -28,11 +28,21 @@ class _Write(BaseModel):
 
 
 class PersonalAssistantProfileWrite(_Write):
-    default_model_provider_id: str | None = Field(default=None, min_length=1, max_length=36)
+    # An empty string is the browser's "no provider selected" value.  It is
+    # accepted here and normalized to NULL so clearing the default provider is
+    # an explicit, valid command instead of an opaque 422 validation failure.
+    default_model_provider_id: str | None = Field(default=None, max_length=36)
     default_model_name: str | None = Field(default=None, max_length=240)
     default_reasoning_effort: str | None = Field(default=None, max_length=30)
     capability_version_ids: list[str] | None = Field(default=None, max_length=100)
     credential_ids: list[str] | None = Field(default=None, max_length=100)
+
+    @field_validator("default_model_provider_id", "default_model_name", "default_reasoning_effort")
+    @classmethod
+    def _blank_means_unset(cls, value: str | None) -> str | None:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
 
 class PersonalAssistantConversationCreateWrite(_Write):

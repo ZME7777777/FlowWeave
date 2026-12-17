@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from flowweave.modules.agent_sessions.application import conversations
@@ -105,7 +105,15 @@ def assistant_workspace_and_directory(db: Session) -> tuple[dict[str, Any], str]
 
 
 def get_profile(db: Session) -> dict[str, Any]:
-    return _profile_dict(_profile(db, current_user_id()))
+    # Local import: proactive_evaluation depends on this module for _profile.
+    from flowweave.modules.personal_assistant.application import proactive_evaluation
+
+    profile = _profile(db, current_user_id())
+    result = _profile_dict(profile)
+    result["evaluation_status"] = proactive_evaluation.latest_evaluation_status(
+        db, current_user_id()
+    )
+    return result
 
 
 def get_workspace(db: Session) -> dict[str, Any]:
@@ -115,24 +123,55 @@ def get_workspace(db: Session) -> dict[str, Any]:
 def update_profile(db: Session, payload: dict[str, Any]) -> dict[str, Any]:
     owner_user_id = current_user_id()
     profile = _profile(db, owner_user_id)
+    model_selection_changed = False
     provider_id = payload.get("default_model_provider_id")
-    if provider_id is not None:
-        provider = db.get(ModelProvider, provider_id)
-        if provider is None:
-            raise not_found("model_provider", provider_id)
-        profile.default_model_provider_id = provider_id
+    if "default_model_provider_id" in payload:
+        # An explicit null (or the normalized empty selection) clears the
+        # default provider instead of silently keeping a stale one.
+        if provider_id is None:
+            profile.default_model_provider_id = None
+            profile.default_model_name = None
+            profile.default_reasoning_effort = None
+        else:
+            provider = db.get(ModelProvider, provider_id)
+            if provider is None:
+                raise not_found("model_provider", provider_id)
+            profile.default_model_provider_id = provider_id
+        model_selection_changed = True
     for field in (
         "default_model_name",
         "default_reasoning_effort",
     ):
         if field in payload:
             setattr(profile, field, payload[field])
+            if field == "default_model_name":
+                model_selection_changed = True
     if "capability_version_ids" in payload:
         profile.capability_version_ids_json = list(payload["capability_version_ids"])
     if "credential_ids" in payload:
         profile.credential_ids_json = list(payload["credential_ids"])
+    if model_selection_changed and profile.default_model_provider_id:
+        # A parked configuration error must retry immediately once the user
+        # picks a model, instead of waiting for the far-future backoff.
+        _rearm_parked_evaluations(db, owner_user_id)
     db.flush()
     return _profile_dict(profile)
+
+
+def _rearm_parked_evaluations(db: Session, owner_user_id: str) -> None:
+    from flowweave.modules.personal_assistant.application import proactive_evaluation
+
+    db.execute(
+        update(PersonalAssistantSignal)
+        .where(
+            PersonalAssistantSignal.owner_user_id == owner_user_id,
+            PersonalAssistantSignal.state == "PENDING",
+            PersonalAssistantSignal.evaluation_error_code.in_(
+                tuple(proactive_evaluation._CONFIG_ERROR_CODES)
+            ),
+        )
+        .values(evaluation_after=None, evaluation_attempts=0)
+    )
 
 
 def _date_bucket(value: datetime) -> datetime.date:

@@ -182,6 +182,7 @@ export function PersonalAssistantPage({ onNavigate, onOpenMemorySettings }: Pers
     queryFn: api.personalAssistantConversationGroups,
   });
   const workspace = useQuery({ queryKey: ['personal-assistant', 'workspace'], queryFn: ({ signal }) => api.personalAssistantWorkspace(signal) });
+  const profile = useQuery({ queryKey: ['personal-assistant', 'profile'], queryFn: api.personalAssistantProfile });
   const selectedId = personalAssistantSessionHost.bindingIdFromPathname(window.location.pathname);
   const removeConversation = useMutation({
     mutationFn: ({ workspaceId, bindingId }: { workspaceId: string; bindingId: string }) => api.deleteAgentConversation(workspaceId, bindingId),
@@ -214,6 +215,11 @@ export function PersonalAssistantPage({ onNavigate, onOpenMemorySettings }: Pers
     <aside className="personal-assistant-rail" aria-label="按日期浏览个人助手会话">
       <header className="personal-assistant-rail-header"><button type="button" className="personal-assistant-create" aria-label="新建个人助手会话" title="新建会话" onClick={() => onNavigate('/agent/assistant')}><Plus size={15}/></button></header>
       <div className="personal-assistant-days">
+        {profile.data?.evaluation_status?.configuration_error && <div className="personal-assistant-evaluation-banner" role="alert">
+          <b>记忆评估已暂停</b>
+          <p>默认模型的配置无效，主动消息暂时不会生成。</p>
+          <button type="button" onClick={onOpenMemorySettings}>去修复配置</button>
+        </div>}
         {conversations.isLoading && <p className="personal-assistant-status">正在加载会话…</p>}
         {conversations.isError && <p className="personal-assistant-status">会话列表暂时不可用。</p>}
         {conversations.data?.groups.map(group => <section className="personal-assistant-day-group" key={group.date} aria-labelledby={`personal-assistant-day-${group.date}`}>
