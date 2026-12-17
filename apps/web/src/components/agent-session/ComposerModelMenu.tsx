@@ -22,12 +22,13 @@ export function ComposerModelMenu({
   const cancelHover = () => { window.clearTimeout(hoverTimer.current); hoverTimer.current = undefined; };
   const hoverProvider = (id: string) => { cancelHover(); hoverTimer.current = window.setTimeout(() => setHoverProviderId(id), 220); };
   useEffect(() => cancelHover, []);
-  const reset = () => { cancelHover(); setPanel('root'); setHoverProviderId(''); setSliderValue(effort); };
+  const reset = () => { cancelHover(); setPanel('root'); setHoverProviderId(''); setSliderValue(effort || 'high'); };
   const close = () => { setOpen(false); reset(); trigger.current?.focus(); };
   useEscapeClose(close, open);
   useEffect(() => {
     if (disabled) { setOpen(false); reset(); }
   }, [disabled]);
+  useEffect(() => setSliderValue(effort || 'high'), [effort]);
   useEffect(() => {
     if (!open) return;
     const closeOnOutsidePointer = (event: PointerEvent) => {
@@ -42,12 +43,10 @@ export function ComposerModelMenu({
     (selected ?? popover.current?.querySelector<HTMLButtonElement>('button:not(:disabled)'))?.focus();
   }, [open, panel]);
   const currentProvider = providers.find(provider => provider.id === providerId)?.name ?? '选择供应商';
-  const choices = [effort, ...efforts].filter((value, index, all): value is string => Boolean(value) && all.indexOf(value) === index);
   const compactSummary = [currentProvider, modelName || '选择模型', effort ? reasoningEffortLabel(effort) : '默认'].join(' ');
-  // 即使提供商未返回 supported_reasoning_efforts，也提供默认选项，让用户可以尝试发送
   const displayEfforts = efforts.length > 0 ? efforts : ['low', 'medium', 'high'];
-  const sliderIndex = displayEfforts.indexOf(effort);
-  const sliderPercent = sliderIndex >= 0 ? Math.round((sliderIndex / Math.max(displayEfforts.length - 1, 1)) * 100) : 0;
+  const effortDisabled = disabled || !providerId || efforts.length === 0;
+  const sliderIndex = Math.max(0, displayEfforts.indexOf(sliderValue));
   const shownProviderId = hoverProviderId || providerId;
   const shownProvider = providers.find(provider => provider.id === shownProviderId);
   const shownModels = (shownProviderId === providerId && models.length ? models : shownProvider?.models ?? []).filter(model => model.enabled);
@@ -56,8 +55,6 @@ export function ComposerModelMenu({
     if (nextProviderId !== providerId || nextModelName !== modelName) onSelect(nextProviderId, nextModelName);
     close();
   };
-  const selectEffort = (value: string) => { onEffortChange(value); close(); };
-  const effortOptions = choices.map(value => <button type="button" role="option" aria-selected={value === effort} key={value} className={`agent-model-picker-option${value === effort ? ' selected' : ''}`} onClick={() => selectEffort(value)}><span>{reasoningEffortLabel(value)}</span>{value === effort && <Check size={15}/>}</button>);
   return <div ref={menu} className="agent-composer-model-menu">
     <button ref={trigger} type="button" className="agent-composer-model-trigger" aria-label={`打开模型与推理设置：${compactSummary}`} aria-expanded={open} disabled={disabled} onClick={() => { setOpen(current => !current); reset(); }}><span className="agent-composer-model-summary"><span>{compactSummary}</span></span><ChevronDown size={14}/></button>
     {open && <ViewportPopover ref={popover} anchor={() => trigger.current} align="end" placement="top" heightLimit={360} className={`agent-composer-model-popover${panel === 'root' ? ' cascade' : ''}`} aria-label={panel === 'root' ? '模型与推理设置' : '选择思考程度'} onKeyDown={event => {
@@ -77,36 +74,14 @@ export function ComposerModelMenu({
           return <button type="button" role="option" key={model.model_name} aria-selected={selected} aria-label={`模型 ${model.model_name}`} className={`agent-model-picker-option${selected ? ' selected' : ''}`} onClick={() => choose(shownProviderId, model.model_name)}><span>{model.model_name}</span>{selected && <Check size={15}/>}</button>;
         })}{shownProvider && !shownModels.length && <p className="agent-model-picker-empty">该供应商没有可用模型</p>}</div>
       </div>
-      <button type="button" className="agent-model-picker-row" aria-label={`思考程度 ${effort ? reasoningEffortLabel(effort) : '默认'}`} disabled={disabled || !providerId} onClick={() => setPanel('effort')}><span>思考程度</span><em>{effort ? reasoningEffortLabel(effort) : '默认'}</em><ChevronRight size={15}/></button>
+      <section className="agent-model-slider-section" aria-label="思考程度">
+        <div className="agent-model-slider-control" data-value={sliderValue}>
+          <div className="agent-model-slider-dots" aria-hidden="true">{displayEfforts.map((value, index) => <i key={value} className={index === sliderIndex ? 'active' : ''}/>)}</div>
+          <input type="range" aria-label="思考程度" aria-valuetext={reasoningEffortLabel(displayEfforts[sliderIndex])} min="0" max={displayEfforts.length - 1} step="1" value={sliderIndex} disabled={effortDisabled} className="agent-model-slider" onChange={event => { if (!effortDisabled) setSliderValue(displayEfforts[Number(event.currentTarget.value)]); }} onPointerUp={() => { if (!effortDisabled && sliderValue !== effort) onEffortChange(sliderValue); }} onKeyUp={() => { if (!effortDisabled && sliderValue !== effort) onEffortChange(sliderValue); }}/>
+        </div>
+      </section>
       <footer className="agent-model-picker-footer"><span>设置仅作用于当前会话。</span></footer>
-    </> : <><header><button type="button" aria-label="返回模型设置" onClick={() => setPanel('root')}><ChevronLeft size={16}/></button><b>选择思考程度</b></header>
-      <div className="agent-model-slider-section">
-        <div className="agent-model-slider-labels">
-          {displayEfforts.map((eff, idx) => (
-            <span key={eff} className={`agent-model-slider-label${idx === sliderIndex ? ' active' : ''}`}>{reasoningEffortLabel(eff)}</span>
-          ))}
-        </div>
-        <div className="agent-model-slider-track">
-          <input
-            type="range"
-            min="0"
-            max={Math.max(displayEfforts.length - 1, 1)}
-            step="1"
-            value={sliderIndex >= 0 ? sliderIndex : 0}
-            onChange={(e) => {
-              const idx = parseInt(e.target.value, 10);
-              const val = displayEfforts[idx];
-              setSliderValue(val);
-              if (val !== effort) selectEffort(val);
-            }}
-            className="agent-model-slider"
-          />
-        </div>
-      </div>
-      <div className="agent-model-slider-actions">
-        <button type="button" className="agent-model-slider-cancel" onClick={() => setPanel('root')}>取消</button>
-        <button type="button" className="agent-model-slider-confirm" disabled={!effort} onClick={() => close()}>确定</button>
-      </div></>}</ViewportPopover>}
+    </> : null}</ViewportPopover>}
   </div>;
 }
 
