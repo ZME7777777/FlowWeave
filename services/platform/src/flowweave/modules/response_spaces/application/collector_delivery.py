@@ -11,7 +11,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from flowweave.modules.response_spaces.application.cli_intake import deliver_cli_event
-from flowweave.modules.users.application.security import tenant_user
+from flowweave.modules.users.application.security import tenant_enforced_user
 from flowweave.shared.application.transactions import run_commit_actions, run_rollback_actions
 
 
@@ -26,7 +26,7 @@ class CommittedCollectorDelivery:
         self.space_id = space_id
 
     def __call__(self, payload: dict[str, Any]) -> dict[str, Any]:
-        with tenant_user(self.owner_user_id), self.sessions() as db:
+        with tenant_enforced_user(self.owner_user_id), self.sessions() as db:
             try:
                 result = deliver_cli_event(db, self.space_id, payload)
                 db.commit()

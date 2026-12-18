@@ -113,6 +113,17 @@ def tenant_user(user_id: str) -> Iterator[None]:
 
 
 @contextmanager
+def tenant_enforced_user(user_id: str) -> Iterator[None]:
+    """Enter owned delivery even when invoked by a privileged Worker scan."""
+    bypass_token = _tenant_bypass.set(False)
+    try:
+        with tenant_user(user_id):
+            yield
+    finally:
+        _tenant_bypass.reset(bypass_token)
+
+
+@contextmanager
 def tenant_bypass() -> Iterator[None]:
     token = _tenant_bypass.set(True)
     try:
@@ -134,6 +145,7 @@ __all__ = (
     "reset_principal",
     "tenant_bypass",
     "tenant_filter_bypassed",
+    "tenant_enforced_user",
     "tenant_user",
     "user_runtime_project_root",
     "verify_password",

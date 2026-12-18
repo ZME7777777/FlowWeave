@@ -53,3 +53,22 @@ def test_failed_commit_never_acknowledges_and_runs_artifact_cleanup():
     db.rollback.assert_called_once()
     cleanup.assert_called_once_with(db)
     completed.assert_not_called()
+
+
+def test_privileged_scan_context_is_not_inherited_by_owned_delivery():
+    from flowweave.modules.users.application.security import tenant_bypass, tenant_filter_bypassed
+
+    db = Mock()
+
+    def intake(session, space_id, payload):
+        assert current_user_id() == "destination-owner"
+        assert not tenant_filter_bypassed()
+        return {"accepted": True}
+
+    with tenant_bypass():
+        with patch(PREFIX + "deliver_cli_event", intake):
+            deliver = CommittedCollectorDelivery(
+                lambda: nullcontext(db), owner_user_id="destination-owner", space_id="space"
+            )
+            deliver({})
+        assert tenant_filter_bypassed()
