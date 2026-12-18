@@ -72,3 +72,18 @@ def test_privileged_scan_context_is_not_inherited_by_owned_delivery():
             )
             deliver({})
         assert tenant_filter_bypassed()
+
+
+def test_disabled_or_rebound_application_cannot_deliver_from_stale_configuration():
+    db = Mock()
+    db.scalar.return_value = None
+    with patch(PREFIX + "deliver_cli_event") as intake, patch(PREFIX + "run_rollback_actions"):
+        deliver = CommittedCollectorDelivery(
+            lambda: nullcontext(db), owner_user_id="owner", space_id="space", app_id="cli_original"
+        )
+        with pytest.raises(Exception) as failure:
+            deliver({"message_id": "pending"})
+    assert failure.value.code == "RESPONSE_COLLECTOR_CONNECTION_CHANGED"
+    intake.assert_not_called()
+    db.commit.assert_not_called()
+    db.rollback.assert_called_once()

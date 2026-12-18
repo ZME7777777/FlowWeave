@@ -72,7 +72,9 @@ def run_collector(
                     space,
                     binding.chat_ids,
                     spool,
-                    CommittedCollectorDelivery(sessions, owner_user_id=owner, space_id=space),
+                    CommittedCollectorDelivery(
+                        sessions, owner_user_id=owner, space_id=space, app_id=app_id
+                    ),
                 )
             )
         return supervise_owned_subscription(
