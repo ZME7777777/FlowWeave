@@ -49,10 +49,13 @@ def upgrade() -> None:
         f"USING ({predicate}) WITH CHECK ({predicate})"
     )
     # Preserve historical references; require explicit remediation before migration.
-    if op.get_bind().scalar(
-        sa.text("SELECT count(*) FROM response_triggers WHERE bot_webhook_secret_ref IS NOT NULL")
-    ):
-        raise RuntimeError("Unverified response webhook references must be cleared explicitly")
+    op.execute(
+        "DO $$ BEGIN "
+        "IF EXISTS (SELECT 1 FROM response_triggers "
+        "WHERE bot_webhook_secret_ref IS NOT NULL) THEN "
+        "RAISE EXCEPTION 'Unverified response webhook references require explicit remediation'; "
+        "END IF; END $$"
+    )
     op.create_foreign_key(
         "fk_response_trigger_webhook_scope",
         "response_triggers",
