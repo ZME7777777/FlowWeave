@@ -74,3 +74,31 @@ def test_nonzero_startup_preserved(tmp_path):
     assert result.ready is False
     assert result.received == 0
     assert result.exit_code == 2
+
+
+def test_invalid_utf8_does_not_silently_finish(tmp_path):
+    argv = runner(
+        tmp_path, "import sys\nsys.stdout.buffer.write(bytes([255, 10]))\nsys.stdout.flush()\n"
+    )
+    with pytest.raises(RuntimeError, match="decoded or read"):
+        consume(
+            argv,
+            lambda _: pytest.fail("invalid event delivered"),
+            threading.Event(),
+            startup_seconds=2,
+        )
+
+
+def test_invalid_json_after_ready_is_rejected(tmp_path):
+    argv = runner(
+        tmp_path,
+        f"import sys\nprint({READY!r}, file=sys.stderr, flush=True)\n"
+        "print('invalid-json', flush=True)\n",
+    )
+    with pytest.raises(RuntimeError, match="invalid event JSON"):
+        consume(
+            argv,
+            lambda _: pytest.fail("invalid event delivered"),
+            threading.Event(),
+            startup_seconds=2,
+        )

@@ -81,6 +81,13 @@ def consume(
                         break
                     except queue.Full:
                         continue
+        except (UnicodeError, OSError):
+            while not closing.is_set():
+                try:
+                    messages.put(("reader_error", None), timeout=0.1)
+                    break
+                except queue.Full:
+                    continue
         finally:
             stream.close()
 
@@ -113,6 +120,8 @@ def consume(
                 ):
                     break
                 continue
+            if source == "reader_error":
+                raise RuntimeError("CLI output could not be decoded or read")
             if source == "stderr":
                 if line and line.strip() == READY:
                     ready = True

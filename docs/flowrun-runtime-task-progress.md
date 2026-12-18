@@ -95,6 +95,17 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 
 ## 6. 任务清单
 
+### TERMINAL-UX-01 终端原生选区与复制反馈 — CURRENT
+
+用户要求优化环境终端拖选、双击／三击选择，并在复制成功后自动取消选中。本片仅修改 Web
+终端交互，复用 xterm 正式强制选择修饰键和原生选区，不改变 tmux、PTY 或 Runtime 生命周期。
+环境配置、Agent 工作区与 FlowRun 终端共用交互实现；Command／Ctrl+C 有选区时复制，
+无选区 Ctrl+C 仍中断命令。成功复制才清除同一代选区，失败保留，新选区不受迟到复制影响。
+依赖现有三处 xterm 终端与 tmux 选区修复均已落地，无其他未闭环 CURRENT。本片无迁移。
+
+验证进行中：Web typecheck 通过；Mac 原生选择回归通过。Windows 复制换行保持 xterm 的
+CRLF 语义，浏览器测试按逻辑行核对。Alembic 唯一 head 为 0223_response_tool_grants。
+
 ### ENV-PUBLISH-01 发布基线一致性与原配置恢复 — DONE
 
 依赖服务器固定提交 05bede98 和已发布 baseline c281b6b00；用户明确要求修复发布且保留原配置容器与认证。
@@ -235,6 +246,10 @@ ENV-PUBLISH-01D 在 Setup／Runtime 正式启动命令中显式清空继承 entr
 ### RESP-CLI-04 监听就绪竞态回归 — DONE
 
 以真实本地子进程验证ready/事件输出、退出排空、缺标记拒绝、投递失败优雅退出与启动非零状态。修复stdout/stderr读取线程反序入队误判：仅等待真实ready事件，不以sleep替代就绪。监听/入池/解析14项测试通过；不等于实际Feishu接收或Provider执行验收。
+
+### RESP-CLI-05 输出解码失败显式收口 — DONE
+
+监听子进程管道发生Unicode/OSError时显式向消费端报告，不再将读取线程异常误判为正常退出。增加非法UTF-8/ready后非法JSON回归，监听/适配/解析合计16 passed。尚未接入Provider持久化监听或真实群验证。
 
 ### RESP-06B2 原生分诊会话执行 — READY
 
