@@ -345,6 +345,9 @@ def upgrade() -> None:
         sa.UniqueConstraint(
             "owner_user_id", "binding_id", name="uq_response_triage_session_binding"
         ),
+        sa.UniqueConstraint(
+            "owner_user_id", "space_id", "id", name="uq_response_triage_session_scope"
+        ),
         sa.CheckConstraint("segment_no >= 1", name="ck_response_triage_session_segment_positive"),
         sa.CheckConstraint(
             "state IN ('ACTIVE', 'WAITING', 'SEALED', 'FAILED')",

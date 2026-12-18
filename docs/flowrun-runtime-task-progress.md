@@ -163,6 +163,10 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 
 有界分页查询日期分组会话记录与批次固定成员。当前仅用户认证API，不作为Agent授权替代；Agent工具需独立Binding/批次grant。Python编译、Ruff/diff通过，未做真实数据库验证。
 
+### RESP-SCHEMA-01 分诊会话复合外键修复 — DONE
+
+补齐 0220 创建分诊会话时 owner/space/id 复合唯一键，防止创建批次外键时 PostgreSQL 拒绝迁移。迁移与 ORM 模型同步修正；Python/Ruff及响应表复合外键静态检查通过，尚未实跑迁移。
+
 ### RESP-06B2 原生分诊会话执行 — READY
 
 接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。
