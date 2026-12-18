@@ -406,6 +406,10 @@ def test_runtime_provenance_stamp_uses_only_disposable_governance_container(monk
         f"ENV OPENHANDS_BUILD_GIT_SHA={OPENHANDS_SOURCE_COMMIT}",
         "--change",
         f"ENV OPENHANDS_BUILD_GIT_REF={OPENHANDS_SOURCE_COMMIT}",
+        "--change",
+        "ENTRYPOINT []",
+        "--change",
+        "CMD []",
         name,
         "flowweave/environment:test",
     ]
