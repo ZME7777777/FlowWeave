@@ -70,6 +70,12 @@ from flowweave.modules.response_spaces.presentation.feishu_callback import (
 from flowweave.modules.response_spaces.presentation.feishu_connections import (
     router as response_feishu_connections_router,
 )
+from flowweave.modules.response_spaces.presentation.handler_mcp import (
+    MCP_PATH as RESPONSE_HANDLER_MCP_PATH,
+)
+from flowweave.modules.response_spaces.presentation.handler_mcp import (
+    router as response_handler_tools_router,
+)
 from flowweave.modules.response_spaces.presentation.ingest import (
     router as response_space_ingest_router,
 )
@@ -275,6 +281,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             and request.url.path.startswith("/api/v1/")
             and request.url.path
             not in {
+                RESPONSE_HANDLER_MCP_PATH,
                 RESPONSE_MCP_PATH,
                 MCP_PATH,
                 CASE_MCP_PATH,
@@ -306,6 +313,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             or case_artifact_request
             or request.url.path
             in {
+                RESPONSE_HANDLER_MCP_PATH,
                 RESPONSE_MCP_PATH,
                 MCP_PATH,
                 CASE_MCP_PATH,
@@ -584,6 +592,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_api_route("/health/ready", readiness, methods=["GET"])
     app.add_api_route("/health", health, methods=["GET"])
     app.add_api_route("/metrics", metrics, methods=["GET"])
+    app.include_router(response_handler_tools_router)
     app.include_router(response_tools_router)
     app.include_router(response_callback_router, prefix="/api/v1")
     app.include_router(users_router, prefix="/api/v1")

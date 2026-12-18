@@ -448,6 +448,10 @@ Worker启动和周期扫描ACTIVE空间未评估问题，排除已有活动/UNKN
 
 新增独立response_handler_grants与0228迁移、用户隔离和平台内置处理MCP标识；处理令牌使用独立前缀，校验所属空间/处理任务/问题唯一Binding/Runtime/目录版本及冻结能力摘要、有效期和撤销状态。9项授权回归通过，Ruff通过；尚未装配处理会话、注册处理MCP端点或执行迁移，不能声明原生处理链路或真实群验收通过。
 
+### RESP-HANDLER-11 原生处理上下文MCP端点 — DONE
+
+新增独立处理MCP端点，读取assignment/issue/任务冻结证据与问题内原始事件，使用处理grant而非分诊令牌。中间件仅豁免该固定路径的登录Cookie，端点自身验证令牌、权限与限流；不接受客户端指定问题覆盖授权。上下文/授权12项测试通过，Python/Ruff通过；端点握手与原生创建装配/真实群链路仍待验证。
+
 ### RESP-06B2 原生分诊会话执行 — READY
 
 前置限制：Agent Workspace service._relative_root/_host_root只接受platform-default，不能安全创建响应空间/问题专属Runtime；需先扩展正式Provider宿主与授权/恢复边界。不得用默认共享Runtime代替空间隔离。解锁后接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。
