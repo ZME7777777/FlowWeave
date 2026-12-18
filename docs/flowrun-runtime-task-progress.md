@@ -260,6 +260,10 @@ ENV-PUBLISH-01D 在 Setup／Runtime 正式启动命令中显式清空继承 entr
 
 新增真实子进程取消和无ready启动超时验证，确认停止后不投递、缺ready不假报在线。CLI监听/入池/解析、飞书验签、令牌和Runtime路径白名单合计36 passed。尚未完成Provider/Worker集成、真实群接收、分诊与调度端到端验收，目标继续保持未完成。
 
+### RESP-CLI-07 监听持久化待投递队列 — DONE
+
+新增CLI收集端私有SQLite WAL/FULL持久化队列，先写入后投递、按明确ACK删除；支持重启重放、幂等source键、冲突保留原内容和分页。3项真实文件测试通过。尚未接监听进程、Provider传输及平台确认，不代表持续收集可靠性验收完成。
+
 ### RESP-06B2 原生分诊会话执行 — READY
 
 前置限制：Agent Workspace service._relative_root/_host_root只接受platform-default，不能安全创建响应空间/问题专属Runtime；需先扩展正式Provider宿主与授权/恢复边界。不得用默认共享Runtime代替空间隔离。解锁后接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。
