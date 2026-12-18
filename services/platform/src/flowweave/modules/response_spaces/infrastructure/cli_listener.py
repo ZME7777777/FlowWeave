@@ -62,6 +62,7 @@ def consume(
     )
     messages: queue.Queue[tuple[str, str | None]] = queue.Queue(maxsize=200)
     closing = threading.Event()
+    ready_signal = threading.Event()
 
     def pump(name: str, stream: Any) -> None:
         try:
@@ -69,6 +70,8 @@ def consume(
                 line = stream.readline(262_145)
                 if not line:
                     break
+                if name == "stderr" and line.strip() == READY:
+                    ready_signal.set()
                 # Never silently drop an event when the parent falls behind.
                 if len(line) > 262_144:
                     line = "__oversized__"
@@ -116,8 +119,12 @@ def consume(
                 # stderr may contain account information; never persist it.
                 continue
             if not ready:
-                # The CLI contract requires readiness before event delivery.
-                raise RuntimeError("CLI event arrived before readiness")
+                # stdout/stderr reader threads may enqueue in opposite order.
+                # Require the real marker, but allow its reader to catch up.
+                remaining = max(0, startup_seconds - (monotonic() - started))
+                if not ready_signal.wait(timeout=remaining):
+                    raise RuntimeError("CLI event arrived without readiness")
+                ready = True
             if line == "__oversized__":
                 raise RuntimeError("CLI event exceeds permitted size")
             try:

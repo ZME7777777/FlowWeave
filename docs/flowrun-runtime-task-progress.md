@@ -232,6 +232,10 @@ ENV-PUBLISH-01D 在 Setup／Runtime 正式启动命令中显式清空继承 entr
 
 将已解析CLI事件交给既有受管Artifact Store/数据库入池服务，空间ID只能由调用方可信绑定提供，不接受事件自带空间；按message_id和update_time分别处理重投及消息修订。新增4项适配测试，与解析合计10 passed；仅应用适配器，尚未接入Provider/Worker监听投递，未真实群验收。
 
+### RESP-CLI-04 监听就绪竞态回归 — DONE
+
+以真实本地子进程验证ready/事件输出、退出排空、缺标记拒绝、投递失败优雅退出与启动非零状态。修复stdout/stderr读取线程反序入队误判：仅等待真实ready事件，不以sleep替代就绪。监听/入池/解析14项测试通过；不等于实际Feishu接收或Provider执行验收。
+
 ### RESP-06B2 原生分诊会话执行 — READY
 
 前置限制：Agent Workspace service._relative_root/_host_root只接受platform-default，不能安全创建响应空间/问题专属Runtime；需先扩展正式Provider宿主与授权/恢复边界。不得用默认共享Runtime代替空间隔离。解锁后接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。
