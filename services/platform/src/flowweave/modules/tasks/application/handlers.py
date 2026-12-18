@@ -137,6 +137,14 @@ def _cleanup_draft_attachment(
     process_draft_attachment_cleanup(db, aggregate_id, payload)
 
 
+def _poll_response_triage(
+    db: Session, aggregate_id: str, _payload: dict[str, Any], _lease: Lease
+) -> None:
+    from flowweave.modules.response_spaces.application.triage_poll import poll_completed_batch
+
+    poll_completed_batch(db, aggregate_id)
+
+
 def _dispatch_response_triage(
     db: Session, aggregate_id: str, _payload: dict[str, Any], _lease: Lease
 ) -> None:
@@ -402,6 +410,7 @@ HANDLERS: dict[str, Handler] = {
     "CLEANUP_DRAFT_ATTACHMENT": _cleanup_draft_attachment,
     "CLEANUP_AGENT_WORK_DIRECTORY": _cleanup_agent_work_directory,
     "DELETE_MANAGED_AGENT_CONVERSATIONS": _delete_managed_agent_conversations,
+    "POLL_RESPONSE_TRIAGE": _poll_response_triage,
     "DISPATCH_RESPONSE_TRIAGE": _dispatch_response_triage,
     "DELIVER_AGENT_CONVERSATION_SCHEDULE": _deliver_agent_conversation_schedule,
     "EXPIRE_AGENT_SIDEBAR_CONVERSATION": _expire_agent_sidebar_conversation,

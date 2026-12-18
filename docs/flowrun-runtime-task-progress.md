@@ -324,6 +324,10 @@ ENV-PUBLISH-01D 在 Setup／Runtime 正式启动命令中显式清空继承 entr
 
 新增已完成批次readiness应用服务：同用户/空间/segment/batch/Binding/fence校验，存在其他活动批次时拒绝旧观察释放门禁；idle转WAITING、finished封存、error进入复核，未知/暂停/运行保持。11项竞态/收口测试与readiness合计24 passed，Ruff通过。尚未接后台正式readiness读取，不表示续批调度链路验收完成。
 
+### RESP-DISPATCH-05 后台原生终态轮询接线 — DONE
+
+批次业务完成同事务enqueue POLL_RESPONSE_TRIAGE；Worker按任务属主运行，读取身份后结束原事务，再调用正式input_readiness并按原Binding/fence收口。运行/未知状态TaskDeferred等待，不释放门禁。30项轮询/收口/readiness/任务回归通过；未真实Runtime执行、续批授权和全链验收。
+
 ### RESP-06B2 原生分诊会话执行 — READY
 
 前置限制：Agent Workspace service._relative_root/_host_root只接受platform-default，不能安全创建响应空间/问题专属Runtime；需先扩展正式Provider宿主与授权/恢复边界。不得用默认共享Runtime代替空间隔离。解锁后接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。

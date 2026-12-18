@@ -11,6 +11,7 @@ from flowweave.modules.response_spaces.infrastructure.models import (
     ResponseTriageBatch,
     ResponseTriageBatchEvent,
 )
+from flowweave.modules.tasks.application.service import enqueue
 from flowweave.shared.database import now
 from flowweave.shared.errors import DomainError
 
@@ -120,5 +121,12 @@ def complete(db: Session, token: str) -> dict:
     # Persist business completion only; OpenHands still owns execution readiness.
     batch.state = "SUCCEEDED"
     grant.revoked_at = now()
+    enqueue(
+        db,
+        task_type="POLL_RESPONSE_TRIAGE",
+        aggregate_type="RESPONSE_TRIAGE_BATCH",
+        aggregate_id=batch.id,
+        idempotency_key=f"response-triage-poll:{batch.id}",
+    )
     db.flush()
     return {"batch_id": batch.id, "completed": True}
