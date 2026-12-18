@@ -104,6 +104,17 @@ generation。若候选镜像确定性校验失败，平台尝试恢复前一版�
 
 ### 独立 Agent Runtime 基线同步
 
+`infra/openhands/source.lock.json` 是当前新构建的唯一源码身份入口。推进锁定版本与归档后执行
+`python infra/openhands/sync_baseline.py --write`，复核其生成的发布代码身份、镜像 Dockerfile、
+契约探针身份和 provenance，再运行不带 `--write` 的检查。CI、Platform 与 Runtime 镜像构建
+均阻止这些资产不一致。该命令只同步身份，不声明新上游自动兼容：正式类型、事件与能力契约仍须
+通过固定实际镜像探针；新增受支持的 V5 源码／归档组合必须明确登记并验收。
+
+Environment 发布在导出配置容器前核对 Provider 资产及实际 builder 镜像的四包版本和源码身份；
+不一致直接失败，保留配置终端与环境认证卷。确定性契约失败不自动重试；修复后通过原 Setup
+Session 的发布入口恢复同一版本，已生成且身份匹配的最终镜像可重新验证并复用。已发布版本与
+既有 FlowRun 始终按自身冻结的 manifest 验证，不随当前 source lock 重解释或改写。
+
 每次推进或发布 FlowWeave 受治理的 OpenHands baseline，都必须将独立 Agent Workspace Runtime
 同步到本次 source lock；不能以 SDK 已提交、镜像已构建或平台服务已更新代替运行容器升级。
 这项要求覆盖已有会话使用的活跃 generation，不能只验证新建会话。浮动 baseline HEAD

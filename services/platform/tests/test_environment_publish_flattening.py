@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import io
+import json
 import tarfile
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -9,6 +11,107 @@ import pytest
 from flowweave.modules.environments.infrastructure import docker as environment_docker
 from flowweave.shared.domain.openhands import OPENHANDS_SOURCE_COMMIT
 from flowweave.shared.errors import DomainError
+
+
+@pytest.mark.parametrize("asset", ["contract_check.py", "openhands-source-provenance.json"])
+def test_mixed_publish_assets_fail_before_touching_setup(monkeypatch, tmp_path, asset):
+    directory = Path(__file__).parents[3] / "infra/openhands"
+    for name in ("contract_check.py", "openhands-source-provenance.json"):
+        (tmp_path / name).write_bytes((directory / name).read_bytes())
+    path = tmp_path / asset
+    path.write_text(path.read_text().replace(OPENHANDS_SOURCE_COMMIT, "0" * 40))
+    monkeypatch.setattr(environment_docker, "Path", lambda value: tmp_path / Path(value).name)
+    monkeypatch.setattr(
+        environment_docker, "_run", lambda *_a, **_k: pytest.fail("must fail before Docker")
+    )
+    with pytest.raises(DomainError) as error:
+        environment_docker._validate_publish_baseline_assets()
+    assert error.value.code == "ENVIRONMENT_PUBLISH_BASELINE_MISMATCH"
+
+
+@pytest.mark.parametrize("mismatch", [False, True])
+def test_publish_checks_actual_builder_identity_before_export(monkeypatch, mismatch):
+    directory = Path(__file__).parents[3] / "infra/openhands"
+    provenance = json.loads((directory / "openhands-source-provenance.json").read_text())
+    lock = provenance["build_input"]
+    monkeypatch.setattr(environment_docker, "Path", lambda value: directory / Path(value).name)
+    monkeypatch.setattr(
+        environment_docker,
+        "get_settings",
+        lambda: SimpleNamespace(
+            docker_binary="docker",
+            openhands_runtime_builder_image="builder:fixed",
+        ),
+    )
+    commands = []
+
+    def run(command, **kwargs):
+        commands.append(command)
+        return json.dumps(
+            {
+                "source_commit": "0" * 40 if mismatch else lock["source_commit"],
+                "archive_sha256": lock["archive_sha256"],
+                "packages": {name: lock["package_version"] for name in lock["packages"]},
+            }
+        )
+
+    monkeypatch.setattr(environment_docker, "_run", run)
+    if mismatch:
+        with pytest.raises(DomainError) as error:
+            environment_docker._validate_publish_baseline_assets()
+        assert error.value.code == "ENVIRONMENT_PUBLISH_BASELINE_MISMATCH"
+    else:
+        environment_docker._validate_publish_baseline_assets()
+    assert commands[0][1:6] == ["run", "--rm", "--network", "none", "--entrypoint"]
+    assert "docker.sock" not in " ".join(commands[0])
+
+
+def test_contract_failure_is_safe_permanent_and_cleans_probe(monkeypatch):
+    from flowweave.bootstrap.worker import _is_permanent_task_failure
+
+    commands = []
+    monkeypatch.setattr(
+        environment_docker,
+        "get_settings",
+        lambda: SimpleNamespace(
+            docker_binary="docker",
+        ),
+    )
+    monkeypatch.setattr(environment_docker, "_inspect_commands", lambda _: {})
+    monkeypatch.setattr(environment_docker, "_inspect_runtime_provenance", lambda _: {})
+
+    def run(command, **kwargs):
+        commands.append(command)
+        if command[1] == "exec":
+            raise DomainError(
+                "ENVIRONMENT_DOCKER_FAILED", "failed", 502, {"detail": "private setup data"}
+            )
+        return ""
+
+    monkeypatch.setattr(environment_docker, "_run", run)
+    with pytest.raises(DomainError) as error:
+        environment_docker._probe_runtime_image("sha256:test", probe_token="test")
+    assert error.value.code == "ENVIRONMENT_RUNTIME_CONTRACT_FAILED"
+    assert error.value.details == {}
+    assert commands[-1] == ["docker", "rm", "--force", "fw-env-probe-test"]
+    task = SimpleNamespace(task_type="PUBLISH_ENVIRONMENT_VERSION")
+    assert _is_permanent_task_failure(task, error.value)
+    assert _is_permanent_task_failure(
+        task,
+        DomainError(
+            "ENVIRONMENT_PUBLISH_BASELINE_MISMATCH",
+            "mixed release",
+            409,
+        ),
+    )
+    assert not _is_permanent_task_failure(
+        task,
+        DomainError(
+            "ENVIRONMENT_BUILD_REGISTRY_UNAVAILABLE",
+            "network",
+            503,
+        ),
+    )
 
 
 def test_ghcr_tls_timeout_has_stable_safe_diagnostic() -> None:
@@ -231,14 +334,7 @@ def test_runtime_probe_inherits_the_frozen_openhands_build_identity(monkeypatch)
         "--tmpfs",
     ]
     assert probe_start[8] == "/runtime/state:uid=10001,gid=10001,mode=0700"
-    assert probe_start[9:11] == [
-        "--env",
-        f"OPENHANDS_BUILD_GIT_SHA={OPENHANDS_SOURCE_COMMIT}",
-    ]
-    assert probe_start[11:13] == [
-        "--env",
-        f"OPENHANDS_BUILD_GIT_REF={OPENHANDS_SOURCE_COMMIT}",
-    ]
+    assert "OPENHANDS_BUILD_GIT_SHA" not in " ".join(probe_start)
     assert commands[1] == [
         "docker",
         "cp",
@@ -246,16 +342,15 @@ def test_runtime_probe_inherits_the_frozen_openhands_build_identity(monkeypatch)
         "fw-env-probe-version-token:/tmp/flowweave-contract-check.py",
     ]
     contract_check = commands[2]
-    assert contract_check[0:8] == [
+    assert contract_check[:6] == [
         "docker",
         "exec",
         "--env",
         "HOME=/tmp",
-        "--env",
-        f"OPENHANDS_BUILD_GIT_SHA={OPENHANDS_SOURCE_COMMIT}",
-        "--env",
-        f"OPENHANDS_BUILD_GIT_REF={OPENHANDS_SOURCE_COMMIT}",
+        "fw-env-probe-version-token",
+        "/agent-server/.venv/bin/python",
     ]
+    assert "OPENHANDS_BUILD_GIT_SHA" not in " ".join(contract_check)
     assert contract_check[-1] == "/tmp/flowweave-contract-check.py"
 
 
@@ -303,6 +398,10 @@ def test_runtime_provenance_stamp_uses_only_disposable_governance_container(monk
     assert commands[1] == [
         "docker",
         "commit",
+        "--change",
+        f"ENV OPENHANDS_BUILD_GIT_SHA={OPENHANDS_SOURCE_COMMIT}",
+        "--change",
+        f"ENV OPENHANDS_BUILD_GIT_REF={OPENHANDS_SOURCE_COMMIT}",
         name,
         "flowweave/environment:test",
     ]

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import hashlib
 import io
 import json
@@ -18,7 +19,12 @@ from typing import Any, cast
 
 from flowweave.runtime.base import FLOWWEAVE_LLM_TIMEOUT_POLICY
 from flowweave.runtime.child_governance_contract import child_capability_build_evidence
-from flowweave.shared.domain.openhands import OPENHANDS_SOURCE_COMMIT
+from flowweave.shared.domain.openhands import (
+    OPENHANDS_SOURCE_ARCHIVE_SHA256,
+    OPENHANDS_SOURCE_COMMIT,
+    OPENHANDS_UPSTREAM_BASE_COMMIT,
+    OPENHANDS_VERSION,
+)
 from flowweave.shared.domain.runtime_capabilities import (
     normalize_runtime_capabilities,
     openhands_install_capabilities,
@@ -1223,7 +1229,7 @@ try:
     source = {
         "repository": build.get("repository"),
         "source_commit": build.get("source_commit"),
-        "source_ref": build.get("upstream_base_commit") or build.get("source_commit"),
+        "source_ref": build.get("source_commit"),
         "source_archive_digest": provenance.get("source_archive_sha256"),
         "overlays": provenance.get("overlays", {}),
     }
@@ -1355,6 +1361,91 @@ def _build_openhands_runtime(
     )
 
 
+def _validate_publish_baseline_assets() -> None:
+    """Reject mixed controller/builder releases before exporting a user's setup."""
+
+    expected = {
+        "EXPECTED_VERSION": OPENHANDS_VERSION,
+        "EXPECTED_UPSTREAM_BASE": OPENHANDS_UPSTREAM_BASE_COMMIT,
+        "EXPECTED_SOURCE_COMMIT": OPENHANDS_SOURCE_COMMIT,
+        "EXPECTED_SOURCE_ARCHIVE_SHA256": OPENHANDS_SOURCE_ARCHIVE_SHA256,
+    }
+    try:
+        tree = ast.parse(Path("/app/contract_check.py").read_text())
+        actual = {
+            target.id: ast.literal_eval(node.value)
+            for node in tree.body
+            if isinstance(node, ast.Assign)
+            for target in node.targets
+            if isinstance(target, ast.Name) and target.id in expected
+        }
+        provenance = json.loads(Path("/app/openhands-source-provenance.json").read_text())
+        lock = provenance["build_input"]
+        valid = (
+            actual == expected
+            and lock["source_commit"] == OPENHANDS_SOURCE_COMMIT
+            and lock["archive_sha256"] == OPENHANDS_SOURCE_ARCHIVE_SHA256
+            and lock["package_version"] == OPENHANDS_VERSION
+            and provenance["source_archive_sha256"] == OPENHANDS_SOURCE_ARCHIVE_SHA256
+            and provenance["overlays"] == {}
+        )
+    except (OSError, ValueError, KeyError, TypeError, SyntaxError):
+        valid = False
+    if not valid:
+        raise DomainError(
+            "ENVIRONMENT_PUBLISH_BASELINE_MISMATCH",
+            "发布服务的 OpenHands 构建与验证版本不一致；配置终端和认证已保留，请更新服务后重试",
+            409,
+        )
+    settings = get_settings()
+    script = (
+        "import json; from pathlib import Path; from importlib.metadata import version; "
+        "p=json.loads(Path('/runtime/openhands-source-provenance.json').read_text()); "
+        "print(json.dumps({'source_commit':p['build_input']['source_commit'],"
+        "'archive_sha256':p['source_archive_sha256'],"
+        "'packages':{n:version(n) for n in p['build_input']['packages']}}))"
+    )
+    try:
+        raw = _run(
+            [
+                settings.docker_binary,
+                "run",
+                "--rm",
+                "--network",
+                "none",
+                "--entrypoint",
+                "/runtime/.venv/bin/python",
+                settings.openhands_runtime_builder_image,
+                "-c",
+                script,
+            ],
+            timeout=30,
+        )
+        builder = json.loads(raw)
+        valid = (
+            builder["source_commit"] == OPENHANDS_SOURCE_COMMIT
+            and builder["archive_sha256"] == OPENHANDS_SOURCE_ARCHIVE_SHA256
+            and builder["packages"]
+            == {
+                name: OPENHANDS_VERSION
+                for name in (
+                    "openhands-agent-server",
+                    "openhands-sdk",
+                    "openhands-tools",
+                    "openhands-workspace",
+                )
+            }
+        )
+    except (ValueError, KeyError, TypeError):
+        valid = False
+    if not valid:
+        raise DomainError(
+            "ENVIRONMENT_PUBLISH_BASELINE_MISMATCH",
+            "OpenHands 构建镜像与发布服务版本不一致；配置终端和认证已保留，请同步构建镜像后重试",
+            409,
+        )
+
+
 def _probe_runtime_image(
     image_digest: str, *, probe_token: str
 ) -> tuple[dict[str, str], dict[str, Any], str]:
@@ -1378,10 +1469,6 @@ def _probe_runtime_image(
                 # Runtime user instead of changing OH_PERSISTENCE_DIR.
                 "--tmpfs",
                 "/runtime/state:uid=10001,gid=10001,mode=0700",
-                "--env",
-                f"OPENHANDS_BUILD_GIT_SHA={OPENHANDS_SOURCE_COMMIT}",
-                "--env",
-                f"OPENHANDS_BUILD_GIT_REF={OPENHANDS_SOURCE_COMMIT}",
                 image_digest,
                 "-c",
                 "trap : TERM INT; while :; do sleep 3600; done",
@@ -1404,27 +1491,32 @@ def _probe_runtime_image(
             ],
             timeout=30,
         )
-        contract_output = _run(
-            [
-                settings.docker_binary,
-                "exec",
-                "--env",
-                "HOME=/tmp",
-                "--env",
-                f"OPENHANDS_BUILD_GIT_SHA={OPENHANDS_SOURCE_COMMIT}",
-                "--env",
-                f"OPENHANDS_BUILD_GIT_REF={OPENHANDS_SOURCE_COMMIT}",
-                probe_name,
-                "/agent-server/.venv/bin/python",
-                # The FlowWeave probe was copied from the fixed controller.
-                # Do not execute a same-named file from the published image
-                # or from OpenHands' source directory: the former may be a
-                # historical probe and the latter would put its ``openai``
-                # subpackage ahead of the third-party dependency on sys.path.
-                probe_path,
-            ],
-            timeout=120,
-        )
+        try:
+            contract_output = _run(
+                [
+                    settings.docker_binary,
+                    "exec",
+                    "--env",
+                    "HOME=/tmp",
+                    probe_name,
+                    "/agent-server/.venv/bin/python",
+                    # The FlowWeave probe was copied from the fixed controller.
+                    # Do not execute a same-named file from the published image
+                    # or from OpenHands' source directory: the former may be a
+                    # historical probe and the latter would put its ``openai``
+                    # subpackage ahead of the third-party dependency on sys.path.
+                    probe_path,
+                ],
+                timeout=120,
+            )
+        except DomainError as exc:
+            if exc.code != "ENVIRONMENT_DOCKER_FAILED":
+                raise
+            raise DomainError(
+                "ENVIRONMENT_RUNTIME_CONTRACT_FAILED",
+                "OpenHands Runtime 契约验证失败；配置终端和认证已保留，请修复兼容性后重试",
+                409,
+            ) from exc
         return (
             commands,
             runtime_provenance,
@@ -1471,7 +1563,16 @@ def _stamp_fixed_runtime_provenance(image_digest: str, reference: str, *, timeou
             stamp_name, "openhands-source-provenance.json", "/runtime", timeout=30
         )
         return _run(
-            [settings.docker_binary, "commit", stamp_name, reference],
+            [
+                settings.docker_binary,
+                "commit",
+                "--change",
+                f"ENV OPENHANDS_BUILD_GIT_SHA={OPENHANDS_SOURCE_COMMIT}",
+                "--change",
+                f"ENV OPENHANDS_BUILD_GIT_REF={OPENHANDS_SOURCE_COMMIT}",
+                stamp_name,
+                reference,
+            ],
             timeout=timeout,
         )
     finally:
@@ -1543,6 +1644,7 @@ def publish_container(
     """Package a customized user base through OpenHands' formal build chain."""
 
     require_backend()
+    _validate_publish_baseline_assets()
     settings = get_settings()
     slug = _SAFE_NAME.sub("-", environment_id.lower()).strip("-.")[:32]
     version_token = version_id.replace("-", "").lower()
@@ -1604,6 +1706,11 @@ def publish_container(
                 409,
                 {"reference": reference, "version_id": version_id},
             )
+        # Repair only controller-owned identity metadata on a failed publish;
+        # the full native contract still validates its installed SDK below.
+        digest = _stamp_fixed_runtime_provenance(
+            reference, reference, timeout=settings.terminal_environment_publish_timeout_seconds
+        )
         commands, runtime_provenance, contract_digest = _probe_runtime_image(
             digest, probe_token=version_token
         )

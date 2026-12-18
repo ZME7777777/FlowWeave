@@ -1,5 +1,12 @@
 FROM docker:29.6.1-cli@sha256:862099ada15c669000bef53aa4cb9d821262829f45b0dda2159ccb276443043b AS docker_cli
 
+FROM python:3.12.11-slim-bookworm@sha256:519591d6871b7bc437060736b9f7456b8731f1499a57e22e6c285135ae657bf7 AS baseline_check
+WORKDIR /baseline-check
+COPY infra/openhands/sync_baseline.py infra/openhands/fetch_source.py infra/openhands/source.lock.json infra/openhands/Dockerfile infra/openhands/contract_check.py infra/openhands/openhands-source-provenance.json ./infra/openhands/
+COPY infra/openhands/vendor/ ./infra/openhands/vendor/
+COPY services/platform/src/flowweave/shared/domain/openhands.py ./services/platform/src/flowweave/shared/domain/openhands.py
+RUN python infra/openhands/sync_baseline.py && touch /baseline-verified
+
 FROM python:3.12.11-slim-bookworm@sha256:519591d6871b7bc437060736b9f7456b8731f1499a57e22e6c285135ae657bf7 AS builder
 WORKDIR /app
 RUN sed -i \
@@ -25,6 +32,7 @@ COPY --from=docker_cli /usr/local/bin/docker /usr/bin/docker
 COPY services/platform/alembic.ini ./alembic.ini
 COPY services/platform/migrations ./migrations
 COPY services/platform/src ./src
+COPY --from=baseline_check /baseline-verified ./baseline-verified
 # The Environment publish verifier must be supplied by this fixed control-plane
 # image. A user Setup image can contain an older /runtime/contract_check.py.
 COPY infra/openhands/contract_check.py ./contract_check.py
