@@ -5,7 +5,7 @@ from typing import Literal
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
 
-from flowweave.modules.response_spaces.application import spaces
+from flowweave.modules.response_spaces.application import configuration, spaces
 from flowweave.shared.http import Db, run_sync
 
 router = APIRouter()
@@ -46,5 +46,46 @@ async def update_space(space_id: str, payload: SpaceUpdate, db: Db) -> dict[str,
             expected_row_version=payload.expected_row_version,
             name=payload.name,
             status=payload.status,
+        ),
+    )
+
+
+class AgentConfiguration(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    model_provider_id: str = Field(min_length=1, max_length=36)
+    model_name: str = Field(min_length=1, max_length=240)
+    reasoning_effort: str | None = Field(default=None, max_length=30)
+    instructions: str = Field(default="", max_length=200_000)
+    capability_version_ids: list[str] = Field(default_factory=list, max_length=100)
+    credential_ids: list[str] = Field(default_factory=list, max_length=100)
+
+
+class AgentConfigurationWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_row_version: int = Field(ge=1)
+    configuration: AgentConfiguration
+
+
+@router.get("/response-spaces/{space_id}/configuration/{role}")
+async def get_agent_configuration(
+    space_id: str, role: Literal["triage", "handler"], db: Db
+) -> dict[str, object]:
+    return await run_sync(
+        db, lambda session: configuration.get_configuration(session, space_id, role)
+    )
+
+
+@router.put("/response-spaces/{space_id}/configuration/{role}")
+async def save_agent_configuration(
+    space_id: str, role: Literal["triage", "handler"], payload: AgentConfigurationWrite, db: Db
+) -> dict[str, object]:
+    return await run_sync(
+        db,
+        lambda session: configuration.save_configuration(
+            session,
+            space_id,
+            role,
+            payload.configuration.model_dump(),
+            payload.expected_row_version,
         ),
     )

@@ -75,6 +75,13 @@ def update_space(
         not space.triage_configuration_json or not space.handler_configuration_json
     ):
         raise DomainError("RESPONSE_SPACE_NOT_CONFIGURED", "请先保存分诊和处理配置", 409)
+    if status == "ACTIVE":
+        from flowweave.modules.response_spaces.application.configuration import (
+            validate_configuration,
+        )
+
+        validate_configuration(db, space.triage_configuration_json)
+        validate_configuration(db, space.handler_configuration_json)
     conflict = db.scalar(
         select(ResponseSpace.id).where(
             ResponseSpace.owner_user_id == current_user_id(),
