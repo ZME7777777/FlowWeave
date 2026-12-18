@@ -1,0 +1,146 @@
+"""Bounded lark-cli event subprocess with an explicit readiness contract.
+
+The caller supplies an already-authorized container execution argv. Credentials
+remain in the selected container's CLI HOME; this module never reads them.
+"""
+
+from __future__ import annotations
+
+import json
+import queue
+import subprocess
+import threading
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from time import monotonic
+from typing import Any
+
+from flowweave.modules.response_spaces.infrastructure.cli_events import parse_cli_message
+
+READY = "[event] ready event_key=im.message.receive_v1"
+
+
+@dataclass(frozen=True)
+class ListenerResult:
+    ready: bool
+    received: int
+    exit_code: int
+    reason: str
+
+
+def consume(
+    execution_prefix: Sequence[str],
+    deliver: Callable[[dict[str, Any]], None],
+    stop: threading.Event,
+    *,
+    timeout_seconds: int = 60,
+    startup_seconds: float = 30,
+) -> ListenerResult:
+    if not execution_prefix or not 1 <= timeout_seconds <= 300:
+        raise ValueError("Invalid listener execution bounds")
+    argv = [
+        *execution_prefix,
+        "lark-cli",
+        "event",
+        "consume",
+        "im.message.receive_v1",
+        "--as",
+        "bot",
+        "--timeout",
+        f"{timeout_seconds}s",
+    ]
+    # No shell interpolation, app secrets or raw event logging.
+    process = subprocess.Popen(
+        argv,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="strict",
+        bufsize=1,
+    )
+    messages: queue.Queue[tuple[str, str | None]] = queue.Queue(maxsize=200)
+    closing = threading.Event()
+
+    def pump(name: str, stream: Any) -> None:
+        try:
+            while not closing.is_set():
+                line = stream.readline(262_145)
+                if not line:
+                    break
+                # Never silently drop an event when the parent falls behind.
+                if len(line) > 262_144:
+                    line = "__oversized__"
+                while not closing.is_set():
+                    try:
+                        messages.put((name, line), timeout=0.1)
+                        break
+                    except queue.Full:
+                        continue
+        finally:
+            stream.close()
+
+    threads = [
+        threading.Thread(target=pump, args=(name, stream), daemon=True)
+        for name, stream in [("stdout", process.stdout), ("stderr", process.stderr)]
+    ]
+    for thread in threads:
+        thread.start()
+    started, ready, received = monotonic(), False, 0
+    reason = "EXITED"
+    try:
+        while True:
+            if stop.is_set():
+                reason = "STOPPED"
+                break
+            if not ready and monotonic() - started > startup_seconds:
+                reason = "STARTUP_TIMEOUT"
+                break
+            if monotonic() - started > timeout_seconds + startup_seconds + 10:
+                reason = "PROCESS_TIMEOUT"
+                break
+            try:
+                source, line = messages.get(timeout=0.1)
+            except queue.Empty:
+                if (
+                    process.poll() is not None
+                    and not any(t.is_alive() for t in threads)
+                    and messages.empty()
+                ):
+                    break
+                continue
+            if source == "stderr":
+                if line and line.strip() == READY:
+                    ready = True
+                # stderr may contain account information; never persist it.
+                continue
+            if not ready:
+                # The CLI contract requires readiness before event delivery.
+                raise RuntimeError("CLI event arrived before readiness")
+            if line == "__oversized__":
+                raise RuntimeError("CLI event exceeds permitted size")
+            try:
+                payload = json.loads(line or "")
+            except ValueError:
+                raise RuntimeError("CLI emitted invalid event JSON") from None
+            if not isinstance(payload, dict):
+                raise RuntimeError("CLI emitted invalid event envelope")
+            if parse_cli_message(payload) is not None:
+                deliver(payload)
+                received += 1
+    finally:
+        closing.set()
+        # Bounded consumers ignore EOF, so use graceful SIGTERM as well.
+        if process.stdin:
+            process.stdin.close()
+        if process.poll() is None:
+            process.terminate()
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            # Do not SIGKILL subscription consumers: cleanup must run.
+            raise RuntimeError("CLI listener did not stop gracefully") from None
+        for thread in threads:
+            thread.join(timeout=1)
+    return ListenerResult(ready, received, process.returncode, reason)
