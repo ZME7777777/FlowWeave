@@ -88,7 +88,7 @@ def create_trigger(
         name=_validate_text(name, "触发器名称", 160),
         feishu_chat_id=_validate_text(feishu_chat_id, "飞书群 ID", 200),
         bot_webhook_secret_ref=_normalize_secret_ref(bot_webhook_secret_ref),
-        message_pattern=_validate_pattern(message_pattern.strip()),
+        message_pattern=_validate_pattern(message_pattern),
         enabled=True,
         rule_version=1,
     )
@@ -111,7 +111,7 @@ def update_trigger(
     trigger.name = _validate_text(name, "触发器名称", 160)
     trigger.feishu_chat_id = _validate_text(feishu_chat_id, "飞书群 ID", 200)
     trigger.bot_webhook_secret_ref = _normalize_secret_ref(bot_webhook_secret_ref)
-    trigger.message_pattern = _validate_pattern(message_pattern.strip())
+    trigger.message_pattern = _validate_pattern(message_pattern)
     trigger.rule_version += 1
     trigger.updated_at = now()
     _flush_trigger(db)
@@ -155,13 +155,9 @@ def test_pattern(pattern: str, sample: str) -> dict[str, object]:
         raise DomainError("RESPONSE_TRIGGER_SAMPLE_TOO_LONG", "测试消息不能超过 10000 字符", 422)
     if not checked_pattern:
         return {"matched": True}
-    try:
-        matched = re.search(checked_pattern, sample) is not None
-    except (re.error, RecursionError) as exc:
-        raise DomainError(
-            "RESPONSE_TRIGGER_PATTERN_INVALID", "消息规则正则表达式无效", 422
-        ) from exc
-    return {"matched": matched}
+    from flowweave.modules.response_spaces.application.ingest import _matches
+
+    return {"matched": _matches(checked_pattern, sample)}
 
 
 def test_pattern_for_space(
