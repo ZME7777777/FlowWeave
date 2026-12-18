@@ -352,6 +352,10 @@ Worker启动与周期扫描补查已完成批次/ACTIVE分诊段，即使无新�
 
 新增使用正式update_conversation_secrets安装批次授权的服务，只允许同属主ACTIVE Binding且原生idle/ready；running/paused/finished/未知不更新，不发送用户消息，重试沿持久grant令牌。7项授权更新/冻结版本测试通过，Ruff通过。尚未接续批派发与消息对账，不代表全链运行验收。
 
+### RESP-DISPATCH-12 续批消息账本结果判定 — DONE
+
+复用既有消息提交账本语义：无记录允许准备，明确FAILED才允许原身份重试，DELIVERED必须有正式event_id才能认领；PREPARING/DISPATCHING/AMBIGUOUS保持等待，取消和未知状态显式复核。11项状态回归通过，Ruff通过。仅结果判定，尚未接续批发送及对账任务，不代表全链验收。
+
 ### RESP-06B2 原生分诊会话执行 — READY
 
 前置限制：Agent Workspace service._relative_root/_host_root只接受platform-default，不能安全创建响应空间/问题专属Runtime；需先扩展正式Provider宿主与授权/恢复边界。不得用默认共享Runtime代替空间隔离。解锁后接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。
