@@ -28,6 +28,7 @@ def test_empty_destinations_do_not_start_or_create_queue(tmp_path):
             spool_root=tmp_path,
             stop=threading.Event(),
             report=Mock(),
+            confirm_source_stopped=lambda: True,
         )
     assert result is False
     start.assert_not_called()
@@ -69,6 +70,7 @@ def test_service_builds_owned_queue_and_closes_it_after_supervisor(tmp_path):
             spool_root=tmp_path,
             stop=threading.Event(),
             report=Mock(),
+            confirm_source_stopped=lambda: True,
         )
     with pytest.raises(sqlite3.ProgrammingError):
         captured[0].pending()
@@ -99,6 +101,7 @@ def test_contended_subscription_never_opens_persistent_queues(tmp_path):
             spool_root=tmp_path,
             stop=threading.Event(),
             report=Mock(),
+            confirm_source_stopped=lambda: True,
         )
     spool.assert_not_called()
     consumer.assert_not_called()
@@ -124,6 +127,53 @@ def test_invalid_source_configuration_does_not_query_or_acquire_lease(tmp_path):
                     spool_root=tmp_path,
                     stop=threading.Event(),
                     report=Mock(),
+                    confirm_source_stopped=lambda: True,
                 )
         sessions.assert_not_called()
         lease.assert_not_called()
+
+
+def test_source_is_fenced_before_subscription_unlock_on_consumer_failure(tmp_path):
+    import threading
+    from contextlib import contextmanager
+
+    import pytest
+
+    from flowweave.modules.response_spaces.infrastructure.cli_listener import (
+        ConsumerShutdownUnconfirmed,
+    )
+
+    tmp_path.chmod(0o700)
+    order = []
+    binding = SimpleNamespace(owner_user_id=OWNER, space_id=SPACE, chat_ids=frozenset({"oc_test"}))
+
+    @contextmanager
+    def lease(*args, **kwargs):
+        order.append("lock")
+        try:
+            yield True
+        finally:
+            order.append("unlock")
+
+    def fence():
+        order.append("fenced")
+        return True
+
+    with (
+        patch(PREFIX + "bindings_for_application", return_value=(binding,)),
+        patch(PREFIX + "subscription_lease", lease),
+        patch(PREFIX + "supervise", side_effect=ConsumerShutdownUnconfirmed("unconfirmed")),
+    ):
+        with pytest.raises(ConsumerShutdownUnconfirmed):
+            run_collector(
+                lambda: nullcontext(Mock()),
+                Mock(),
+                execution_prefix=["authorized-source"],
+                app_id="cli_app",
+                manager_scope="manager",
+                spool_root=tmp_path,
+                stop=threading.Event(),
+                report=Mock(),
+                confirm_source_stopped=fence,
+            )
+    assert order == ["lock", "fenced", "unlock"]

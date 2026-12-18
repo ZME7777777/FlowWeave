@@ -39,6 +39,7 @@ def run_collector(
     spool_root: Path,
     stop: threading.Event,
     report: Callable[[dict], None],
+    confirm_source_stopped: Callable[[], bool],
 ) -> bool:
     if stop.is_set():
         return False
@@ -88,10 +89,30 @@ def run_collector(
                         ),
                     )
                 )
-            supervise(
-                execution_prefix,
-                tuple(destinations),
-                stop,
-                report=report,
-            )
+            try:
+                supervise(
+                    execution_prefix,
+                    tuple(destinations),
+                    stop,
+                    report=report,
+                )
+            finally:
+                # The local docker/HTTP relay exiting does not prove the
+                # remote CLI has stopped. Keep ownership until Provider
+                # confirms the exact source is physically fenced.
+                wait = threading.Event()
+                reported = False
+                while True:
+                    try:
+                        confirmed = confirm_source_stopped() is True
+                    except Exception:
+                        confirmed = False
+                    if confirmed:
+                        break
+                    if not reported:
+                        report({"state": "FAILED", "code": "RESPONSE_SOURCE_FENCE_PENDING"})
+                        reported = True
+                    # Deliberately do not use stop.wait(): shutdown commonly
+                    # sets stop already, which would turn this into a busy loop.
+                    wait.wait(2)
             return True
