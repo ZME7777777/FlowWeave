@@ -76,3 +76,16 @@ def test_history_is_scoped_and_paginated():
     assert result["next_offset"] == 1
     compiled = db.scalars.call_args.args[0].compile(dialect=postgresql.dialect())
     assert {"owner", "space", "issue"} <= set(compiled.params.values())
+
+
+@pytest.mark.parametrize("offset,limit", [(-1, 50), (0, 0), (0, 101), (True, 1), (0, True)])
+def test_invalid_history_bounds_rejected_before_database_access(offset, limit):
+    from flowweave.modules.response_spaces.application.issue_work import list_work
+
+    db = Mock()
+    with patch(PREFIX + "issue") as authorize:
+        with pytest.raises(DomainError) as failure:
+            list_work(db, "space", "issue", offset=offset, limit=limit)
+    assert failure.value.code == "RESPONSE_WORK_PAGE_INVALID"
+    authorize.assert_not_called()
+    db.scalars.assert_not_called()

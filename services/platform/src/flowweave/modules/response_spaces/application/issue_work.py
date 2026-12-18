@@ -88,6 +88,10 @@ def read_work(db: Session, space_id: str, issue_id: str, work_id: str) -> dict:
 
 def list_work(db: Session, space_id: str, issue_id: str, *, offset: int, limit: int) -> dict:
     """Bounded history projection; every row belongs to the authorized issue."""
+    from flowweave.shared.errors import DomainError
+
+    if type(offset) is not int or offset < 0 or type(limit) is not int or not 1 <= limit <= 100:
+        raise DomainError("RESPONSE_WORK_PAGE_INVALID", "处理记录分页参数无效", 422)
     item = issue(db, space_id, issue_id)
     rows = db.scalars(
         select(ResponseIssueWork)
