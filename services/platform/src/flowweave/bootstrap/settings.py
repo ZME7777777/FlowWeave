@@ -207,6 +207,7 @@ class Settings(BaseSettings):
     # to a digest at bootstrap, then Runtime generations use only that digest.
     agent_workspace_runtime_image: str = "flowweave-openhands-runtime:1"
     response_workspace_runtime_image: str = ""
+    response_workspace_environment_version_id: str = ""
     # Keep the interactive Agent Workspace capacity independent from generic
     # Environment/FlowRun defaults. Existing deployments retain their current
     # capacity unless these dedicated settings are explicitly raised.

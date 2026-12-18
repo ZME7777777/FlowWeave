@@ -388,6 +388,10 @@ Worker派发改为按持久分诊段批次序列选择首批bootstrap或既有�
 
 DISPATCHING重试先检查持久消息账本，已有DELIVERED/event_id时修复为RUNNING，不因当前供应商配置不可用而阻断不可逆原生事件的认领；未知结果继续等待。13项续批/发送回归通过，Ruff通过。仍未真实DB/Runtime及群端到端验收。
 
+### RESP-RUNTIME-05 发布环境版本解析接线 — DONE
+
+响应Runtime创建通过response_workspace_environment_version_id解析READY版本并验证该版本冻结manifest/协议/能力与固定image digest；可选显式镜像配置必须一致，既有Runtime不一致时要求正式replacement，不隐式切换。12项环境解析/宿主回归通过，Ruff通过。仍需环境删除引用保护、部署配置、实际容器及恢复验收；未声明完整绑定流程完成。
+
 ### RESP-06B2 原生分诊会话执行 — READY
 
 前置限制：Agent Workspace service._relative_root/_host_root只接受platform-default，不能安全创建响应空间/问题专属Runtime；需先扩展正式Provider宿主与授权/恢复边界。不得用默认共享Runtime代替空间隔离。解锁后接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。
