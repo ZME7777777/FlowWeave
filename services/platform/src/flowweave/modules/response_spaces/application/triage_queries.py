@@ -1,6 +1,6 @@
 """Owned, bounded triage history and frozen batch context reads."""
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from flowweave.modules.response_spaces.application.spaces import read_space
@@ -16,10 +16,11 @@ from flowweave.shared.errors import DomainError
 
 def sessions(db: Session, space_id: str, offset: int, limit: int) -> dict:
     read_space(db, space_id)
+    owner = current_user_id()
     rows = db.scalars(
         select(ResponseTriageSession)
         .where(
-            ResponseTriageSession.owner_user_id == current_user_id(),
+            ResponseTriageSession.owner_user_id == owner,
             ResponseTriageSession.space_id == space_id,
         )
         .order_by(
@@ -28,6 +29,33 @@ def sessions(db: Session, space_id: str, offset: int, limit: int) -> dict:
         .offset(offset)
         .limit(limit + 1)
     ).all()
+    page = rows[:limit]
+    counts = {}
+    if page:
+        count_rows = db.execute(
+            select(
+                ResponseTriageBatch.triage_session_id,
+                func.count(func.distinct(ResponseTriageBatch.id)),
+                func.count(ResponseTriageBatchEvent.id),
+                func.count(func.distinct(ResponseTriageBatchEvent.decision_ref)),
+            )
+            .outerjoin(
+                ResponseTriageBatchEvent,
+                (ResponseTriageBatchEvent.owner_user_id == ResponseTriageBatch.owner_user_id)
+                & (ResponseTriageBatchEvent.space_id == ResponseTriageBatch.space_id)
+                & (ResponseTriageBatchEvent.batch_id == ResponseTriageBatch.id),
+            )
+            .where(
+                ResponseTriageBatch.owner_user_id == owner,
+                ResponseTriageBatch.space_id == space_id,
+                ResponseTriageBatch.triage_session_id.in_([row.id for row in page]),
+            )
+            .group_by(ResponseTriageBatch.triage_session_id)
+        ).all()
+        counts = {
+            session_id: (int(batches), int(events), int(issues or 0))
+            for session_id, batches, events, issues in count_rows
+        }
     return {
         "items": [
             {
@@ -43,7 +71,14 @@ def sessions(db: Session, space_id: str, offset: int, limit: int) -> dict:
                     "sealed_at",
                 )
             }
-            for row in rows[:limit]
+            | dict(
+                zip(
+                    ("batch_count", "event_count", "issue_count"),
+                    counts.get(row.id, (0, 0, 0)),
+                    strict=True,
+                )
+            )
+            for row in page
         ],
         "next_offset": offset + limit if len(rows) > limit else None,
     }

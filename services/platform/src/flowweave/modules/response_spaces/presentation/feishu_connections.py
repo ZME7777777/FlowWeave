@@ -12,8 +12,8 @@ router = APIRouter()
 class ConnectionWrite(BaseModel):
     model_config = ConfigDict(extra="forbid")
     app_id: str = Field(min_length=1, max_length=120)
-    verification_token: SecretStr = Field(min_length=1, max_length=500)
-    encrypt_key: SecretStr = Field(min_length=1, max_length=500)
+    verification_token: SecretStr | None = Field(default=None, max_length=500)
+    encrypt_key: SecretStr | None = Field(default=None, max_length=500)
     enabled: bool = True
     expected_row_version: int = Field(ge=0)
 
@@ -33,8 +33,12 @@ async def save_connection(space_id: str, payload: ConnectionWrite, db: Db) -> di
             session,
             space_id,
             app_id=payload.app_id,
-            verification_token=payload.verification_token.get_secret_value(),
-            encrypt_key=payload.encrypt_key.get_secret_value(),
+            verification_token=(
+                payload.verification_token.get_secret_value()
+                if payload.verification_token
+                else None
+            ),
+            encrypt_key=(payload.encrypt_key.get_secret_value() if payload.encrypt_key else None),
             enabled=payload.enabled,
             expected_row_version=payload.expected_row_version,
         ),

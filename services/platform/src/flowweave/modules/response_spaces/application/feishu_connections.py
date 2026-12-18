@@ -35,6 +35,8 @@ def project(item: ResponseFeishuConnection | None) -> dict[str, object]:
         "configured": True,
         "row_version": item.row_version,
         "callback_path": f"/api/v1/response-feishu-callbacks/{item.callback_id}",
+        "verification_configured": bool(item.encrypted_verification_token),
+        "encrypt_key_configured": bool(item.encrypted_encrypt_key),
     }
 
 
@@ -43,8 +45,8 @@ def save(
     space_id: str,
     *,
     app_id: str,
-    verification_token: str,
-    encrypt_key: str,
+    verification_token: str | None,
+    encrypt_key: str | None,
     enabled: bool,
     expected_row_version: int,
 ) -> dict[str, object]:
@@ -53,7 +55,9 @@ def save(
         raise DomainError("VERSION_CONFLICT", "飞书连接已更新", 409)
     if not re.fullmatch(r"cli_[A-Za-z0-9]{1,116}", app_id):
         raise DomainError("RESPONSE_FEISHU_APP_INVALID", "飞书应用 ID 无效", 422)
-    if not verification_token.strip() or not encrypt_key.strip():
+    if any(value is not None and not value.strip() for value in (verification_token, encrypt_key)):
+        raise DomainError("RESPONSE_FEISHU_SECRET_REQUIRED", "事件订阅凭据不能为空", 422)
+    if item is None and (not verification_token or not encrypt_key):
         raise DomainError("RESPONSE_FEISHU_SECRET_REQUIRED", "事件订阅凭据不能为空", 422)
     if item is None:
         item = ResponseFeishuConnection(
@@ -67,8 +71,10 @@ def save(
     else:
         item.row_version += 1
     item.app_id = app_id
-    item.encrypted_verification_token = encrypt_secret(verification_token)
-    item.encrypted_encrypt_key = encrypt_secret(encrypt_key)
+    if verification_token:
+        item.encrypted_verification_token = encrypt_secret(verification_token)
+    if encrypt_key:
+        item.encrypted_encrypt_key = encrypt_secret(encrypt_key)
     item.enabled = enabled
     db.flush()
     return project(item)

@@ -4,11 +4,28 @@ from typing import Literal
 
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
 
+from flowweave.modules.agent_sessions.application import conversations
+from flowweave.modules.agent_workspaces.infrastructure.models import AgentWorkspace
 from flowweave.modules.response_spaces.application import configuration, spaces
+from flowweave.shared.errors import DomainError
 from flowweave.shared.http import Db, run_sync
 
 router = APIRouter()
+
+
+@router.get("/response-spaces/agent-workspace")
+async def response_agent_workspace(db: Db) -> dict[str, object]:
+    def read(session):
+        workspace = session.scalar(
+            select(AgentWorkspace).where(AgentWorkspace.scope_key == "response-spaces")
+        )
+        if workspace is None:
+            raise DomainError("RESPONSE_RUNTIME_NOT_READY", "响应运行环境尚未初始化", 503)
+        return conversations.get_workspace(session, workspace.id)
+
+    return await run_sync(db, read)
 
 
 class SpaceCreate(BaseModel):
@@ -89,3 +106,10 @@ async def save_agent_configuration(
             payload.expected_row_version,
         ),
     )
+
+
+@router.get("/response-spaces/{space_id}/sessions/{binding_id}")
+async def response_session(space_id: str, binding_id: str, db: Db) -> dict:
+    from flowweave.modules.response_spaces.application.session_locator import locate
+
+    return await run_sync(db, lambda session: locate(session, space_id, binding_id))
