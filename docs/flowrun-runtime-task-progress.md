@@ -268,6 +268,10 @@ ENV-PUBLISH-01D 在 Setup／Runtime 正式启动命令中显式清空继承 entr
 
 新增持久队列逐条投递/确认循环：成功及明确不支持事件才删除，未知结果/网络失败/无启用触发器保留；重试沿用原消息身份。4项新增测试验证部分失败与重启、配置缺口、明确跳过及模糊响应，CLI相关合计25 passed。尚未接Provider与Worker，不能宣称真实群链路已完成。
 
+### RESP-CLI-09 持久收集周期组合 — DONE
+
+组合监听/队列/投递：重连前先恢复全部待确认页，实时事件先落盘再投递，投递未知则停止消费者保留事件；恢复后沿原消息身份重试，传输event_id/timestamp不影响去重。监听/入池/解析/持久队列共29项回归通过。本片仍为收集端组件，尚未接Provider/Worker、未真实群验收，不宣称主链路完成。
+
 ### RESP-06B2 原生分诊会话执行 — READY
 
 前置限制：Agent Workspace service._relative_root/_host_root只接受platform-default，不能安全创建响应空间/问题专属Runtime；需先扩展正式Provider宿主与授权/恢复边界。不得用默认共享Runtime代替空间隔离。解锁后接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。
