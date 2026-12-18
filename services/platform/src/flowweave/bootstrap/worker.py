@@ -135,6 +135,13 @@ def _is_permanent_task_failure(task: Any, exception: Exception) -> bool:
         return True
     if not isinstance(exception, DomainError):
         return False
+    if task.task_type == "PUBLISH_ENVIRONMENT_VERSION" and exception.code in {
+        "ENVIRONMENT_PUBLISH_BASELINE_MISMATCH",
+        "ENVIRONMENT_RUNTIME_CONTRACT_FAILED",
+        "ENVIRONMENT_RUNTIME_INCOMPATIBLE",
+        "ENVIRONMENT_IMAGE_TAG_CONFLICT",
+    }:
+        return True
     if task.task_type == "POLL_RUNTIME" and exception.code in {
         "RUNTIME_OUTPUT_MISSING",
         "RUNTIME_OUTPUT_INVALID",

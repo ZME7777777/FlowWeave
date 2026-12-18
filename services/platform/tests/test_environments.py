@@ -416,6 +416,7 @@ def _mock_setup_provider(monkeypatch):
 
 
 def _mock_formal_publish_pipeline(monkeypatch, calls: list[str] | None = None) -> None:
+    monkeypatch.setattr(environment_docker, "_validate_publish_baseline_assets", lambda: None)
     def build(**kwargs):
         if calls is not None:
             calls.append("formal-build")
@@ -436,6 +437,8 @@ def _mock_formal_publish_pipeline(monkeypatch, calls: list[str] | None = None) -
             calls.append("probe")
         return {"agent-server": "1.47.0"}, _runtime_provenance(), "b" * 64
 
+    monkeypatch.setattr(environment_docker, "_stamp_fixed_runtime_provenance",
+                        lambda *_a, **_k: "sha256:stamped")
     monkeypatch.setattr(environment_docker, "_build_openhands_runtime", build)
     monkeypatch.setattr(environment_docker, "_probe_runtime_image", probe)
 
@@ -704,6 +707,7 @@ def test_publish_flattens_container_files_before_formal_build(monkeypatch):
 
 
 def test_publish_refuses_a_tag_owned_by_another_version(monkeypatch):
+    monkeypatch.setattr(environment_docker, "_validate_publish_baseline_assets", lambda: None)
     monkeypatch.setattr(environment_docker, "require_backend", lambda: None)
     monkeypatch.setattr(
         environment_docker,

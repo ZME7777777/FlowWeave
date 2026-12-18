@@ -118,3 +118,43 @@ def test_source_archive_rejects_path_traversal(tmp_path: Path) -> None:
     with tarfile.open(archive_path, mode="r:gz") as archive:
         with pytest.raises(RuntimeError, match="unsafe archive member"):
             module._safe_members(archive)
+
+
+def test_release_assets_follow_source_lock_and_detect_partial_upgrade(monkeypatch, tmp_path):
+    monkeypatch.syspath_prepend(str(SOURCE_LOCK.parent))
+    import sync_baseline
+
+    assert all(
+        path.read_text() == content
+        for path, content in sync_baseline.baseline_assets(REPOSITORY).items()
+    )
+    files = [
+        "infra/openhands/source.lock.json",
+        "infra/openhands/contract_check.py",
+        "infra/openhands/Dockerfile",
+        "infra/openhands/openhands-source-provenance.json",
+        "services/platform/src/flowweave/shared/domain/openhands.py",
+    ]
+    for name in files:
+        target = tmp_path / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((REPOSITORY / name).read_bytes())
+    lock = _lock()
+    archive_name = Path(lock["archive_url"]).name
+    archive = tmp_path / "infra/openhands/vendor" / archive_name
+    archive.parent.mkdir()
+    archive.write_bytes((SOURCE_LOCK.parent / "vendor" / archive_name).read_bytes())
+    # An upgrade must change all generated identities; old release assets cannot pass.
+    lock["source_commit"] = lock["fork_commit"] = "a" * 40
+    (tmp_path / "infra/openhands/source.lock.json").write_text(json.dumps(lock))
+    changed = sync_baseline.baseline_assets(tmp_path)
+    assert len([p for p, content in changed.items() if p.read_text() != content]) == 4
+    for path, content in changed.items():
+        path.write_text(content)
+    assert all(
+        path.read_text() == content
+        for path, content in sync_baseline.baseline_assets(tmp_path).items()
+    )
+    archive.write_bytes(b"corrupt archive")
+    with pytest.raises(RuntimeError, match="vendor archive digest mismatch"):
+        sync_baseline.baseline_assets(tmp_path)

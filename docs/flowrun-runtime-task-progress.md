@@ -95,6 +95,21 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 
 ## 6. 任务清单
 
+### ENV-PUBLISH-01 发布基线一致性与原配置恢复 — DONE
+
+依赖服务器固定提交 05bede98 和已发布 baseline c281b6b00；用户明确要求修复发布且保留原配置容器与认证。
+从服务器提交隔离修复，不合入另一个工作树尚未部署的响应空间实现。source lock 统一驱动平台身份、
+探针、Dockerfile 与 provenance，新增同步／检查入口、CI 与两类镜像构建门禁。发布在导出配置容器前
+核对 Provider 固定资产和实际 builder 四包／源码／归档；确定性版本／契约错误停止自动重试并显示安全错误。
+修复新镜像 provenance source_ref 为实际 source_commit，登记已通过实际镜像探针的 c281b6b00 V5 兼容身份；
+历史 V4／V5 冻结记录继续按自身 manifest 验证，不改写既有 Run 或 replacement Agent Runtime。
+
+验证：30 项版本／发布／历史兼容回归与 10 项 Worker 独立测试通过；受影响 Runtime adapter Pyright
+0 错误，source lock 同步检查通过。本机无 Docker，数据库夹具集成测试未执行；扩大执行时发现既有
+环境／终端用例 mock 与当前实现不同，未将其作为本切片通过证据。固定服务器实际 5.56GB 镜像在
+c281b6b00 身份下完整 contract_check 通过。服务器发布和原会话恢复验收待补记。
+
+
 ### CAP-SAVE-01 会话能力保存保留非 MCP 更新 — DONE
 
 2026-12-18。修复会话配置保存时将所有待注册能力按 MCP readiness ID 过滤的问题：

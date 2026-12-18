@@ -3,6 +3,13 @@ FROM python:3.13.15-slim-trixie@sha256:7c61056e61ac89e852de05f3dc6fa51a6dd218179
 FROM ghcr.io/astral-sh/uv:0.13.5@sha256:32a7bb39b496babbd997b0a39a4d66c126bdaf5661b302bf6f06abda8deca6ff AS uv_runtime
 FROM docker:29.6.1-cli@sha256:862099ada15c669000bef53aa4cb9d821262829f45b0dda2159ccb276443043b AS docker_cli
 
+FROM python_runtime AS baseline_check
+WORKDIR /baseline-check
+COPY infra/openhands/sync_baseline.py infra/openhands/fetch_source.py infra/openhands/source.lock.json infra/openhands/Dockerfile infra/openhands/contract_check.py infra/openhands/openhands-source-provenance.json ./infra/openhands/
+COPY infra/openhands/vendor/ ./infra/openhands/vendor/
+COPY services/platform/src/flowweave/shared/domain/openhands.py ./services/platform/src/flowweave/shared/domain/openhands.py
+RUN python infra/openhands/sync_baseline.py && touch /baseline-verified
+
 # Fixed baseline's pip re-vendoring: patched urllib3/msgpack, no pkg_resources.
 # Keep source checksum and vendor edits aligned with the archived SDK Dockerfile.
 FROM python:3.13.17-trixie@sha256:d5a186865324088bd10d1671801b42297a8fe3f8059143fb22b2e2b776ffa6dd AS pip-revendored
@@ -31,6 +38,7 @@ FROM opensandbox/server@sha256:91717d1821ffdc698fb0885aab58173c4100ea137b98650df
 ARG INSTALL_ACP_PROVIDERS=""
 USER root
 WORKDIR /runtime
+COPY --from=baseline_check /baseline-verified /runtime/baseline-verified
 # Dependency downloads are disposable; do not bake them into image layers or
 # copy them into each Environment HOME when the Runtime is first provisioned.
 ENV UV_NO_CACHE=1 PIP_NO_CACHE_DIR=1
