@@ -7,12 +7,12 @@ with the dedicated app verification-secret integration slice.
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict, Field
 
-from flowweave.modules.response_spaces.application import ingest
+from flowweave.modules.response_spaces.application import events, ingest
 from flowweave.shared.http import Db, run_sync
 
 router = APIRouter()
@@ -46,5 +46,22 @@ async def ingest_response_message(
             occurred_at=payload.occurred_at,
             payload=payload.original_payload,
             normalized_content=payload.content,
+        ),
+    )
+
+
+@router.get("/response-spaces/{space_id}/events")
+async def list_response_events(
+    space_id: str,
+    db: Db,
+    cursor: str | None = Query(default=None, max_length=36),
+    limit: int = Query(default=50, ge=1, le=100),
+    trigger_id: str | None = Query(default=None, max_length=36),
+    state: Literal["PENDING", "CLAIMED", "DECIDED", "RETRY", "REVIEW"] | None = None,
+) -> dict:
+    return await run_sync(
+        db,
+        lambda session: events.list_events(
+            session, space_id, cursor=cursor, limit=limit, trigger_id=trigger_id, state=state
         ),
     )
