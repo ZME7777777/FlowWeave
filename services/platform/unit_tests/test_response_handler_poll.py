@@ -100,3 +100,68 @@ def test_revoked_access_without_evaluation_cannot_close_work():
     assert error.value.code == "RESPONSE_HANDLER_COMPLETION_UNCONFIRMED"
     db.commit.assert_not_called()
     db.flush.assert_not_called()
+
+
+def test_transient_native_read_failure_keeps_processing_fence():
+    from flowweave.shared.errors import DomainError
+
+    work = SimpleNamespace(
+        id="work",
+        space_id="space",
+        binding_id="binding",
+        state="RUNNING",
+        evaluated_at=datetime.now(UTC),
+    )
+    db = Mock()
+    db.scalar.side_effect = [
+        work,
+        SimpleNamespace(revoked_at=datetime.now(UTC), binding_id="binding"),
+        SimpleNamespace(id="binding", workspace_id="workspace"),
+    ]
+    with (
+        patch(PREFIX + "current_user_id", return_value="owner"),
+        patch(
+            PREFIX + "conversations.input_readiness",
+            side_effect=DomainError(
+                "RUNTIME_UNAVAILABLE",
+                "temporarily unavailable",
+                503,
+            ),
+        ),
+    ):
+        with pytest.raises(TaskDeferred):
+            poll_completed_work(db, "work")
+    assert work.state == "RUNNING"
+    db.flush.assert_not_called()
+
+
+def test_authorization_read_failure_is_not_retried_as_native_activity():
+    from flowweave.shared.errors import DomainError
+
+    db = Mock()
+    db.scalar.side_effect = [
+        SimpleNamespace(
+            id="work",
+            space_id="space",
+            binding_id="binding",
+            state="RUNNING",
+            evaluated_at=datetime.now(UTC),
+        ),
+        SimpleNamespace(revoked_at=datetime.now(UTC), binding_id="binding"),
+        SimpleNamespace(id="binding", workspace_id="workspace"),
+    ]
+    with (
+        patch(PREFIX + "current_user_id", return_value="owner"),
+        patch(
+            PREFIX + "conversations.input_readiness",
+            side_effect=DomainError(
+                "ACCESS_DENIED",
+                "denied",
+                403,
+            ),
+        ),
+    ):
+        with pytest.raises(DomainError) as error:
+            poll_completed_work(db, "work")
+    assert error.value.code == "ACCESS_DENIED"
+    db.flush.assert_not_called()
