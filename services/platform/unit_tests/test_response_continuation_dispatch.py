@@ -120,3 +120,48 @@ def test_committed_event_is_adopted_before_configuration_revalidation():
     update.assert_not_called()
     send.assert_not_called()
     db.flush.assert_called_once()
+
+
+@pytest.mark.parametrize("finished_state", ["DISPATCHING", "SUCCEEDED"])
+def test_authorization_send_and_post_send_state_are_connected(finished_state):
+    db = Mock()
+    rows = records()
+    rows[0].fencing_generation = 0
+    final = SimpleNamespace(state=finished_state)
+    db.scalar.side_effect = [*rows, final]
+    sessions = Mock()
+    order = []
+    missing = DomainError("AGENT_MESSAGE_SUBMISSION_NOT_FOUND", "missing", 404)
+
+    def authorize(session, batch_id, binding):
+        assert rows[0].state == "DISPATCHING"
+        assert rows[1].state == "ACTIVE"
+        assert rows[0].fencing_generation == 1
+        session.commit.assert_called_once()
+        order.append("authorization")
+
+    def send(factory, **kwargs):
+        assert factory is sessions
+        assert kwargs["binding_id"] == "binding"
+        assert kwargs["workspace_id"] == "workspace"
+        assert kwargs["batch_id"] == "batch"
+        assert order == ["authorization"]
+        order.append("submission")
+        return {"accepted": True, "cursor": "native-event"}
+
+    with (
+        patch(PREFIX + "current_user_id", return_value="owner"),
+        patch(PREFIX + "read_space", return_value=SimpleNamespace(status="ACTIVE")),
+        patch(
+            PREFIX + "resolve_batch_configuration",
+            return_value={"model_provider_id": "provider", "model_name": "model"},
+        ),
+        patch(PREFIX + "message_submissions.status", side_effect=missing),
+        patch(PREFIX + "update_native_access", side_effect=authorize),
+        patch(PREFIX + "submit_continuation", side_effect=send),
+    ):
+        result = dispatch_continuation(db, "batch", sessions)
+    assert result["cursor"] == "native-event"
+    assert order == ["authorization", "submission"]
+    assert final.state == ("RUNNING" if finished_state == "DISPATCHING" else "SUCCEEDED")
+    db.expire_all.assert_called_once()
