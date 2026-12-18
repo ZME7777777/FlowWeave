@@ -122,6 +122,8 @@ def dispatch_continuation(db: Session, batch_id: str, sessions: Callable[[], Ses
         batch_id=batch_id,
         content=(
             f"处理分诊批次 {batch_id}。通过 read_response_context 读取当前 assignment 与 batch。"
+            "逐页读取事件并为每条事件调用 decide_response_event，"
+            "全部完成后调用 complete_response_batch。"
         ),
     )
     db.expire_all()

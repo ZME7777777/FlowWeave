@@ -89,6 +89,8 @@ def dispatch_initial_batch(db: Session, batch_id: str) -> dict:
         content=(
             f"处理分诊批次 {batch_id}。"
             "先通过 read_response_context 获取 assignment 和 batch，再提交事件决定。"
+            "逐页读取本轮事件，为每条事件调用 decide_response_event，"
+            "全部完成后调用 complete_response_batch；不要只用文本报告完成。"
         ),
         capability_version_ids=tuple(config["capability_version_ids"]),
         credential_ids=tuple(config["credential_ids"]),

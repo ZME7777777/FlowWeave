@@ -92,6 +92,7 @@ def dispatch_continuation(db: Session, work_id: str) -> dict:
         submission_namespace="response-handler-continuation",
         content=(
             f"处理任务 {work_id}。通过 read_response_issue 读取 assignment、issue 和 evidence。"
+            "按分页读取并评估本轮全部证据，完成调查和验证后调用 complete_response_work。"
         ),
     )
     db.expire_all()
