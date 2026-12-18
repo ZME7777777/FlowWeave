@@ -177,3 +177,47 @@ def test_source_is_fenced_before_subscription_unlock_on_consumer_failure(tmp_pat
                 confirm_source_stopped=fence,
             )
     assert order == ["lock", "fenced", "unlock"]
+
+
+def test_report_failure_cannot_release_subscription_before_source_is_fenced(tmp_path):
+    import threading
+    from contextlib import contextmanager
+
+    tmp_path.chmod(0o700)
+    order = []
+    binding = SimpleNamespace(owner_user_id=OWNER, space_id=SPACE, chat_ids=frozenset({"oc_test"}))
+    confirmed = iter([False, True])
+
+    @contextmanager
+    def lease(*args, **kwargs):
+        order.append("locked")
+        try:
+            yield True
+        finally:
+            order.append("unlocked")
+
+    def fence():
+        value = next(confirmed)
+        order.append("confirmed" if value else "pending")
+        return value
+
+    report = Mock(side_effect=RuntimeError("diagnostic sink unavailable"))
+    with (
+        patch(PREFIX + "bindings_for_application", return_value=(binding,)),
+        patch(PREFIX + "subscription_lease", lease),
+        patch(PREFIX + "supervise"),
+        patch("threading.Event.wait", return_value=False),
+    ):
+        assert run_collector(
+            lambda: nullcontext(Mock()),
+            Mock(),
+            execution_prefix=["authorized-source"],
+            app_id="cli_app",
+            manager_scope="manager",
+            spool_root=tmp_path,
+            stop=threading.Event(),
+            report=report,
+            confirm_source_stopped=fence,
+        )
+    assert order == ["locked", "pending", "confirmed", "unlocked"]
+    report.assert_called_once()

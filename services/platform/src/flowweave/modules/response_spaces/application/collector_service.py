@@ -110,7 +110,11 @@ def run_collector(
                     if confirmed:
                         break
                     if not reported:
-                        report({"state": "FAILED", "code": "RESPONSE_SOURCE_FENCE_PENDING"})
+                        try:
+                            report({"state": "FAILED", "code": "RESPONSE_SOURCE_FENCE_PENDING"})
+                        except Exception:
+                            # Diagnostics cannot bypass physical source fencing.
+                            pass
                         reported = True
                     # Deliberately do not use stop.wait(): shutdown commonly
                     # sets stop already, which would turn this into a busy loop.
