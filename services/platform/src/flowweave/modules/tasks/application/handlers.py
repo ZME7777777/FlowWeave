@@ -148,14 +148,18 @@ def _poll_response_triage(
 def _dispatch_response_triage(
     db: Session, aggregate_id: str, _payload: dict[str, Any], _lease: Lease
 ) -> None:
-    from flowweave.modules.response_spaces.application.triage_dispatch import dispatch_initial_batch
+    from flowweave.modules.response_spaces.application.dispatch_routing import dispatch_batch
     from flowweave.modules.tasks.application.service import TaskDeferred
     from flowweave.shared.errors import DomainError
 
     try:
-        dispatch_initial_batch(db, aggregate_id)
+        dispatch_batch(db, aggregate_id)
     except DomainError as exc:
-        if exc.code in {"RESPONSE_RUNTIME_NOT_READY", "RESPONSE_SPACE_PAUSED"}:
+        if exc.code in {
+            "RESPONSE_RUNTIME_NOT_READY",
+            "RESPONSE_SPACE_PAUSED",
+            "RESPONSE_TRIAGE_NOT_IDLE",
+        }:
             raise TaskDeferred(exc.code, delay_seconds=15) from None
         raise
 

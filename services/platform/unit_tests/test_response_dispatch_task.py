@@ -15,7 +15,7 @@ def test_unready_dispatch_defers_without_spending_failure_budget(code):
     db = Mock()
     lease = Lease("task", "worker", 1)
     with patch(
-        "flowweave.modules.response_spaces.application.triage_dispatch.dispatch_initial_batch",
+        "flowweave.modules.response_spaces.application.dispatch_routing.dispatch_batch",
         side_effect=DomainError(code, "waiting", 409),
     ) as dispatch:
         with pytest.raises(TaskDeferred) as waiting:
@@ -26,7 +26,7 @@ def test_unready_dispatch_defers_without_spending_failure_budget(code):
 
 def test_invalid_configuration_remains_a_failure():
     with patch(
-        "flowweave.modules.response_spaces.application.triage_dispatch.dispatch_initial_batch",
+        "flowweave.modules.response_spaces.application.dispatch_routing.dispatch_batch",
         side_effect=DomainError("RESPONSE_BATCH_CONFIGURATION_UNKNOWN", "invalid", 409),
     ):
         with pytest.raises(DomainError):
