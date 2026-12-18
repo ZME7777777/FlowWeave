@@ -1,7 +1,7 @@
 """Stateless native MCP reads authorized by the current triage batch grant."""
 
 import json
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Request
 from fastapi.encoders import jsonable_encoder
@@ -9,9 +9,14 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy.orm import Session
 
-from flowweave.modules.response_spaces.application import issues, tool_authorization, triage_queries
+from flowweave.modules.response_spaces.application import (
+    issues,
+    tool_authorization,
+    triage_decisions,
+    triage_queries,
+)
 from flowweave.modules.users.application.security import tenant_user
-from flowweave.shared.http import get_container, run_blocking_history
+from flowweave.shared.http import get_container, run_blocking_history, run_blocking_mutation
 
 router = APIRouter()
 MCP_PATH = tool_authorization.MCP_PATH
@@ -30,6 +35,27 @@ TOOL = {
     "name": "read_response_context",
     "description": "Read the assigned batch and same-space issue evidence by ID.",
     "inputSchema": ReadArguments.model_json_schema(),
+}
+
+
+class DecisionArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    event_id: str = Field(min_length=1, max_length=36)
+    action: Literal["IGNORE", "CREATE_ISSUE", "LINK_ISSUE"]
+    reason: str = Field(min_length=1, max_length=2000)
+    issue_id: str | None = Field(default=None, max_length=36)
+    title: str | None = Field(default=None, max_length=300)
+
+
+DECIDE_TOOL = {
+    "name": "decide_response_event",
+    "description": "Commit a decision for an assigned event.",
+    "inputSchema": DecisionArguments.model_json_schema(),
+}
+COMPLETE_TOOL = {
+    "name": "complete_response_batch",
+    "description": "Complete only after every event has a decision.",
+    "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
 }
 
 
@@ -104,16 +130,34 @@ async def handle(request: Request) -> Response:
     if method == "ping":
         return reply(identity, {})
     if method == "tools/list":
-        return reply(identity, {"tools": [TOOL]})
+        return reply(identity, {"tools": [TOOL, DECIDE_TOOL, COMPLETE_TOOL]})
     params = message.get("params", {})
-    if method != "tools/call" or not isinstance(params, dict) or params.get("name") != TOOL["name"]:
+    if (
+        method != "tools/call"
+        or not isinstance(params, dict)
+        or params.get("name") not in {TOOL["name"], DECIDE_TOOL["name"], COMPLETE_TOOL["name"]}
+    ):
         return reply(
             identity, {"code": -32601, "message": "Method or tool unavailable"}, error=True
         )
     try:
-        args = ReadArguments.model_validate(params.get("arguments", {}))
         with tenant_user(owner):
-            result = await run_blocking_history(container, lambda db: read(db, token, args))
+            if params["name"] == DECIDE_TOOL["name"]:
+                args = DecisionArguments.model_validate(params.get("arguments", {}))
+                result = await run_blocking_mutation(
+                    container, lambda db: triage_decisions.decide(db, token, **args.model_dump())
+                )
+            elif params["name"] == COMPLETE_TOOL["name"]:
+                if params.get("arguments", {}) != {}:
+                    raise ValueError()
+                result = await run_blocking_mutation(
+                    container, lambda db: triage_decisions.complete(db, token)
+                )
+            else:
+                read_args = ReadArguments.model_validate(params.get("arguments", {}))
+                result = await run_blocking_history(
+                    container, lambda db: read(db, token, read_args)
+                )
     except (ValueError, ValidationError):
         return reply(identity, {"code": -32602, "message": "Invalid tool arguments"}, error=True)
     return reply(

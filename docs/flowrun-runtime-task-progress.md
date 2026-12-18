@@ -179,6 +179,10 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 
 通过原生 MCP 协议提供 assignment、固定batch、同空间issue/evidence/original事件读取。每次调用使用正式grant重新校验；没有grant不能探测目录或调用工具。尚未实现变更工具、注册装配及派发。Python编译、Ruff/diff通过，未真实MCP握手或DB授权测试。
 
+### RESP-06G 分诊决策 MCP — DONE
+
+当前批次内事件才能提交忽略/创建问题/关联问题；幂等复用已决定事件，平台核对全批成员后才完成业务批次。不改变OpenHands执行状态。批次完成撤销当前grant，原生执行终态检查仍须派发器完成；Python/Ruff/diff通过，未数据库并发测试。
+
 ### RESP-06B2 原生分诊会话执行 — READY
 
 接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。
