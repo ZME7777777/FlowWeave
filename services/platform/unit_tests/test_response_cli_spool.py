@@ -40,3 +40,29 @@ def test_rejects_symlink_and_public_file(tmp_path):
     target.chmod(0o644)
     with pytest.raises(ValueError):
         CliSpool(target)
+
+
+def test_retry_with_reordered_fields_retains_original_delivery(tmp_path):
+    spool = CliSpool(tmp_path / "reordered.sqlite")
+    try:
+        first = spool.append("source", {"message_id": "one", "nested": {"b": 2, "a": 1}})
+        again = spool.append("source", {"nested": {"a": 1, "b": 2}, "message_id": "one"})
+        assert again == first
+        assert len(spool.pending()) == 1
+    finally:
+        spool.close()
+
+
+def test_legacy_unsorted_queue_accepts_equivalent_retry(tmp_path):
+    spool = CliSpool(tmp_path / "legacy.sqlite")
+    try:
+        spool.connection.execute(
+            "INSERT INTO deliveries(source_key,payload) VALUES (?,?)",
+            ("legacy", '{"z":2,"a":1}'),
+        )
+        spool.connection.commit()
+        sequence = spool.pending()[0]["sequence"]
+        assert spool.append("legacy", {"a": 1, "z": 2}) == sequence
+        assert len(spool.pending()) == 1
+    finally:
+        spool.close()

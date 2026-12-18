@@ -37,7 +37,7 @@ class CliSpool:
     def append(self, source_key: str, payload: dict[str, Any]) -> int:
         if not source_key or len(source_key) > 512:
             raise ValueError("Invalid source identity")
-        encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+        encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
         if len(encoded.encode()) > 262144:
             raise ValueError("Event exceeds spool limit")
         with self.connection:
@@ -51,7 +51,7 @@ class CliSpool:
         ).fetchone()
         if row is None:
             raise RuntimeError("Spool insert missing")
-        if row[1] != encoded:
+        if json.loads(row[1]) != json.loads(encoded):
             raise ValueError("Source identity reused with different event data")
         return int(row[0])
 
