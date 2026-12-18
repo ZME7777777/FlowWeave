@@ -390,7 +390,11 @@ def test_runtime_provenance_stamp_uses_only_disposable_governance_container(monk
         "create",
         "--name",
         name,
+        "--entrypoint",
+        "sh",
         "sha256:formal",
+        "-c",
+        "true",
     ]
     assert assets == [
         (name, "openhands-source-provenance.json", "/runtime", 30),
