@@ -15,4 +15,3 @@ export function initialEvidence(issueId: string, title: string, service: string,
   });
   return { entries, reviewed: hasSession ? 1 : 0, delivered: hasSession ? Math.min(2, version) : 0 };
 }
-
