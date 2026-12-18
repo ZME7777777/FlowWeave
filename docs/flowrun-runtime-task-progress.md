@@ -464,6 +464,10 @@ Worker启动和周期扫描ACTIVE空间未评估问题，排除已有活动/UNKN
 
 问题准备扫描同事务enqueue固定幂等DISPATCH_RESPONSE_HANDLER，Worker注册delivery池和任务属主上下文，调用正式首次处理bootstrap；Runtime准备中/空间暂停TaskDeferred等待。5项扫描/派发回归通过，Ruff通过。尚未真实DB/Worker/Runtime验证，后续证据继续处理、完成回执、受管监听和前端去Mock未完成，不能声明最终验收。
 
+### RESP-HANDLER-15 证据交付连续覆盖校验 — DONE
+
+新增服务端交付范围的连续覆盖校验，缺页不能推进评估水位、范围重叠/乱序可归并、不得超过任务冻结上界；参数类型与版本倒退显式拒绝。15项覆盖范围回归通过，Ruff通过。尚未持久化交付回执或接入完成MCP工具，不能据此标处理收口或最终验收完成。
+
 ### RESP-06B2 原生分诊会话执行 — READY
 
 前置限制：Agent Workspace service._relative_root/_host_root只接受platform-default，不能安全创建响应空间/问题专属Runtime；需先扩展正式Provider宿主与授权/恢复边界。不得用默认共享Runtime代替空间隔离。解锁后接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。
