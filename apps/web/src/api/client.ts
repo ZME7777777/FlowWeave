@@ -356,6 +356,24 @@ export interface CaseCopyReport { copied: Array<{ item: string; reason: string }
 export interface CaseBundle { format: 'flowweave.case-bundle'; version: 1; exported_at?: string; cases: Array<Record<string, unknown>> }
 
 export const api = {
+  responseSessionLocator: (spaceId: string, bindingId: string) => request<{ space_id: string; binding_id: string; workspace_id: string; work_directory_id: string; role: string }>(`/response-spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(bindingId)}`),
+  responseAgentWorkspace: (signal?: AbortSignal) => request<AgentWorkspace>('/response-spaces/agent-workspace', { signal }),
+  responseSpaces: () => request<Array<{ id: string; name: string; status: 'ACTIVE' | 'PAUSED' | 'ARCHIVED'; row_version: number }>>('/response-spaces'),
+  responseSpace: (id: string) => request<{ id: string; name: string; status: 'ACTIVE' | 'PAUSED' | 'ARCHIVED'; row_version: number }>(`/response-spaces/${encodeURIComponent(id)}`),
+  createResponseSpace: (name: string) => request<{ id: string; name: string; status: string; row_version: number }>('/response-spaces', json('POST', { name })),
+  updateResponseSpace: (id: string, payload: { name: string; expected_row_version: number; status: 'ACTIVE' | 'PAUSED' | 'ARCHIVED' }) => request<{ id: string; name: string; status: 'ACTIVE' | 'PAUSED' | 'ARCHIVED'; row_version: number }>(`/response-spaces/${encodeURIComponent(id)}`, json('PUT', payload)),
+  responseTriggers: (spaceId: string) => request<Array<{ id: string; name: string; feishu_chat_id: string; bot_webhook_secret_ref: string | null; message_pattern: string; enabled: boolean; rule_version: number }>>(`/response-spaces/${encodeURIComponent(spaceId)}/triggers`),
+  createResponseWebhookSecret: (spaceId: string, value: string) => request<{ id: string; configured: boolean; row_version: number }>(`/response-spaces/${encodeURIComponent(spaceId)}/webhook-secrets`, json('POST', { value })),
+  createResponseTrigger: (spaceId: string, payload: { name: string; feishu_chat_id: string; bot_webhook_secret_ref: string | null; message_pattern: string }) => request<Record<string, unknown>>(`/response-spaces/${encodeURIComponent(spaceId)}/triggers`, json('POST', payload)),
+  updateResponseTrigger: (spaceId: string, triggerId: string, payload: { name: string; feishu_chat_id: string; bot_webhook_secret_ref: string | null; message_pattern: string }) => request<Record<string, unknown>>(`/response-spaces/${encodeURIComponent(spaceId)}/triggers/${encodeURIComponent(triggerId)}`, json('PUT', payload)),
+  setResponseTriggerEnabled: (spaceId: string, triggerId: string, enabled: boolean) => request<Record<string, unknown>>(`/response-spaces/${encodeURIComponent(spaceId)}/triggers/${encodeURIComponent(triggerId)}/enabled`, json('PATCH', { enabled })),
+  responseIssues: (spaceId: string) => request<{ items: Array<Record<string, unknown>>; next_after_number: number | null }>(`/response-spaces/${encodeURIComponent(spaceId)}/issues`),
+  responseEvents: (spaceId: string, state?: string) => request<{ items: Array<Record<string, unknown>>; next_cursor: string | null }>(`/response-spaces/${encodeURIComponent(spaceId)}/events${state ? `?state=${encodeURIComponent(state)}` : ''}`),
+  responseOriginalEvent: (spaceId: string, eventId: string) => request<Record<string, unknown>>(`/response-spaces/${encodeURIComponent(spaceId)}/events/${encodeURIComponent(eventId)}/original`),
+  responseIssueEvents: (spaceId: string, issueId: string, offset = 0) => request<{ items: Array<Record<string, unknown>>; next_offset: number | null; total: number }>(`/response-spaces/${encodeURIComponent(spaceId)}/issues/${encodeURIComponent(issueId)}/events?offset=${offset}`),
+  responseTriageSessions: (spaceId: string) => request<{ items: Array<Record<string, unknown>>; next_offset: number | null }>(`/response-spaces/${encodeURIComponent(spaceId)}/triage-sessions`),
+  responseFeishuConnection: (spaceId: string) => request<{ configured: boolean; id?: string; app_id?: string; enabled?: boolean; row_version?: number; callback_path?: string; verification_configured?: boolean; encrypt_key_configured?: boolean }>(`/response-spaces/${encodeURIComponent(spaceId)}/feishu-connection`),
+  saveResponseFeishuConnection: (spaceId: string, payload: { app_id: string; verification_token?: string; encrypt_key?: string; enabled: boolean; expected_row_version: number }) => request<{ configured: boolean; id: string; app_id: string; enabled: boolean; row_version: number; callback_path: string; verification_configured: boolean; encrypt_key_configured: boolean }>(`/response-spaces/${encodeURIComponent(spaceId)}/feishu-connection`, json('PUT', payload)),
   authMe: () => request<AuthUser>('/auth/me'),
   currentUserProfile: () => request<{ display_name: string | null; email: string | null }>('/auth/profile'),
   login: (username: string, password: string) =>
@@ -1615,3 +1633,19 @@ export function caseMaterialFileUrl(caseId: string, value: string, download = fa
   if (download) url.searchParams.set('download', 'true');
   return url.toString();
 }
+
+export interface ResponseAgentConfig {
+  model_provider_id: string; model_name: string; reasoning_effort: string | null;
+  instructions: string; capability_version_ids: string[]; credential_ids: string[];
+}
+export const responseConfigurationApi = {
+  read: (spaceId: string, role: 'triage' | 'handler') => request<{ configuration: Partial<ResponseAgentConfig>; row_version: number }>(`/response-spaces/${encodeURIComponent(spaceId)}/configuration/${role}`),
+  save: (spaceId: string, role: 'triage' | 'handler', expected_row_version: number, configuration: ResponseAgentConfig) => request<{ row_version: number }>(`/response-spaces/${encodeURIComponent(spaceId)}/configuration/${role}`, json('PUT', { expected_row_version, configuration })),
+};
+
+export const responseEvidenceApi = {
+  list: (spaceId: string, issueId: string, afterVersion: number) => request<{
+    items: Array<{ id: string; version: number; title: string; change_kind: string; source_event_id: string | null; requires_attention: boolean; attention_version: number | null; detail_json: Record<string, unknown>; created_at: string }>;
+    next_after_version: number | null;
+  }>(`/response-spaces/${encodeURIComponent(spaceId)}/issues/${encodeURIComponent(issueId)}/evidence?after_version=${afterVersion}`),
+};

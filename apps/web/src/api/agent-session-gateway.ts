@@ -501,3 +501,13 @@ export function flowNodeSessionGateway(
       subscribeToNodeSessionStream(flowRunId, attemptId, bindingId, onEvent, onStatus),
   };
 }
+
+/** Response-space conversations share their dedicated native Agent Workspace Runtime. */
+export const responseSpaceSessionGateway: AgentSessionGateway = {
+  ...agentWorkspaceSessionGateway,
+  id: 'response-space',
+  api: {
+    ...agentWorkspaceSessionGateway.api,
+    defaultHost: api.responseAgentWorkspace,
+  },
+};

@@ -51,6 +51,15 @@ export const personalAssistantSessionHost: AgentSessionHost = scopedSessionHost(
   'flowweave.personal-assistant',
 );
 
+export function responseSpaceSessionHost(spaceId: string): AgentSessionHost {
+  return scopedSessionHost(
+    `response-space:${spaceId}`,
+    '响应空间',
+    `/response-spaces/${encodeURIComponent(spaceId)}/conversations`,
+    `flowweave.response-space:${spaceId}`,
+  );
+}
+
 function scopedSessionHost(
   identity: string,
   displayName: string,

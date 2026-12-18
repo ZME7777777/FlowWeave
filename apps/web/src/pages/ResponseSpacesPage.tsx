@@ -1,27 +1,20 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, Bell, Boxes, Check, ChevronDown, ChevronRight, Clock3, Folder, Hexagon, MessageSquare, Pause, Play, Plus, Search, Settings, ShieldCheck, Webhook, X } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ArrowLeft, Bell, Check, ChevronDown, ChevronRight, Clock3, Folder, Hexagon, Pause, Play, Plus, Search, Settings, ShieldCheck, Webhook, X } from 'lucide-react';
 import { ViewportPopover } from '../components/ViewportPopover';
 import { useEscapeClose } from '../components/useEscapeClose';
 import './response-spaces.css';
-import { ResponseEvidenceChain } from './ResponseEvidenceChain';
-import { initialEvidence, type IssueEvidence } from './response-evidence-mock';
-import { AgentSessionWorkbench } from '../components/agent-session/AgentSessionWorkbench';
-import { responseSessionMock } from './response-session-mock';
+import { api } from '../api/client';
+import { deploymentBasePath } from '../deploymentPath';
+import { ResponseAgentConfiguration } from './ResponseAgentConfiguration';
+import { ResponseIssueEvidence } from './ResponseIssueEvidence';
 
 type Agent = { provider: string; model: string; effort: string; prompt: string; capabilities: string[] };
-type Issue = { id: string; title: string; status: string; severity: string; version: number; count: number; service: string; sessions: string[] };
-type Trigger = { id: string; name: string; group: string; hook: string; pattern: string; enabled: boolean };
-type Space = { id: string; name: string; description: string; paused: boolean; issues: Issue[]; triggers: Trigger[]; triage: Agent; handler: Agent; concurrency: string };
-const agent = (prompt: string): Agent => ({ provider: 'OpenAI', model: 'GPT-5.2', effort: '标准', prompt, capabilities: ['日志检索', '知识库检索'] });
-const seeds: Space[] = [
-  { id: 'production', name: '生产告警', description: '订单与行情服务的异常调查、修复和恢复验证', paused: false, triage: agent('关注错误和异常重启，忽略普通运行提示。根据服务、环境和证据关联已有问题，识别影响范围变化。'), handler: { ...agent('先读取任务和问题证据，结合知识库调查根因，完成代码修复并验证。执行变更前检查最新证据。'), capabilities: ['日志检索', '知识库检索', '代码仓库'] }, concurrency: '3', triggers: [{ id: 't1', name: '订单服务告警群', group: 'oc_order_alerts', hook: '', pattern: 'ERROR|错误|异常|重启|恢复', enabled: true }, { id: 't2', name: '行情服务告警群', group: 'oc_market_alerts', hook: '', pattern: 'ERROR|错误|异常|重启|恢复', enabled: true }], issues: [
-    { id: 'ISS-001', title: '数据库连接池耗尽，订单请求超时', status: '处理中', severity: '高', version: 3, count: 126, service: 'order-service', sessions: ['根因调查与代码修复'] },
-    { id: 'ISS-002', title: '行情服务短时间内多次异常重启', status: '待处理', severity: '高', version: 3, count: 18, service: 'market-service', sessions: [] },
-    { id: 'ISS-003', title: '支付回调错误率升高', status: '观察中', severity: '中', version: 2, count: 42, service: 'payment-service', sessions: ['回调重试策略修复'] },
-  ] },
-  { id: 'staging', name: '测试环境', description: '测试环境的构建失败与运行异常', paused: true, triage: agent('识别构建失败和测试环境异常。'), handler: agent('调查失败原因并给出修复方案。'), concurrency: '2', triggers: [], issues: [] },
-];
-const capabilityNames = ['日志检索', '知识库检索', '代码仓库', '终端执行', '浏览器', '飞书文档'];
+type Issue = { id: string; recordId?: string; bindingId?: string; title: string; status: string; severity: string; version: number; count: number; service: string; sessions: string[] };
+type Trigger = { id: string; name: string; group: string; hook: string; pattern: string; enabled: boolean; webhookSecretRef?: string | null };
+type Space = { id: string; name: string; description: string; paused: boolean; rowVersion?: number; issues: Issue[]; triggers: Trigger[]; triage: Agent; handler: Agent; concurrency: string };
+type ServerEvent = { id: string; trigger_name: string; content: string; triage_state: string; source_message_id: string; received_at: string };
+const agent = (prompt: string): Agent => ({ provider: '', model: '', effort: '', prompt, capabilities: [] });
+const emptySpace: Space = { id: '', name: '', description: '', paused: true, issues: [], triggers: [], triage: agent(''), handler: agent(''), concurrency: '1' };
 
 function Choice({ label, value, options, onChange }: { label: string; value: string; options: string[]; onChange: (value: string) => void }) {
   const [open, setOpen] = useState(false);
@@ -44,63 +37,164 @@ function Dialog({ title, children, onClose }: { title: string; children: ReactNo
   return <div className="rs-backdrop" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}><div ref={root} className="rs-dialog" role="dialog" aria-modal="true" aria-label={title} onKeyDown={e => { if (e.key !== 'Tab') return; const items = [...e.currentTarget.querySelectorAll<HTMLElement>('button,input,textarea,[tabindex="0"]')].filter(el => !el.hasAttribute('disabled')); const first = items[0], last = items.at(-1); if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); } }}><header><h3>{title}</h3><button type="button" className="rs-icon" aria-label="关闭" onClick={onClose}><X size={17}/></button></header>{children}</div></div>;
 }
 
-export function ResponseSpacesPage() {
-  const [spaces, setSpaces] = useState(seeds);
-  const [evidence, setEvidence] = useState<Record<string, IssueEvidence>>(() => Object.fromEntries(seeds.flatMap(space => space.issues.map(issue => [`${space.id}:${issue.id}`, initialEvidence(issue.id, issue.title, issue.service, issue.version, space.triggers.find(t => t.name.includes(issue.service === 'market-service' ? '行情' : '订单'))?.name ?? '飞书群消息', Boolean(issue.sessions.length))]))));
-  const [spaceId, setSpaceId] = useState('production');
+export function ResponseSpacesPage({ onNavigate, sessionRoute }: {
+  onNavigate?: (path: string, replace?: boolean) => void;
+  sessionRoute?: { spaceId: string; bindingId: string };
+}) {
+  const [spaces, setSpaces] = useState<Space[]>([]);
+  const [spaceId, setSpaceId] = useState('');
   const [tab, setTab] = useState('问题库');
   const [issueId, setIssueId] = useState<string>();
-  const [session, setSession] = useState<string>();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('全部状态');
-  const [modal, setModal] = useState<'space' | 'trigger' | 'capabilities' | 'event' | 'issue-events'>();
+  const [modal, setModal] = useState<'space' | 'trigger' | 'event' | 'issue-events' | 'feishu-connection'>();
   const [eventIssueId, setEventIssueId] = useState<string>();
-  const [eventIndex, setEventIndex] = useState(0);
+  const [originalEventSource, setOriginalEventSource] = useState('');
   const [name, setName] = useState('');
   const [group, setGroup] = useState('');
   const [hook, setHook] = useState('');
   const [pattern, setPattern] = useState('');
-  const [triageDay, setTriageDay] = useState<string>();
   const [regexError, setRegexError] = useState('');
   useEffect(() => { try { new RegExp(pattern); setRegexError(''); } catch { setRegexError('正则表达式格式不正确'); } }, [pattern]);
   const [editingTrigger, setEditingTrigger] = useState<string>();
   const [settingsTab, setSettingsTab] = useState('分诊 Agent');
-  const [draftAgent, setDraftAgent] = useState<Agent>(seeds[0].triage);
-  const [draftCapabilities, setDraftCapabilities] = useState<string[]>([]);
   const [toast, setToast] = useState('');
-  const space = spaces.find(s => s.id === spaceId)!;
+  const [connectionError, setConnectionError] = useState('');
+  const [triggerSaving, setTriggerSaving] = useState(false);
+  const [serverEvents, setServerEvents] = useState<ServerEvent[]>([]);
+  const [triageSessions, setTriageSessions] = useState<Array<Record<string, unknown>>>([]);
+  const [originalEvent, setOriginalEvent] = useState<Record<string, unknown> | null>(null);
+  const [linkedIssueEvents, setLinkedIssueEvents] = useState<Array<Record<string, unknown>>>([]);
+  const [linkedEventsOffset, setLinkedEventsOffset] = useState<number | null>(null);
+  const [linkedEventsLoading, setLinkedEventsLoading] = useState(false);
+  const [feishuConnection, setFeishuConnection] = useState<{ configured: boolean; id?: string; app_id?: string; enabled?: boolean; row_version?: number; callback_path?: string; verification_configured?: boolean; encrypt_key_configured?: boolean }>({ configured: false });
+  const [feishuAppId, setFeishuAppId] = useState('');
+  const [feishuVerificationToken, setFeishuVerificationToken] = useState('');
+  const [feishuEncryptKey, setFeishuEncryptKey] = useState('');
+  const [feishuEnabled, setFeishuEnabled] = useState(true);
+  const space = spaces.find(s => s.id === spaceId) ?? emptySpace;
   const issue = space.issues.find(i => i.id === issueId);
   const update = (patch: Partial<Space>) => setSpaces(current => current.map(s => s.id === spaceId ? { ...s, ...patch } : s));
   const notify = (text: string) => setToast(text);
+  useEffect(() => {
+    let active = true;
+    void api.responseSpaces().then(rows => {
+      if (!active) return;
+      const mapped = rows.map(row => ({
+        id: row.id, name: row.name, description: '', paused: row.status !== 'ACTIVE', rowVersion: row.row_version,
+        issues: [], triggers: [], triage: agent(''), handler: agent(''), concurrency: '1',
+      }));
+      setSpaces(mapped);
+      setSpaceId(current => mapped.some(item => item.id === current) ? current : (mapped[0]?.id ?? ''));
+    }).catch(() => { if (active) setConnectionError('无法读取响应空间'); });
+    return () => { active = false; };
+  }, []);
+  const routeSpaceId = sessionRoute?.spaceId;
+  useEffect(() => {
+    if (routeSpaceId) setSpaceId(routeSpaceId);
+  }, [routeSpaceId]);
+  useEffect(() => {
+    if (!spaceId) return;
+    let active = true;
+    setFeishuConnection({ configured: false });
+    setConnectionError('');
+    void api.responseFeishuConnection(spaceId).then(value => { if (active) setFeishuConnection(value); }).catch(() => { if (active) { setFeishuConnection({ configured: false }); setConnectionError('无法读取飞书连接'); } });
+    return () => { active = false; };
+  }, [spaceId]);
+  useEffect(() => {
+    if (!spaceId) return;
+    let active = true;
+    void Promise.all([api.responseIssues(spaceId), api.responseEvents(spaceId), api.responseTriageSessions(spaceId)]).then(([issuePage, eventPage, triagePage]) => {
+      if (!active) return;
+      setSpaces(current => current.map(s => s.id !== spaceId ? s : {
+        ...s,
+        issues: issuePage.items.map(raw => ({
+          id: `ISS-${String(raw.issue_number).padStart(3, '0')}`,
+          recordId: String(raw.id ?? ''),
+          bindingId: typeof raw.primary_binding_id === 'string' ? raw.primary_binding_id : undefined,
+          title: String(raw.title ?? ''),
+          status: String(raw.status ?? 'OPEN'),
+          severity: String(raw.severity ?? 'MEDIUM'),
+          version: Number(raw.evidence_version ?? 0),
+          count: 0,
+          service: String(raw.service_key ?? 'unknown'),
+          sessions: [],
+        })),
+      }));
+      for (const raw of issuePage.items) {
+        const recordId = String(raw.id ?? '');
+        if (!recordId) continue;
+        void api.responseIssueEvents(spaceId, recordId).then(linked => {
+          if (!active) return;
+          setSpaces(current => current.map(s => s.id !== spaceId ? s : {
+            ...s,
+            issues: s.issues.map(issue => issue.recordId === recordId ? { ...issue, count: linked.total } : issue),
+          }));
+        }).catch(() => undefined);
+      }
+      setServerEvents(eventPage.items as ServerEvent[]);
+      setTriageSessions(triagePage.items);
+    }).catch(() => { if (active) setConnectionError('无法读取问题库或事件池'); });
+    return () => { active = false; };
+  }, [spaceId, space.triggers.length]);
+  useEffect(() => {
+    if (!spaceId) return;
+    let active = true;
+    void api.responseTriggers(spaceId).then(rows => {
+      if (!active) return;
+      setSpaces(current => current.map(s => s.id === spaceId ? { ...s, triggers: rows.map(t => ({ id: t.id, name: t.name, group: t.feishu_chat_id, hook: '', pattern: t.message_pattern, enabled: t.enabled, webhookSecretRef: t.bot_webhook_secret_ref })) } : s));
+    }).catch(() => { if (active) setConnectionError('无法读取触发器'); });
+    return () => { active = false; };
+  }, [spaceId]);
+  const apiOrigin = import.meta.env.VITE_API_BASE_URL || `${window.location.origin}${deploymentBasePath}`;
+  const callbackUrl = feishuConnection.callback_path ? `${apiOrigin.replace(/\/$/, '')}${feishuConnection.callback_path}` : '';
   useEffect(() => { if (!toast) return; const id = window.setTimeout(() => setToast(''), 3500); return () => window.clearTimeout(id); }, [toast]);
-  const toggle = (id: string, values: string[], setter: (values: string[]) => void) => setter(values.includes(id) ? values.filter(v => v !== id) : [...values, id]);
-  const selectSpace = (id: string) => { setSpaceId(id); setIssueId(undefined); setSession(undefined); setTab('问题库'); };
-  const openSettings = (section = '分诊 Agent') => { setSettingsTab(section); setDraftAgent(structuredClone(section === '处理 Agent' ? space.handler : space.triage)); setTab('设置'); setSession(undefined); setIssueId(undefined); };
-  const patchIssue = (patch: Partial<Issue>) => update({ issues: space.issues.map(i => i.id === issueId ? { ...i, ...patch } : i) });
-  const events = space.issues.flatMap((i, index) => [ { source: space.triggers[index % Math.max(1, space.triggers.length)]?.name ?? '已移除触发器', issue: i, text: `${i.service} · ${i.title}`, type: '错误', result: '已关联问题' }, { source: space.triggers[index % Math.max(1, space.triggers.length)]?.name ?? '已移除触发器', issue: i, text: `${i.service} · 检测到相同异常，已合并重复告警`, type: '重复告警', result: '已归并' } ]);
-  const triageDays = useMemo(() => [0, 1, 2].map(offset => { const date = new Date(); date.setUTCDate(date.getUTCDate() - offset); return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(date); }), []);
-  const preview = useMemo(() => triageDay ? responseSessionMock(space.id, `triage-${triageDay}`, `${space.name} · 分诊 Agent`, ['事件分诊'], '事件分诊', 'triage') : issue && session ? responseSessionMock(space.id, issue.id, issue.title, issue.sessions, session.split(':')[1]) : undefined, [space.id, space.name, issue, session, triageDay]);
-  const [previewRoute, setPreviewRoute] = useState<string>();
-  if (preview) return <div className="rs-shared-workbench"><AgentSessionWorkbench hostHeading={triageDay ? "分诊 Agent" : issue?.title} key={`${space.id}:${issueId}:${session}:${triageDay ?? ''}:${previewRoute ?? ''}`} gateway={preview.gateway} host={previewRoute ? { ...preview.host, bindingIdFromPathname: () => previewRoute.split('/').at(-1) } : preview.host} onReturnToSource={() => { setSession(undefined); setPreviewRoute(undefined); setIssueId(undefined); setTriageDay(undefined); setTab(triageDay ? '分诊记录' : '问题库'); }} onNavigate={path => setPreviewRoute(path)}/></div>;
+
+  const selectSpace = (id: string) => { setSpaceId(id); setIssueId(undefined); setTab('问题库'); };
+  const openSettings = (section = '分诊 Agent') => { setSettingsTab(section); setTab('设置'); setIssueId(undefined); };
+  const openBinding = (bindingId: string) => {
+    if (!spaceId || !onNavigate) return;
+    onNavigate(`/response-spaces/${encodeURIComponent(spaceId)}/conversations/${encodeURIComponent(bindingId)}`);
+  };
+  const events = serverEvents.map(event => ({
+    id: event.id,
+    source: event.trigger_name,
+    text: event.content,
+    type: event.triage_state,
+    result: event.triage_state,
+  }));
   return <section className="rs-page">
     <aside className="rs-rail"><header><b>响应空间</b><button type="button" className="rs-icon" aria-label="新建响应空间" onClick={() => { setName(''); setModal('space'); }}><Plus size={17}/></button></header><label className="rs-search"><Search size={14}/><input aria-label="搜索响应空间" placeholder="搜索响应空间" value={search} onChange={e => setSearch(e.target.value)}/></label><div className="rs-tree">{spaces.filter(s => !search || s.name.includes(search)).map(s => <button type="button" key={s.id} className={`rs-space-card ${s.id === spaceId ? 'selected' : ''}`} onClick={() => selectSpace(s.id)}><Hexagon size={20}/><span><b>{s.name}</b></span><ChevronRight size={14}/></button>)}</div><footer><ShieldCheck size={13}/><span>事件与问题按空间独立隔离</span></footer></aside>
 
-    <main className="rs-main"><header className="rs-head"><div><Hexagon size={19}/><h2>{space.name}</h2><span className={`rs-badge ${space.paused ? 'muted' : 'green'}`}>{space.paused ? '已暂停' : '运行中'}</span><span className="rs-demo">Mock</span></div><div><button type="button" className="secondary" onClick={() => { update({ paused: !space.paused }); notify(space.paused ? '已恢复自动处理' : '已暂停新的分诊与派发，事件继续接收'); }}>{space.paused ? <Play size={14}/> : <Pause size={14}/>} {space.paused ? '恢复自动处理' : '暂停自动处理'}</button><button type="button" className="rs-icon" aria-label="响应空间设置" onClick={() => openSettings()}><Settings size={17}/></button></div></header>
-    {issue ? <section className="rs-content"><div className="rs-detail-heading"><button type="button" className="rs-icon" aria-label="返回问题库" onClick={() => setIssueId(undefined)}><ArrowLeft size={16}/></button><div><small>{issue.id} · {issue.service}</small><h3>{issue.title}</h3></div><span className="rs-badge green">{issue.status}</span><button type="button" className="secondary" onClick={() => { patchIssue({ status: issue.status === '已解决' ? '待处理' : '已解决' }); }}>{issue.status === '已解决' ? '重新打开' : '标记已解决'}</button></div><div className="rs-facts"><span>严重程度 <b>{issue.severity}</b></span><span>关联事件 <button type="button" className="rs-session-link" onClick={() => { setEventIssueId(issue.id); setModal('issue-events'); }}>{issue.count}</button></span><span>处理模型 <b>{space.handler.model}</b></span><span><Folder size={14}/> 独立问题工作区</span></div><h4>处理记录</h4>{issue.sessions.map((title, index) => <button type="button" className="rs-record" key={title} onClick={() => setSession(`${issue.id}:${title}`)}><span className="rs-record-icon"><MessageSquare size={17}/></span><span><b>{title}</b><small>{index === 0 ? '已读取问题证据 · 自动派发' : '新证据触发 · 延续问题工作区'}</small></span><span className="rs-badge">{index === 0 ? issue.status : '已完成'}</span><ChevronRight size={15}/></button>)}{!issue.sessions.length && <div className="rs-empty"><Clock3 size={28}/><b>等待调度</b><p>派发后会创建独立问题工作区和处理会话。</p><button type="button" className="primary" onClick={() => { patchIssue({ sessions: ['根因调查与代码修复'], status: '处理中' }); notify('已模拟派发处理会话'); }}>模拟派发</button></div>}<ResponseEvidenceChain key={`${space.id}:${issue.id}`} issueId={issue.id} service={issue.service} source={space.triggers.find(t => t.name.includes(issue.service === 'market-service' ? '行情' : '订单'))?.name ?? '飞书群消息'} value={evidence[`${space.id}:${issue.id}`]} onChange={next => { setEvidence(current => ({ ...current, [`${space.id}:${issue.id}`]: next })); patchIssue({ version: next.entries.at(-1)!.version, count: issue.count + 1 }); }}/>
-</section>
+    <main className="rs-main">{connectionError && <p role="alert" className="rs-regex-error">{connectionError}</p>}<header className="rs-head"><div><Hexagon size={19}/><h2>{space.name || '响应空间'}</h2><span className={`rs-badge ${space.paused ? 'muted' : 'green'}`}>{space.paused ? '已暂停' : '运行中'}</span></div><div><button type="button" className="secondary" disabled={!space.rowVersion} title={space.paused ? '激活时由服务端校验 Agent 配置' : undefined} onClick={async () => { if (!space.rowVersion) return; try { const value = await api.updateResponseSpace(space.id, { name: space.name, expected_row_version: space.rowVersion, status: space.paused ? 'ACTIVE' : 'PAUSED' }); update({ paused: value.status !== 'ACTIVE', rowVersion: value.row_version }); notify(value.status === 'ACTIVE' ? '响应空间已启用' : '已暂停新的分诊与派发，事件继续接收'); } catch { notify('空间状态更新失败；请先配置并保存分诊与处理 Agent'); } }}>{space.paused ? <Play size={14}/> : <Pause size={14}/>} {space.paused ? '启用自动处理' : '暂停自动处理'}</button><button type="button" className="rs-icon" aria-label="响应空间设置" onClick={() => { setFeishuAppId(feishuConnection.app_id ?? ''); setFeishuVerificationToken(''); setFeishuEncryptKey(''); setFeishuEnabled(feishuConnection.enabled ?? true); setModal('feishu-connection'); }}><Settings size={17}/></button></div></header>
+    {issue ? <section className="rs-content"><div className="rs-detail-heading"><button type="button" className="rs-icon" aria-label="返回问题库" onClick={() => setIssueId(undefined)}><ArrowLeft size={16}/></button><div><small>{issue.id} · {issue.service}</small><h3>{issue.title}</h3></div><span className="rs-badge green">{issue.status}</span></div><div className="rs-facts"><span>严重程度 <b>{issue.severity}</b></span><span>证据版本 <b>v{issue.version}</b></span><span>关联事件 <b>{issue.count}</b></span><span><Folder size={14}/> 独立问题工作区</span></div><h4>处理会话</h4>{issue.bindingId ? <button type="button" className="secondary" onClick={() => openBinding(issue.bindingId!)}>打开处理会话</button> : <div className="rs-empty"><Clock3 size={26}/><b>等待调度</b></div>}<h4>关联事件</h4><button type="button" className="secondary" onClick={async () => { if (!issue.recordId) return; try { const result = await api.responseIssueEvents(space.id, issue.recordId); setLinkedIssueEvents(result.items); setLinkedEventsOffset(result.next_offset); setEventIssueId(issue.id); setModal('issue-events'); } catch { notify('无法读取关联事件'); } }}>查看关联事件</button>{issue.recordId && <ResponseIssueEvidence key={`${space.id}:${issue.recordId}`} spaceId={space.id} issueId={issue.recordId}/>}</section>
     : <><nav className="rs-tabs" aria-label="空间页面">{['分诊 Agent', '处理 Agent', '触发器', '问题库', '事件池', '分诊记录'].map(t => <button type="button" className={(tab === t || (tab === '设置' && settingsTab === t)) ? 'active' : ''} key={t} onClick={() => { if (t.includes('Agent')) openSettings(t); else setTab(t); }}>{t}{t === '问题库' && <span>{space.issues.length}</span>}</button>)}</nav><section className="rs-content">
-    {tab === '问题库' && <><div className="rs-toolbar"><span/><Choice label="问题状态" value={filter} options={['全部状态', '处理中', '待处理', '观察中', '已解决']} onChange={setFilter}/></div>{space.issues.length ? <div className="rs-table"><div className="rs-table-head"><span>问题</span><span>状态</span><span>版本</span><span>关联会话</span><span>关联事件</span></div>{space.issues.filter(i => filter === '全部状态' || i.status === filter).map(i => <div role="button" tabIndex={0} className="rs-table-row" key={i.id} onKeyDown={e => { if (e.target === e.currentTarget && e.key === 'Enter') setIssueId(i.id); }} onClick={() => setIssueId(i.id)}><span><b>{i.title}</b></span><span><i className={`rs-dot ${i.status === '处理中' ? 'running' : ''}`}/>{i.status}</span><span className="rs-version"><button type="button" className="rs-version-link" onClick={e => { e.stopPropagation(); setIssueId(i.id); }}><b>v{i.version}</b></button></span><span><button type="button" className="rs-session-link" disabled={!i.sessions.length} onClick={e => { e.stopPropagation(); setIssueId(i.id); setSession(`${i.id}:${i.sessions[0]}`); }}>{i.sessions[0] ?? '待创建'}</button></span><span><button type="button" className="rs-session-link" onClick={e => { e.stopPropagation(); setEventIssueId(i.id); setModal('issue-events'); }}>{i.count} 条事件</button><ChevronRight size={14}/></span></div>)}{!space.issues.some(i => filter === '全部状态' || i.status === filter) && <p className="rs-subtle">没有符合筛选的问题。</p>}</div> : <div className="rs-empty"><Hexagon size={32}/><b>等待第一个问题</b><p>配置触发器和 Agent 后，群消息将自动分诊并归集到这里。</p><button type="button" className="primary" onClick={() => openSettings()}>配置 Agent</button></div>}</>}
-    {tab === '触发器' && <><div className="rs-toolbar"><span/><button type="button" className="primary" onClick={() => { setName(''); setGroup(''); setHook(''); setPattern(''); setEditingTrigger(undefined); setModal('trigger'); }}><Plus size={14}/>新建触发器</button></div>{space.triggers.map(t => <div className="rs-trigger" key={t.id}><span className="rs-record-icon"><Webhook size={18}/></span><button type="button" className="rs-trigger-name" onClick={() => { setName(t.name); setGroup(t.group); setHook(t.hook); setPattern(t.pattern); setEditingTrigger(t.id); setModal('trigger'); }}><b>{t.name}</b><small>{t.group}</small><small className="rs-rule-preview">过滤：{t.pattern || '全部消息'}</small></button><span className="rs-badge green">{t.enabled ? '接收中' : '已停用'}</span><button type="button" className="secondary" onClick={() => update({ triggers: space.triggers.map(v => v.id === t.id ? { ...v, enabled: !v.enabled } : v) })}>{t.enabled ? '停用' : '启用'}</button></div>)}{!space.triggers.length && <div className="rs-empty"><Webhook size={30}/><b>尚未添加触发器</b><p>一个空间可接收多个飞书群的消息。</p></div>}</>}
-    {tab === '事件池' && <><div className="rs-toolbar"><span/><button type="button" className="secondary" onClick={() => { if (!space.issues.length) { notify('请先切换到生产告警空间体验模拟事件'); return; } update({ issues: space.issues.map((i, index) => index === 0 ? { ...i, count: i.count + 1 } : i) }); notify('已接收一条重复告警，关联已有问题，未新建会话'); }}><Plus size={14}/>模拟重复告警</button></div>{events.map((event, index) => <button type="button" className="rs-event" key={index} onClick={() => { setEventIndex(index); setModal('event'); }}><Bell size={15}/><span><b>{event.text}</b><small>触发器：{event.source} · 刚刚</small></span><span className="rs-badge">{event.type}</span><span className="rs-subtle">{event.result}</span><ChevronRight size={14}/></button>)}{!events.length && <div className="rs-empty"><Bell size={30}/><b>尚未收到事件</b><p>添加触发器后，接入消息会显示在这里。</p></div>}</>}
-    {tab === '分诊记录' && <>{space.issues.length ? triageDays.map((day, index) => <section className="rs-triage-day" key={day}><h4>{day}</h4><div className="rs-triage-head"><span>会话</span><span>状态</span><span>处理批次</span><span>分诊事件</span><span>关联问题</span></div><button type="button" className="rs-triage-row" onClick={() => { setPreviewRoute(undefined); setTriageDay(day); }}><span><b>事件分诊</b><small>{index === 0 ? '09:00 — 至今' : '09:00 — 23:58'}</small></span><span className="rs-badge">{index === 0 ? space.paused ? '已暂停' : '等待事件' : '已结束'}</span><span>{24 - index * 6}</span><span>{186 - index * 31}</span><span>{space.issues.length}<ChevronRight size={14}/></span></button></section>) : <div className="rs-empty"><Clock3 size={28}/><b>暂无分诊记录</b></div>}</>}
-    {tab === '设置' && <><form className="rs-settings-form" onSubmit={e => { e.preventDefault(); update(settingsTab === '分诊 Agent' ? { triage: structuredClone(draftAgent) } : { handler: structuredClone(draftAgent) }); notify(`${settingsTab}配置已保存`); }}><div><h3>{settingsTab}</h3><p className="rs-subtle">{settingsTab === '分诊 Agent' ? '串行处理事件批次' : '调度后读取问题记录，开展调查、修复和验证。'}</p></div><div className="rs-form-grid"><label>模型供应商<Choice label="模型供应商" value={draftAgent.provider} options={['OpenAI', 'Anthropic', 'DeepSeek']} onChange={provider => setDraftAgent(v => ({ ...v, provider, model: provider === 'OpenAI' ? 'GPT-5.2' : provider === 'Anthropic' ? 'Claude Sonnet 4.5' : 'DeepSeek V3.2' }))}/></label><label>模型名称<Choice label="模型名称" value={draftAgent.model} options={draftAgent.provider === 'OpenAI' ? ['GPT-5.2', 'GPT-5.1'] : draftAgent.provider === 'Anthropic' ? ['Claude Sonnet 4.5', 'Claude Opus 4.5'] : ['DeepSeek V3.2', 'DeepSeek R1']} onChange={model => setDraftAgent(v => ({ ...v, model }))}/></label><label>思考程度<Choice label="思考程度" value={draftAgent.effort} options={['低', '标准', '高']} onChange={effort => setDraftAgent(v => ({ ...v, effort }))}/></label></div><label>会话配置<div className="rs-config-line"><span className="rs-subtle">{draftAgent.capabilities.length} 项能力 · 认证随能力配置</span><button type="button" className="secondary" onClick={() => { setDraftCapabilities([...draftAgent.capabilities]); setModal('capabilities'); }}><Boxes size={14}/>配置会话</button></div></label><div className="rs-chips">{draftAgent.capabilities.map(c => <span key={c}>{c}</span>)}</div><label>{settingsTab === '分诊 Agent' ? '分诊要求' : '处理要求'}<textarea value={draftAgent.prompt} onChange={e => setDraftAgent(v => ({ ...v, prompt: e.target.value }))}/></label><footer><small>保存后用于新任务，已有会话保留原配置。</small><button type="submit" className="primary">保存配置</button></footer></form></>}
+    {tab === '问题库' && <><div className="rs-toolbar"><span/><Choice label="问题状态" value={filter} options={['全部状态', 'OPEN', 'INVESTIGATING', 'OBSERVING', 'RESOLVED', 'CLOSED']} onChange={setFilter}/></div>{space.issues.length ? <div className="rs-table"><div className="rs-table-head"><span>问题</span><span>状态</span><span>版本</span><span>关联会话</span><span>关联事件</span></div>{space.issues.filter(i => filter === '全部状态' || i.status === filter).map(i => <div role="button" tabIndex={0} className="rs-table-row" key={i.id} onKeyDown={e => { if (e.target === e.currentTarget && e.key === 'Enter') setIssueId(i.id); }} onClick={() => setIssueId(i.id)}><span><b>{i.title}</b></span><span><i className={`rs-dot ${i.status === 'INVESTIGATING' ? 'running' : ''}`}/>{i.status}</span><span className="rs-version"><button type="button" className="rs-version-link" onClick={e => { e.stopPropagation(); setIssueId(i.id); }}><b>v{i.version}</b></button></span><span><button type="button" className="rs-session-link" disabled={!i.bindingId} onClick={e => { e.stopPropagation(); if (i.bindingId) openBinding(i.bindingId); }}>{i.bindingId ? '打开处理会话' : '待调度'}</button></span><span><button type="button" className="rs-session-link" onClick={async e => { e.stopPropagation(); if (!i.recordId) return; try { const result = await api.responseIssueEvents(space.id, i.recordId); setLinkedIssueEvents(result.items); setLinkedEventsOffset(result.next_offset); setEventIssueId(i.id); setModal('issue-events'); } catch { notify('无法读取关联事件'); } }}>{i.count} 条事件</button><ChevronRight size={14}/></span></div>)}{!space.issues.some(i => filter === '全部状态' || i.status === filter) && <p className="rs-subtle">没有符合筛选的问题。</p>}</div> : <div className="rs-empty"><Hexagon size={32}/><b>等待第一个问题</b><p>配置触发器和 Agent 后，群消息将自动分诊并归集到这里。</p></div>}</>}
+    {tab === '触发器' && <><div className="rs-toolbar"><span/><button type="button" className="primary" onClick={() => { setName(''); setGroup(''); setHook(''); setPattern(''); setEditingTrigger(undefined); setModal('trigger'); }}><Plus size={14}/>新建触发器</button></div>{space.triggers.map(t => <div className="rs-trigger" key={t.id}><span className="rs-record-icon"><Webhook size={18}/></span><button type="button" className="rs-trigger-name" onClick={() => { setName(t.name); setGroup(t.group); setHook(t.hook); setPattern(t.pattern); setEditingTrigger(t.id); setModal('trigger'); }}><b>{t.name}</b><small>{t.group}</small><small className="rs-rule-preview">过滤：{t.pattern || '全部消息'}</small></button><span className="rs-badge green">{t.enabled ? '接收中' : '已停用'}</span><button type="button" className="secondary" onClick={async () => { const id = space.id; try { await api.setResponseTriggerEnabled(id, t.id, !t.enabled); setSpaces(current => current.map(item => item.id === id ? { ...item, triggers: item.triggers.map(v => v.id === t.id ? { ...v, enabled: !v.enabled } : v) } : item)); } catch { notify('触发器状态更新失败'); } }}>{t.enabled ? '停用' : '启用'}</button></div>)}{!space.triggers.length && <div className="rs-empty"><Webhook size={30}/><b>尚未添加触发器</b><p>一个空间可接收多个飞书群的消息。</p></div>}</>}
+    {tab === '事件池' && <>{events.map(event => <button type="button" className="rs-event" key={event.id} onClick={async () => { try { setOriginalEvent(await api.responseOriginalEvent(space.id, event.id)); setOriginalEventSource(event.source); setModal('event'); } catch { notify('无法读取原始事件'); } }}><Bell size={15}/><span><b>{event.text}</b><small>触发器：{event.source} · {event.id}</small></span><span className="rs-badge">{event.type}</span><span className="rs-subtle">{event.result}</span><ChevronRight size={14}/></button>)}{!events.length && <div className="rs-empty"><Bell size={30}/><b>尚未收到事件</b><p>配置飞书事件订阅和群触发器后，匹配的消息会进入事件池。</p></div>}</>}
+    {tab === '分诊记录' && <>{triageSessions.length ? <div className="rs-table"><div className="rs-table-head"><span>分诊会话</span><span>状态</span><span>处理批次</span><span>分诊事件</span><span>关联问题</span></div>{triageSessions.map(record => <div className="rs-table-row" key={String(record.id)}><span><b>{String(record.business_date)} · 分诊 Agent</b><small>段 {String(record.segment_no)}</small></span><span>{String(record.state)}</span><span>{String(record.batch_count ?? 0)}</span><span>{String(record.event_count ?? 0)}</span><span>{String(record.issue_count ?? 0)}{typeof record.binding_id === 'string' && <button type="button" className="rs-session-link" onClick={() => openBinding(String(record.binding_id))}>打开会话</button>}</span></div>)}</div> : <div className="rs-empty"><Clock3 size={28}/><b>暂无分诊记录</b></div>}</>}
+    {spaces.map(item => (['triage', 'handler'] as const).map(role => {
+      const visible = item.id === spaceId && tab === '设置' && (settingsTab === '处理 Agent' ? 'handler' : 'triage') === role;
+      return <div key={`${item.id}:${role}`} hidden={!visible}><ResponseAgentConfiguration spaceId={item.id} role={role} rowVersion={item.rowVersion} onSaved={rowVersion => setSpaces(current => current.map(value => value.id === item.id ? { ...value, rowVersion } : value))}/></div>;
+    }))}
     </section></>}
     </main>
     {toast && <div className="rs-toast" role="status"><Check size={15}/>{toast}</div>}
-    {modal === 'space' && <Dialog title="新建响应空间" onClose={() => setModal(undefined)}><form onSubmit={e => { e.preventDefault(); const id = crypto.randomUUID(); setSpaces(v => [...v, { id, name: name.trim(), description: '新建响应空间', paused: true, issues: [], triggers: [], triage: agent(''), handler: agent(''), concurrency: '3' }]); selectSpace(id); setModal(undefined); notify('空间已创建，可分别配置触发器与 Agent'); }}><label>空间名称<input required maxLength={80} value={name} onChange={e => setName(e.target.value)} placeholder="例如：基础设施告警"/></label><p className="rs-subtle">事件与问题按空间隔离，处理工作区按问题创建。</p><footer><button type="button" className="secondary" onClick={() => setModal(undefined)}>取消</button><button className="primary" disabled={!name.trim()}>创建空间</button></footer></form></Dialog>}
-    {modal === 'trigger' && <Dialog title={editingTrigger ? '编辑触发器' : '新建飞书触发器'} onClose={() => setModal(undefined)}><form onSubmit={e => { e.preventDefault(); if (regexError) return; const trigger = { id: editingTrigger ?? crypto.randomUUID(), name: name.trim(), group: group.trim(), hook, pattern, enabled: true }; update({ triggers: editingTrigger ? space.triggers.map(t => t.id === editingTrigger ? { ...trigger, enabled: t.enabled } : t) : [...space.triggers, trigger] }); setModal(undefined); notify('触发器已保存在本次预览中'); }}><label>触发器名称<input required value={name} onChange={e => setName(e.target.value)} placeholder="例如：基础设施告警群"/></label><label>飞书群 ID<input required value={group} onChange={e => setGroup(e.target.value)} placeholder="oc_…"/></label><label>机器人 Webhook<input type="password" autoComplete="off" value={hook} onChange={e => setHook(e.target.value)} placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/…"/></label><label>消息规则<input spellCheck={false} aria-invalid={Boolean(regexError)} maxLength={1000} value={pattern} onChange={e => setPattern(e.target.value)} placeholder="正则表达式，例如 ERROR|异常|重启"/></label>{regexError && <p className="rs-regex-error" role="alert">{regexError}</p>}<footer><button type="button" className="secondary" onClick={() => setModal(undefined)}>取消</button><button className="primary" disabled={!name.trim() || !group.trim() || Boolean(regexError)}>保存触发器</button></footer></form></Dialog>}
-    {modal === 'capabilities' && <Dialog title="会话配置" onClose={() => setModal(undefined)}><p className="rs-subtle">选择此 Agent 可用的能力。以下为演示能力。</p><div className="rs-capabilities">{capabilityNames.map(c => <label key={c}><input type="checkbox" checked={draftCapabilities.includes(c)} onChange={() => toggle(c, draftCapabilities, setDraftCapabilities)}/><Boxes size={16}/><span>{c}</span></label>)}</div><footer><button type="button" className="secondary" onClick={() => setModal(undefined)}>取消</button><button type="button" className="primary" onClick={() => { setDraftAgent(v => ({ ...v, capabilities: draftCapabilities })); setModal(undefined); notify('已更新演示会话配置'); }}>确定</button></footer></Dialog>}
-    {modal === 'issue-events' && eventIssueId && <Dialog title="关联事件" onClose={() => setModal(undefined)}><div className="rs-original-events">{evidence[`${space.id}:${eventIssueId}`].entries.map(entry => <details key={entry.id}><summary><span>{entry.title}</span><small>{entry.source} · {entry.time}</small></summary><small>{entry.id} · v{entry.version}</small><pre>{entry.raw}</pre></details>)}</div></Dialog>}
-    {modal === 'event' && events[eventIndex] && <Dialog title="事件详情" onClose={() => setModal(undefined)}><div className="rs-event-detail"><span className="rs-badge">{events[eventIndex].type}</span><pre className="rs-raw-event">{events[eventIndex].text}</pre><small>来源：{events[eventIndex].source}</small><h4>分诊结果</h4><p>该消息与已有问题的服务、环境及异常特征一致，已关联，未重复创建会话。</p><button type="button" className="secondary" onClick={() => { setIssueId(events[eventIndex].issue.id); setModal(undefined); }}>查看关联问题 · {events[eventIndex].issue.id}</button></div></Dialog>}
+    {modal === 'space' && <Dialog title="新建响应空间" onClose={() => setModal(undefined)}><form onSubmit={async e => { e.preventDefault(); try { const row = await api.createResponseSpace(name.trim()); const created: Space = { id: row.id, name: row.name, description: '', paused: true, rowVersion: row.row_version, issues: [], triggers: [], triage: agent(''), handler: agent(''), concurrency: '1' }; setSpaces(current => [...current, created]); selectSpace(row.id); setModal(undefined); notify('空间已创建'); } catch { notify('空间创建失败'); } }}><label>空间名称<input required maxLength={80} value={name} onChange={e => setName(e.target.value)} placeholder="例如：基础设施告警"/></label><p className="rs-subtle">事件与问题按空间隔离，处理工作区按问题创建。</p><footer><button type="button" className="secondary" onClick={() => setModal(undefined)}>取消</button><button className="primary" disabled={!name.trim()}>创建空间</button></footer></form></Dialog>}
+    {modal === 'trigger' && <Dialog title={editingTrigger ? '编辑触发器' : '新建飞书触发器'} onClose={() => setModal(undefined)}><form onSubmit={async e => { e.preventDefault(); if (regexError || triggerSaving) return; setTriggerSaving(true); try { let secretRef: string | null = space.triggers.find(t => t.id === editingTrigger)?.webhookSecretRef ?? null; if (hook.trim()) secretRef = (await api.createResponseWebhookSecret(space.id, hook.trim())).id; const body = { name: name.trim(), feishu_chat_id: group.trim(), bot_webhook_secret_ref: secretRef, message_pattern: pattern }; if (editingTrigger) await api.updateResponseTrigger(space.id, editingTrigger, body); else await api.createResponseTrigger(space.id, body); const rows = await api.responseTriggers(space.id); update({ triggers: rows.map(t => ({ id: t.id, name: t.name, group: t.feishu_chat_id, hook: '', pattern: t.message_pattern, enabled: t.enabled, webhookSecretRef: t.bot_webhook_secret_ref })) }); setModal(undefined); notify('触发器已保存'); } catch { notify('触发器保存失败；请确认 Webhook Secret 后重试'); } finally { setTriggerSaving(false); } }}><label>触发器名称<input required value={name} onChange={e => setName(e.target.value)} placeholder="例如：基础设施告警群"/></label><label>飞书群 ID<input required value={group} onChange={e => setGroup(e.target.value)} placeholder="oc_…"/></label><label>机器人 Webhook<input type="password" autoComplete="new-password" value={hook} onChange={e => setHook(e.target.value)} placeholder={space.triggers.find(t => t.id === editingTrigger)?.webhookSecretRef ? '已配置，留空保持不变' : 'https://open.feishu.cn/open-apis/bot/v2/hook/…'}/></label><label>消息规则<input spellCheck={false} aria-invalid={Boolean(regexError)} maxLength={1000} value={pattern} onChange={e => setPattern(e.target.value)} placeholder="正则表达式，例如 ERROR|异常|重启"/></label>{regexError && <p className="rs-regex-error" role="alert">{regexError}</p>}<footer><button type="button" className="secondary" onClick={() => setModal(undefined)}>取消</button><button className="primary" disabled={triggerSaving || !name.trim() || !group.trim() || Boolean(regexError)}>{triggerSaving ? '保存中…' : '保存触发器'}</button></footer></form></Dialog>}
+
+    {modal === 'feishu-connection' && <Dialog title="飞书事件订阅" onClose={() => setModal(undefined)}><form onSubmit={async e => { e.preventDefault(); try { const value = await api.saveResponseFeishuConnection(spaceId, { app_id: feishuAppId.trim(), ...(feishuVerificationToken ? { verification_token: feishuVerificationToken } : {}), ...(feishuEncryptKey ? { encrypt_key: feishuEncryptKey } : {}), enabled: feishuEnabled, expected_row_version: feishuConnection.row_version ?? 0 }); setFeishuConnection(value); setFeishuVerificationToken(''); setFeishuEncryptKey(''); setModal(undefined); notify('飞书事件订阅配置已保存'); } catch { notify('飞书连接保存失败，请检查 App ID、凭据和版本号'); } }}><label>飞书应用 App ID<input required value={feishuAppId} onChange={e => setFeishuAppId(e.target.value)} placeholder="cli_…"/></label><label>Verification Token<input type="password" autoComplete="new-password" value={feishuVerificationToken} onChange={e => setFeishuVerificationToken(e.target.value)} placeholder={feishuConnection.verification_configured ? '已配置，留空保持不变' : '飞书事件订阅校验令牌'}/></label><label>Encrypt Key<input type="password" autoComplete="new-password" value={feishuEncryptKey} onChange={e => setFeishuEncryptKey(e.target.value)} placeholder={feishuConnection.encrypt_key_configured ? '已配置，留空保持不变' : '飞书事件加密密钥'}/></label>{callbackUrl && <label>事件回调地址<input readOnly value={callbackUrl}/></label>}<label className="rs-inline-check"><input type="checkbox" checked={feishuEnabled} onChange={e => setFeishuEnabled(e.target.checked)}/>启用事件接收</label><p className="rs-subtle">在飞书开放平台启用 im.message.receive_v1，并将回调地址配置到事件订阅。密钥仅写入，不会再次回显。</p><footer><button type="button" className="secondary" onClick={() => setModal(undefined)}>取消</button><button className="primary" disabled={!feishuAppId.trim() || (!feishuConnection.configured && (!feishuVerificationToken || !feishuEncryptKey))}>保存连接</button></footer></form></Dialog>}
+    {modal === 'issue-events' && eventIssueId && <Dialog title="关联事件" onClose={() => setModal(undefined)}><div className="rs-original-events">{linkedIssueEvents.map(item => <details key={String(item.id)}><summary><span>{String(item.content ?? '')}</span><small>{String(item.source_message_id ?? item.id)} · {String(item.triage_state ?? '')}</small></summary><button type="button" className="secondary" onClick={async () => { try { const raw = await api.responseOriginalEvent(space.id, String(item.id)); setOriginalEvent(raw); setOriginalEventSource(space.triggers.find(trigger => trigger.id === String(item.trigger_id))?.name ?? '关联事件'); setModal('event'); } catch { notify('原始事件读取失败'); } }}>查看原始事件</button></details>)}{!linkedIssueEvents.length && <p className="rs-subtle">该问题还没有关联事件。</p>}{linkedEventsOffset !== null && <button type="button" className="secondary" disabled={linkedEventsLoading} onClick={async () => {
+      const selected = space.issues.find(item => item.id === eventIssueId);
+      if (!selected?.recordId || linkedEventsLoading) return;
+      setLinkedEventsLoading(true);
+      try {
+        const result = await api.responseIssueEvents(space.id, selected.recordId, linkedEventsOffset);
+        setLinkedIssueEvents(current => [...current, ...result.items.filter(item => !current.some(existing => existing.id === item.id))]);
+        setLinkedEventsOffset(result.next_offset);
+      } catch { notify('关联事件加载失败'); }
+      finally { setLinkedEventsLoading(false); }
+    }}>{linkedEventsLoading ? '加载中…' : '加载更多'}</button>}</div></Dialog>}
+    {modal === 'event' && originalEvent && <Dialog title="原始事件" onClose={() => { setModal(undefined); setOriginalEvent(null); }}><div className="rs-event-detail"><span className="rs-badge">原始消息</span><small>来源：{originalEventSource}</small><pre className="rs-raw-event">{JSON.stringify(originalEvent?.original_payload ?? {}, null, 2)}</pre></div></Dialog>}
   </section>;
 }
