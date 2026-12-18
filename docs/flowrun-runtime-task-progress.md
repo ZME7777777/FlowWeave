@@ -280,6 +280,10 @@ ENV-PUBLISH-01D 在 Setup／Runtime 正式启动命令中显式清空继承 entr
 
 新增调用方持有认证客户端的固定CLI入池传输，事件不能指定目的空间；禁止重定向，成功确认必须含同空间与事件ID。5项传输测试与队列/收集周期组合13 passed，Ruff通过。认证客户端配置、Provider/Worker监听部署与真实群验收仍未完成。
 
+### RESP-CLI-12 入队前可信群范围过滤 — DONE
+
+收集周期增加调用方可信群白名单，在持久化前跳过无关群，防止其他群的NO_ENABLED_TRIGGER阻断目标空间投递；空白名单拒绝启动。新增两项回归，收集/HTTP/确认15 passed。白名单必须由受管配置提供；专用收集授权、Provider/Worker集成及真实群验收尚未完成。
+
 ### RESP-06B2 原生分诊会话执行 — READY
 
 前置限制：Agent Workspace service._relative_root/_host_root只接受platform-default，不能安全创建响应空间/问题专属Runtime；需先扩展正式Provider宿主与授权/恢复边界。不得用默认共享Runtime代替空间隔离。解锁后接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。

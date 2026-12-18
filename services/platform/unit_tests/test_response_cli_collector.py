@@ -91,3 +91,50 @@ def test_acknowledged_count_includes_live_events(tmp_path):
     assert not result.deferred
     assert spool.pending() == []
     spool.close()
+
+
+def test_unrelated_group_does_not_block_authorized_group(tmp_path):
+    spool = CliSpool(tmp_path / "spool.sqlite")
+    delivered = []
+
+    def consume(_, receive, stop, **kwargs):
+        receive({**sample(), "chat_id": "oc_other", "message_id": "om_other"})
+        receive(sample())
+        return ListenerResult(True, 2, 0, "EXITED")
+
+    def deliver(event):
+        delivered.append(event)
+        return {"accepted": True}
+
+    with patch("flowweave.modules.response_spaces.infrastructure.cli_collector.consume", consume):
+        result = collect_cycle(
+            ["authorized-exec"],
+            spool,
+            deliver,
+            threading.Event(),
+            allowed_chat_ids=frozenset({"oc_test"}),
+        )
+    assert result.acknowledged == 1
+    assert len(delivered) == 1
+    assert delivered[0]["chat_id"] == "oc_test"
+    assert spool.pending() == []
+    spool.close()
+
+
+def test_empty_allowlist_cannot_enable_unscoped_listener(tmp_path):
+    import pytest
+
+    spool = CliSpool(tmp_path / "spool.sqlite")
+    with patch(
+        "flowweave.modules.response_spaces.infrastructure.cli_collector.consume"
+    ) as listener:
+        with pytest.raises(ValueError, match="allowlist"):
+            collect_cycle(
+                ["authorized-exec"],
+                spool,
+                lambda _: {},
+                threading.Event(),
+                allowed_chat_ids=frozenset(),
+            )
+    listener.assert_not_called()
+    spool.close()

@@ -46,7 +46,16 @@ def collect_cycle(
     stop: threading.Event,
     *,
     timeout_seconds: int = 60,
+    allowed_chat_ids: frozenset[str] | None = None,
 ) -> CollectionResult:
+    if allowed_chat_ids is not None and (
+        not allowed_chat_ids
+        or any(
+            not isinstance(value, str) or not value.startswith("oc_") or len(value) > 200
+            for value in allowed_chat_ids
+        )
+    ):
+        raise ValueError("Invalid trusted chat allowlist")
     acknowledged = 0
     # Flush all pending pages before reconnecting; never grow an unbounded
     # backlog merely because the remote destination is currently unavailable.
@@ -64,6 +73,12 @@ def collect_cycle(
 
     def persist(event: dict[str, Any]) -> None:
         nonlocal acknowledged, delivery_deferred
+        # The application event stream can contain unrelated groups. Scope
+        # filtering happens before queueing so an unrelated group cannot block
+        # every later delivery with NO_ENABLED_TRIGGER. This allowlist must
+        # come from the authenticated stored listener binding, never the event.
+        if allowed_chat_ids is not None and event.get("chat_id") not in allowed_chat_ids:
+            return
         spool.append(source_identity(event), canonical_event(event))
         # Delivery occurs only after the durable write. Any transient failure
         # retains the row for the next attempt; it cannot lose the event.
