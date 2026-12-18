@@ -143,7 +143,10 @@ class RuntimeProviderSpec(_StrictModel):
     runtime_allocation_relative: str | None = Field(
         default=None,
         max_length=500,
-        pattern=r"^\.(?:flow-run-runtimes/[0-9a-f]{32}/[0-9a-f-]{36}|agent-workspaces/platform-default)$",
+        pattern=(
+            r"^\.(?:flow-run-runtimes/[0-9a-f]{32}/[0-9a-f-]{36}|"
+            r"agent-workspaces/(?:platform-default|response-spaces))$"
+        ),
     )
     runtime_secret_reference_id: UUID | None = None
     project_flow_run_id: UUID | None = None
