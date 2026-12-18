@@ -1,3 +1,4 @@
+import hashlib
 from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -74,7 +75,9 @@ def test_service_builds_owned_queue_and_closes_it_after_supervisor(tmp_path):
         )
     with pytest.raises(sqlite3.ProgrammingError):
         captured[0].pending()
-    spool = CliSpool(tmp_path / OWNER / SPACE / "events.sqlite3")
+    spool = CliSpool(
+        tmp_path / OWNER / SPACE / hashlib.sha256(b"cli_app").hexdigest() / "events.sqlite3"
+    )
     try:
         assert spool.pending()[0]["payload"]["message_id"] == "source"
     finally:
@@ -221,3 +224,42 @@ def test_report_failure_cannot_release_subscription_before_source_is_fenced(tmp_
         )
     assert order == ["locked", "pending", "confirmed", "unlocked"]
     report.assert_called_once()
+
+
+def test_rebound_app_never_opens_previous_application_queue(tmp_path):
+    import threading
+
+    tmp_path.chmod(0o700)
+    binding = SimpleNamespace(owner_user_id=OWNER, space_id=SPACE, chat_ids=frozenset({"oc_test"}))
+    previous = tmp_path / OWNER / SPACE / hashlib.sha256(b"cli_previous").hexdigest()
+    previous.mkdir(parents=True, mode=0o700)
+    for path in (tmp_path / OWNER, tmp_path / OWNER / SPACE):
+        path.chmod(0o700)
+    old = CliSpool(previous / "events.sqlite3")
+    old.append("old-source", {"message_id": "old-message"})
+    old.close()
+
+    def inspect(prefix, destinations, stop, **kwargs):
+        assert destinations[0].spool.pending() == []
+
+    with (
+        patch(PREFIX + "bindings_for_application", return_value=(binding,)),
+        patch(PREFIX + "subscription_lease", return_value=nullcontext(True)),
+        patch(PREFIX + "supervise", side_effect=inspect),
+    ):
+        assert run_collector(
+            lambda: nullcontext(Mock()),
+            Mock(),
+            execution_prefix=["authorized-source"],
+            app_id="cli_new",
+            manager_scope="manager",
+            spool_root=tmp_path,
+            stop=threading.Event(),
+            report=Mock(),
+            confirm_source_stopped=lambda: True,
+        )
+    old = CliSpool(previous / "events.sqlite3")
+    try:
+        assert old.pending()[0]["payload"]["message_id"] == "old-message"
+    finally:
+        old.close()

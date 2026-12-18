@@ -5,6 +5,7 @@ The Worker owns cancellation and the dedicated lease engine. No credentials or
 caller-selected event destinations are accepted from incoming source payloads.
 """
 
+import hashlib
 import threading
 from collections.abc import Callable, Sequence
 from contextlib import ExitStack
@@ -49,6 +50,9 @@ def run_collector(
         or any(not isinstance(part, str) or not part or "\x00" in part for part in execution_prefix)
     ):
         raise ValueError("Collector requires a valid authorized execution argument vector")
+    if not isinstance(app_id, str) or not app_id.startswith("cli_") or len(app_id) > 120:
+        raise ValueError("Collector requires a verified application identity")
+    application_queue = hashlib.sha256(app_id.encode()).hexdigest()
     if not spool_root.is_absolute() or spool_root.is_symlink() or not spool_root.is_dir():
         raise ValueError("Collector requires an existing private persistent root")
     if spool_root.stat().st_mode & 0o077:
@@ -70,7 +74,7 @@ def run_collector(
                 owner = str(UUID(binding.owner_user_id))
                 space = str(UUID(binding.space_id))
                 directory = spool_root
-                for segment in (owner, space):
+                for segment in (owner, space, application_queue):
                     directory = directory / segment
                     directory.mkdir(mode=0o700, exist_ok=True)
                     if directory.is_symlink() or not directory.is_dir():
