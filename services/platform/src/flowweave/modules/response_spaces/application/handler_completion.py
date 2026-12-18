@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from flowweave.modules.response_spaces.application import handler_authorization
 from flowweave.modules.response_spaces.infrastructure.models import ResponseIssue, ResponseIssueWork
+from flowweave.modules.tasks.application.service import enqueue
 from flowweave.shared.database import now
 from flowweave.shared.errors import DomainError
 
@@ -45,6 +46,13 @@ def complete_work(db: Session, token: str) -> dict:
     # Completion concerns business evaluation, not native execution readiness.
     # Keep the task active until a formal native-state reconciliation closes it.
     grant.revoked_at = now()
+    enqueue(
+        db,
+        task_type="POLL_RESPONSE_HANDLER",
+        aggregate_type="RESPONSE_ISSUE_WORK",
+        aggregate_id=work.id,
+        idempotency_key=f"response-handler-poll:{work.id}",
+    )
     db.flush()
     return {
         "work_id": work.id,

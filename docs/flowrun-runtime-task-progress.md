@@ -476,6 +476,10 @@ Worker启动和周期扫描ACTIVE空间未评估问题，排除已有活动/UNKN
 
 处理MCP新增完成工具，校验任务冻结证据已连续交付后只推进该任务目标关注水位；期间新增变化保留待处理。撤销本轮grant但保留任务RUNNING门禁，不能把业务完成冒充原生停止。8项完成/上下文测试通过，Ruff通过。原生终态收口任务尚未接入，后续处理及真实群端到端验收未完成。
 
+### RESP-HANDLER-18 Worker原生处理收口 — DONE
+
+处理完成回执同事务enqueue POLL_RESPONSE_HANDLER；Worker按属主读取正式readiness，运行/暂停/未知保持门禁，idle/finished才完成任务，error进入失败记录。原生读取在行锁外，回写复核原Binding避免迟到观察释放新身份。9项收口/完成回归通过，Ruff通过；尚未真实数据库/Runtime及群端到端验收。
+
 ### RESP-06B2 原生分诊会话执行 — READY
 
 前置限制：Agent Workspace service._relative_root/_host_root只接受platform-default，不能安全创建响应空间/问题专属Runtime；需先扩展正式Provider宿主与授权/恢复边界。不得用默认共享Runtime代替空间隔离。解锁后接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。

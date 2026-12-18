@@ -33,7 +33,10 @@ def test_newer_evidence_remains_pending_and_native_fence_stays_active():
         row_version=1,
     )
     db.scalar.side_effect = [work, issue]
-    with patch(PREFIX + "handler_authorization.authenticate", return_value=grant):
+    with (
+        patch(PREFIX + "handler_authorization.authenticate", return_value=grant),
+        patch(PREFIX + "enqueue"),
+    ):
         result = complete_work(db, "token")
     assert issue.reviewed_attention_version == 2
     assert result["has_pending_updates"] is True
@@ -50,7 +53,10 @@ def test_undelivered_evidence_cannot_be_acknowledged(delivered, upper):
         state="RUNNING", target_evidence_version=upper, delivered_evidence_version=delivered
     )
     db.scalar.return_value = work
-    with patch(PREFIX + "handler_authorization.authenticate", return_value=grant):
+    with (
+        patch(PREFIX + "handler_authorization.authenticate", return_value=grant),
+        patch(PREFIX + "enqueue"),
+    ):
         with pytest.raises(DomainError) as error:
             complete_work(db, "token")
     assert error.value.code == "RESPONSE_WORK_EVIDENCE_INCOMPLETE"
