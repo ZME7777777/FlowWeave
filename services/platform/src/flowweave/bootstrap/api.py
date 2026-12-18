@@ -75,6 +75,12 @@ from flowweave.modules.response_spaces.presentation.ingest import (
 )
 from flowweave.modules.response_spaces.presentation.issues import router as response_issues_router
 from flowweave.modules.response_spaces.presentation.spaces import router as response_spaces_router
+from flowweave.modules.response_spaces.presentation.tools_mcp import (
+    MCP_PATH as RESPONSE_MCP_PATH,
+)
+from flowweave.modules.response_spaces.presentation.tools_mcp import (
+    router as response_tools_router,
+)
 from flowweave.modules.response_spaces.presentation.triage import router as response_triage_router
 from flowweave.modules.response_spaces.presentation.triggers import (
     router as response_space_triggers_router,
@@ -269,6 +275,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             and request.url.path.startswith("/api/v1/")
             and request.url.path
             not in {
+                RESPONSE_MCP_PATH,
                 MCP_PATH,
                 CASE_MCP_PATH,
                 CASE_FLOW_TOOL_CONTRACT.path,
@@ -299,6 +306,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             or case_artifact_request
             or request.url.path
             in {
+                RESPONSE_MCP_PATH,
                 MCP_PATH,
                 CASE_MCP_PATH,
                 CASE_FLOW_TOOL_CONTRACT.path,
@@ -576,6 +584,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_api_route("/health/ready", readiness, methods=["GET"])
     app.add_api_route("/health", health, methods=["GET"])
     app.add_api_route("/metrics", metrics, methods=["GET"])
+    app.include_router(response_tools_router)
     app.include_router(response_callback_router, prefix="/api/v1")
     app.include_router(users_router, prefix="/api/v1")
     app.include_router(admin_control_router)
