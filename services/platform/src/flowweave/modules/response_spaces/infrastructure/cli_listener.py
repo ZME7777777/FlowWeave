@@ -159,4 +159,9 @@ def consume(
             raise RuntimeError("CLI listener did not stop gracefully") from None
         for thread in threads:
             thread.join(timeout=1)
+    if reason == "EXITED":
+        if not ready:
+            reason = "STARTUP_FAILED"
+        elif process.returncode != 0:
+            reason = "PROCESS_FAILED"
     return ListenerResult(ready, received, process.returncode, reason)

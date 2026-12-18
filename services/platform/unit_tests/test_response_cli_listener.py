@@ -74,6 +74,7 @@ def test_nonzero_startup_preserved(tmp_path):
     assert result.ready is False
     assert result.received == 0
     assert result.exit_code == 2
+    assert result.reason == "STARTUP_FAILED"
 
 
 def test_invalid_utf8_does_not_silently_finish(tmp_path):
@@ -123,3 +124,22 @@ def test_missing_startup_marker_times_out(tmp_path):
     )
     assert result.reason == "STARTUP_TIMEOUT"
     assert result.ready is False
+
+
+def test_nonzero_exit_after_ready_is_process_failure(tmp_path):
+    argv = runner(
+        tmp_path,
+        f"import sys\nprint({READY!r}, file=sys.stderr, flush=True)\nsys.exit(4)\n",
+    )
+    result = consume(argv, lambda _: None, threading.Event(), startup_seconds=2)
+    assert result.ready is True
+    assert result.exit_code == 4
+    assert result.reason == "PROCESS_FAILED"
+
+
+def test_clean_exit_without_ready_is_not_successful_startup(tmp_path):
+    argv = runner(tmp_path, "pass\n")
+    result = consume(argv, lambda _: None, threading.Event(), startup_seconds=2)
+    assert result.ready is False
+    assert result.exit_code == 0
+    assert result.reason == "STARTUP_FAILED"
