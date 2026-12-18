@@ -20,6 +20,10 @@ from flowweave.modules.response_spaces.infrastructure.cli_events import parse_cl
 READY = "[event] ready event_key=im.message.receive_v1"
 
 
+class ConsumerShutdownUnconfirmed(Exception):
+    """The consumer may still be alive; automatic restart would duplicate it."""
+
+
 @dataclass(frozen=True)
 class ListenerResult:
     ready: bool
@@ -156,7 +160,7 @@ def consume(
             process.wait(timeout=10)
         except subprocess.TimeoutExpired:
             # Do not SIGKILL subscription consumers: cleanup must run.
-            raise RuntimeError("CLI listener did not stop gracefully") from None
+            raise ConsumerShutdownUnconfirmed("CLI listener did not stop gracefully") from None
         for thread in threads:
             thread.join(timeout=1)
     if reason == "EXITED":

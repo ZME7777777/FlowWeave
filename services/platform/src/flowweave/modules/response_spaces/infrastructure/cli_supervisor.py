@@ -11,6 +11,9 @@ from flowweave.modules.response_spaces.infrastructure.cli_fanout import (
     SpaceDestination,
     collect_terminal_cycle,
 )
+from flowweave.modules.response_spaces.infrastructure.cli_listener import (
+    ConsumerShutdownUnconfirmed,
+)
 
 
 def supervise(
@@ -35,6 +38,11 @@ def supervise(
             result = collect_terminal_cycle(
                 execution_prefix, destinations, stop, timeout_seconds=timeout_seconds
             )
+        except ConsumerShutdownUnconfirmed:
+            report({"state": "FAILED", "code": "RESPONSE_COLLECTOR_SHUTDOWN_UNCONFIRMED"})
+            # Do not retry a possibly live native subscriber. The owning
+            # lifecycle must physically fence it before releasing its lease.
+            raise
         except (OSError, RuntimeError):
             # Never report subprocess stderr, message bodies or credential data.
             report({"state": "FAILED", "code": "RESPONSE_COLLECTOR_CYCLE_FAILED"})

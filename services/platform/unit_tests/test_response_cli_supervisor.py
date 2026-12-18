@@ -124,3 +124,24 @@ def test_contended_subscription_never_starts_consumer():
             report=Mock(),
         )
     consumer.assert_not_called()
+
+
+def test_unconfirmed_shutdown_is_fatal_and_never_restarts_consumer():
+    from flowweave.modules.response_spaces.infrastructure.cli_listener import (
+        ConsumerShutdownUnconfirmed,
+    )
+
+    stop = Mock()
+    stop.is_set.return_value = False
+    report = Mock()
+    with patch(
+        PREFIX + "collect_terminal_cycle", side_effect=ConsumerShutdownUnconfirmed("private")
+    ) as cycle:
+        with pytest.raises(ConsumerShutdownUnconfirmed):
+            supervise(["authorized-exec"], (Mock(),), stop, report=report)
+    cycle.assert_called_once()
+    stop.wait.assert_not_called()
+    assert report.call_args.args[0] == {
+        "state": "FAILED",
+        "code": "RESPONSE_COLLECTOR_SHUTDOWN_UNCONFIRMED",
+    }
