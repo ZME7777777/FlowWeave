@@ -64,6 +64,7 @@ from flowweave.modules.personal_assistant.presentation.router import (
 from flowweave.modules.response_spaces.presentation.ingest import (
     router as response_space_ingest_router,
 )
+from flowweave.modules.response_spaces.presentation.spaces import router as response_spaces_router
 from flowweave.modules.response_spaces.presentation.triggers import (
     router as response_space_triggers_router,
 )
@@ -589,6 +590,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         event_automations_router,
         providers_router,
         personal_assistant_router,
+        response_spaces_router,
         response_space_triggers_router,
         response_space_ingest_router,
         flows_router,
