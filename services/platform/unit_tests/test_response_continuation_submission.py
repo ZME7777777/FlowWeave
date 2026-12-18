@@ -98,3 +98,28 @@ def test_cleanup_failure_preserves_original_ambiguous_outcome():
         with pytest.raises(DomainError) as failure:
             submit(db)
     assert failure.value is original
+
+
+def test_handler_submission_has_independent_durable_identity():
+    db = Mock()
+    with (
+        patch(
+            PREFIX + "message_submissions.status",
+            return_value={
+                "phase": "DELIVERED",
+                "event_id": "handler-event",
+            },
+        ) as status,
+        patch(PREFIX + "conversations.message") as send,
+    ):
+        result = submit_continuation(
+            lambda: nullcontext(db),
+            workspace_id="workspace",
+            binding_id="binding",
+            batch_id="work",
+            content="task id",
+            submission_namespace="response-handler-continuation",
+        )
+    status.assert_called_once_with(db, "binding", "response-handler-continuation:work")
+    assert result["cursor"] == "handler-event"
+    send.assert_not_called()

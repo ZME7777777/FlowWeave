@@ -39,8 +39,24 @@ def dispatch_initial_work(db: Session, work_id: str) -> dict:
         raise DomainError("RESPONSE_WORK_DISPATCH_STATE", "处理任务状态不允许派发", 409)
     if item.status in {"CLOSED", "MERGED", "RESOLVED"}:
         raise DomainError("RESPONSE_ISSUE_NOT_PROCESSABLE", "问题当前不可自动处理", 409)
-    if work.state == "PENDING" and item.primary_binding_id:
-        raise DomainError("RESPONSE_HANDLER_CONTINUATION_REQUIRED", "既有处理会话需走继续流程", 409)
+    if item.primary_binding_id:
+        # The earliest intent owns bootstrap even after reserving its Binding.
+        first_id = db.scalar(
+            select(ResponseIssueWork.id)
+            .where(
+                ResponseIssueWork.owner_user_id == owner,
+                ResponseIssueWork.space_id == work.space_id,
+                ResponseIssueWork.issue_id == item.id,
+            )
+            .order_by(ResponseIssueWork.target_attention_version)
+            .limit(1)
+        )
+        if first_id != work.id:
+            from flowweave.modules.response_spaces.application.handler_continuation import (
+                dispatch_continuation,
+            )
+
+            return dispatch_continuation(db, work_id)
     if work.state == "DISPATCHING" and (
         not work.binding_id or work.binding_id != item.primary_binding_id
     ):

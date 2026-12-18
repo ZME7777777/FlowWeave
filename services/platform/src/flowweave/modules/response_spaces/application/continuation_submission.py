@@ -21,13 +21,19 @@ def submit_continuation(
     binding_id: str,
     batch_id: str,
     content: str,
+    submission_namespace: str = "response-triage-continuation",
 ) -> dict[str, Any]:
     """Caller must first persist batch scope and update the idle native grant.
 
     Uses a stable submission identity and independently committed fence. Never
     retries an irreversible append merely because its HTTP result was lost.
     """
-    submission_id = f"response-triage-continuation:{batch_id}"
+    if submission_namespace not in {
+        "response-triage-continuation",
+        "response-handler-continuation",
+    }:
+        raise ValueError("Unsupported response submission namespace")
+    submission_id = f"{submission_namespace}:{batch_id}"
     with sessions() as db:
         try:
             state = message_submissions.status(db, binding_id, submission_id)
