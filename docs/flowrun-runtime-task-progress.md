@@ -472,6 +472,10 @@ Worker启动和周期扫描ACTIVE空间未评估问题，排除已有活动/UNKN
 
 处理Agent分页读取证据时，在任务行锁下按实际返回版本推进连续交付水位；跳页不推进，未超过任务冻结上界。MCP证据读取改用mutation事务持久化交付，0229新增水位并拒绝降级丢失已有交付记录。20项上下文/连续范围回归通过，Ruff通过；完成回执、真实DB/Runtime和全链验收仍未完成。
 
+### RESP-HANDLER-17 原生工具评估完成回执 — DONE
+
+处理MCP新增完成工具，校验任务冻结证据已连续交付后只推进该任务目标关注水位；期间新增变化保留待处理。撤销本轮grant但保留任务RUNNING门禁，不能把业务完成冒充原生停止。8项完成/上下文测试通过，Ruff通过。原生终态收口任务尚未接入，后续处理及真实群端到端验收未完成。
+
 ### RESP-06B2 原生分诊会话执行 — READY
 
 前置限制：Agent Workspace service._relative_root/_host_root只接受platform-default，不能安全创建响应空间/问题专属Runtime；需先扩展正式Provider宿主与授权/恢复边界。不得用默认共享Runtime代替空间隔离。解锁后接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。

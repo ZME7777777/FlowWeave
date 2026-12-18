@@ -8,7 +8,11 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from flowweave.modules.response_spaces.application import handler_authorization, handler_context
+from flowweave.modules.response_spaces.application import (
+    handler_authorization,
+    handler_completion,
+    handler_context,
+)
 from flowweave.modules.users.application.security import tenant_user
 from flowweave.shared.http import get_container, run_blocking_history, run_blocking_mutation
 
@@ -28,6 +32,15 @@ TOOL = {
     "name": "read_response_issue",
     "description": "Read the assigned processing task and its issue evidence by ID.",
     "inputSchema": HandlerReadArguments.model_json_schema(),
+}
+
+
+COMPLETE_TOOL = {
+    "name": "complete_response_work",
+    "description": (
+        "Confirm evaluation of all evidence in this assignment; newer evidence stays pending."
+    ),
+    "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
 }
 
 
@@ -84,25 +97,33 @@ async def handle(request: Request) -> Response:
     if method == "ping":
         return reply(identity, {})
     if method == "tools/list":
-        return reply(identity, {"tools": [TOOL]})
+        return reply(identity, {"tools": [TOOL, COMPLETE_TOOL]})
     params = message.get("params", {})
     if (
         method != "tools/call"
         or not isinstance(params, dict)
-        or params.get("name") not in {TOOL["name"]}
+        or params.get("name") not in {TOOL["name"], COMPLETE_TOOL["name"]}
     ):
         return reply(
             identity, {"code": -32601, "message": "Method or tool unavailable"}, error=True
         )
     try:
-        args = HandlerReadArguments.model_validate(params.get("arguments", {}))
         with tenant_user(owner):
-            operation = (
-                run_blocking_mutation if args.resource == "evidence" else run_blocking_history
-            )
-            result = await operation(
-                container, lambda db: handler_context.read_context(db, token, **args.model_dump())
-            )
+            if params["name"] == COMPLETE_TOOL["name"]:
+                if params.get("arguments", {}) != {}:
+                    raise ValueError()
+                result = await run_blocking_mutation(
+                    container, lambda db: handler_completion.complete_work(db, token)
+                )
+            else:
+                args = HandlerReadArguments.model_validate(params.get("arguments", {}))
+                operation = (
+                    run_blocking_mutation if args.resource == "evidence" else run_blocking_history
+                )
+                result = await operation(
+                    container,
+                    lambda db: handler_context.read_context(db, token, **args.model_dump()),
+                )
     except (ValueError, ValidationError):
         return reply(identity, {"code": -32602, "message": "Invalid tool arguments"}, error=True)
     return reply(
