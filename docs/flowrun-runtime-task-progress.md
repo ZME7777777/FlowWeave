@@ -110,6 +110,7 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 c281b6b00 身份下完整 contract_check 通过。服务器发布和原会话恢复验收待补记。恢复过程中发现治理镜像无默认 CMD，临时 provenance
 容器必须显式指定 sh 命令；ENV-PUBLISH-01B 补齐此创建契约及回归。
 ENV-PUBLISH-01C 在 commit 时清除临时容器命令和 entrypoint，保留正式 Runtime 的启动协议。
+ENV-PUBLISH-01D 在 Setup／Runtime 正式启动命令中显式清空继承 entrypoint，兼容已冻结历史镜像。
 
 
 ### CAP-SAVE-01 会话能力保存保留非 MCP 更新 — DONE

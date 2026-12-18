@@ -107,6 +107,7 @@ def test_setup_and_agent_downloads_do_not_use_persistent_home(kind, monkeypatch)
     )
     monkeypatch.setattr(instance, "_runtime_workspace_mount", lambda _resource: [])
     command = instance._create_command(resource, verified_image_reference=resource.image_reference)
+    assert command[command.index("--entrypoint") + 1] == ""
     assert "UV_NO_CACHE=1" in command
     assert "PIP_NO_CACHE_DIR=1" in command
     assert "NPM_CONFIG_CACHE=/tmp/flowweave-package-cache/npm" in command
