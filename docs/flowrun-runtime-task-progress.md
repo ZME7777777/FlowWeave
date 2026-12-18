@@ -296,6 +296,10 @@ ENV-PUBLISH-01D 在 Setup／Runtime 正式启动命令中显式清空继承 entr
 
 修复恢复/替换流程仍从普通agent_workspace_runtime_image解析selected_image的路径；response-spaces宿主保持已锁定digest，不在恢复时隐式升级或回退。新增恢复分支静态回归，宿主路径/恢复检查合计7 passed，Ruff通过；尚未真实Runtime恢复验收。
 
+### RESP-CONFIG-01 派发前冻结能力摘要校验 — DONE
+
+复核原生派发前配置验证发现已有capability_versions被静默重建，无法发现摘要漂移。现在保存过的版本/digest集合必须完整一致；缺项、重复、错引用及摘要改变显式拒绝，不隐式重冻结。6项配置回归通过，Ruff/diff通过；原生派发/Runtime/真实群验收仍未完成。
+
 ### RESP-06B2 原生分诊会话执行 — READY
 
 前置限制：Agent Workspace service._relative_root/_host_root只接受platform-default，不能安全创建响应空间/问题专属Runtime；需先扩展正式Provider宿主与授权/恢复边界。不得用默认共享Runtime代替空间隔离。解锁后接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。

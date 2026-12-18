@@ -43,6 +43,25 @@ def validate_configuration(db: Session, config: dict[str, Any]) -> dict[str, Any
     credentials = config.get("credential_ids", [])
     if len(capabilities) != len(set(capabilities)) or len(credentials) != len(set(credentials)):
         raise DomainError("RESPONSE_CONFIGURATION_DUPLICATE", "配置引用不能重复", 422)
+    supplied_versions = config.get("capability_versions")
+    expected_digests = None
+    if supplied_versions is not None:
+        if not isinstance(supplied_versions, list) or len(supplied_versions) != len(capabilities):
+            raise DomainError("RESPONSE_CAPABILITY_SNAPSHOT_INVALID", "能力快照不完整", 409)
+        expected_digests = {}
+        for entry in supplied_versions:
+            if not isinstance(entry, dict) or set(entry) != {"version_id", "digest"}:
+                raise DomainError("RESPONSE_CAPABILITY_SNAPSHOT_INVALID", "能力快照无效", 409)
+            identifier, digest = entry["version_id"], entry["digest"]
+            if (
+                not isinstance(identifier, str)
+                or not isinstance(digest, str)
+                or identifier in expected_digests
+            ):
+                raise DomainError("RESPONSE_CAPABILITY_SNAPSHOT_INVALID", "能力快照无效", 409)
+            expected_digests[identifier] = digest
+        if set(expected_digests) != set(capabilities):
+            raise DomainError("RESPONSE_CAPABILITY_SNAPSHOT_INVALID", "能力快照引用不一致", 409)
     frozen_capabilities = []
     for identifier in capabilities:
         published = resolve_version(db, identifier)
@@ -50,6 +69,11 @@ def validate_configuration(db: Session, config: dict[str, Any]) -> dict[str, Any
             published.package.capability_type, published.package.capability_key
         ):
             raise DomainError("RESPONSE_BUILTIN_CAPABILITY_FORBIDDEN", "内置能力不能手动选择", 422)
+        if (
+            expected_digests is not None
+            and expected_digests[identifier] != published.version.digest
+        ):
+            raise DomainError("RESPONSE_CAPABILITY_DIGEST_MISMATCH", "冻结能力摘要不一致", 409)
         frozen_capabilities.append({"version_id": identifier, "digest": published.version.digest})
     for identifier in credentials:
         credential = db.scalar(
