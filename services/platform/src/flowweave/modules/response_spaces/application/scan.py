@@ -51,3 +51,51 @@ def scan_pending_spaces(db: Session, *, limit: int = 50) -> int:
             # Never log message bodies, connection identities or secret references.
             logger.warning("Response queue preparation failed", exc_info=False)
     return count
+
+
+def recover_completed_batch_polls(db: Session, *, limit: int = 50) -> int:
+    """Restore missing observation intents even when no new messages arrive.
+
+    Existing task records, including DEAD records, are preserved. Recovery
+    cannot erase an exhausted failure or restart an arbitrary native action.
+    """
+    from flowweave.modules.response_spaces.infrastructure.models import (
+        ResponseTriageBatch,
+        ResponseTriageSession,
+    )
+    from flowweave.modules.tasks.infrastructure.models import BackgroundTask
+
+    candidates = db.scalars(
+        select(ResponseTriageBatch)
+        .join(
+            ResponseTriageSession,
+            (ResponseTriageSession.owner_user_id == ResponseTriageBatch.owner_user_id)
+            & (ResponseTriageSession.space_id == ResponseTriageBatch.space_id)
+            & (ResponseTriageSession.id == ResponseTriageBatch.triage_session_id),
+        )
+        .where(
+            ResponseTriageBatch.state == "SUCCEEDED",
+            ResponseTriageSession.state == "ACTIVE",
+            ResponseTriageSession.binding_id.is_not(None),
+            ~exists(
+                select(BackgroundTask.id).where(
+                    BackgroundTask.owner_user_id == ResponseTriageBatch.owner_user_id,
+                    BackgroundTask.idempotency_key
+                    == ("response-triage-poll:" + ResponseTriageBatch.id),
+                )
+            ),
+        )
+        .order_by(ResponseTriageBatch.updated_at, ResponseTriageBatch.id)
+        .limit(limit)
+        .with_for_update(of=ResponseTriageBatch, skip_locked=True)
+    ).all()
+    for batch in candidates:
+        with tenant_user(batch.owner_user_id):
+            enqueue(
+                db,
+                task_type="POLL_RESPONSE_TRIAGE",
+                aggregate_type="RESPONSE_TRIAGE_BATCH",
+                aggregate_id=batch.id,
+                idempotency_key=f"response-triage-poll:{batch.id}",
+            )
+    return len(candidates)
