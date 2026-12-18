@@ -12,7 +12,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict, Field
 
-from flowweave.modules.response_spaces.application import events, ingest
+from flowweave.modules.response_spaces.application import cli_intake, events, ingest
 from flowweave.shared.http import Db, run_sync
 
 router = APIRouter()
@@ -64,4 +64,17 @@ async def list_response_events(
         lambda session: events.list_events(
             session, space_id, cursor=cursor, limit=limit, trigger_id=trigger_id, state=state
         ),
+    )
+
+
+class ResponseCliEventWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    event: dict[str, Any]
+
+
+@router.post("/response-spaces/{space_id}/events/cli-intake", status_code=202)
+async def ingest_cli_event(space_id: str, payload: ResponseCliEventWrite, db: Db) -> dict[str, Any]:
+    """Authenticated ingress; the response is emitted after run_sync commits."""
+    return await run_sync(
+        db, lambda session: cli_intake.deliver_cli_event(session, space_id, payload.event)
     )
