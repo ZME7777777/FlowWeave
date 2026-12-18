@@ -86,10 +86,23 @@ def collect_terminal_cycle(
     deferred = set()
     acknowledged = {item.space_id: 0 for item in destinations}
     for item in destinations:
-        result = drain(item.spool, item.deliver)
-        acknowledged[item.space_id] += result.acknowledged
-        if result.deferred:
-            deferred.add(item.space_id)
+        while not stop.is_set() and item.spool.pending(1):
+            result = drain(item.spool, item.deliver)
+            acknowledged[item.space_id] += result.acknowledged
+            if result.deferred:
+                deferred.add(item.space_id)
+                break
+
+    if stop.is_set():
+        return {
+            "listener": None,
+            "destinations": {
+                item.space_id: DeliveryResult(
+                    acknowledged[item.space_id], bool(item.spool.pending(1))
+                )
+                for item in destinations
+            },
+        }
 
     def receive(event):
         persisted = fanout.persist(event)

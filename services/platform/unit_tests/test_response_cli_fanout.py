@@ -103,3 +103,67 @@ def test_one_listener_keeps_healthy_destination_live_during_other_outage(tmp_pat
     finally:
         first.close()
         second.close()
+
+
+def test_all_pending_pages_replayed_before_source_reconnect(tmp_path):
+    import threading
+    from unittest.mock import patch
+
+    from flowweave.modules.response_spaces.infrastructure.cli_fanout import collect_terminal_cycle
+    from flowweave.modules.response_spaces.infrastructure.cli_listener import ListenerResult
+
+    spool = CliSpool(tmp_path / "backlog.sqlite")
+    try:
+        for number in range(121):
+            spool.append(str(number), {"message_id": str(number)})
+
+        def reconnect(*args, **kwargs):
+            assert spool.pending() == []
+            return ListenerResult(True, 0, 0, "EXITED")
+
+        with patch(
+            "flowweave.modules.response_spaces.infrastructure.cli_listener.consume",
+            side_effect=reconnect,
+        ):
+            result = collect_terminal_cycle(
+                ["authorized-exec"],
+                (
+                    SpaceDestination(
+                        "space", frozenset({"oc_group"}), spool, lambda _: {"accepted": True}
+                    ),
+                ),
+                threading.Event(),
+            )
+        assert result["destinations"]["space"].acknowledged == 121
+        assert not result["destinations"]["space"].deferred
+    finally:
+        spool.close()
+
+
+def test_cancelled_cycle_never_replays_or_opens_listener(tmp_path):
+    import threading
+    from unittest.mock import Mock, patch
+
+    from flowweave.modules.response_spaces.infrastructure.cli_fanout import collect_terminal_cycle
+
+    spool = CliSpool(tmp_path / "cancelled.sqlite")
+    try:
+        spool.append("source", {"message_id": "source"})
+        stop = threading.Event()
+        stop.set()
+        deliver = Mock()
+        with patch(
+            "flowweave.modules.response_spaces.infrastructure.cli_listener.consume"
+        ) as listen:
+            result = collect_terminal_cycle(
+                ["authorized-exec"],
+                (SpaceDestination("space", frozenset({"oc_group"}), spool, deliver),),
+                stop,
+            )
+        assert result["listener"] is None
+        assert result["destinations"]["space"].deferred
+        listen.assert_not_called()
+        deliver.assert_not_called()
+        assert len(spool.pending()) == 1
+    finally:
+        spool.close()
