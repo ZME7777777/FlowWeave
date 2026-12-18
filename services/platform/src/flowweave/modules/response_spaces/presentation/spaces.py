@@ -1,5 +1,7 @@
 """Response-space management routes."""
 
+from typing import Literal
+
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -22,3 +24,27 @@ async def list_spaces(db: Db) -> list[dict[str, object]]:
 @router.post("/response-spaces", status_code=201)
 async def create_space(payload: SpaceCreate, db: Db) -> dict[str, object]:
     return await run_sync(db, lambda session: spaces.create_space(session, payload.name))
+
+
+class SpaceUpdate(SpaceCreate):
+    expected_row_version: int = Field(ge=1)
+    status: Literal["ACTIVE", "PAUSED", "ARCHIVED"]
+
+
+@router.get("/response-spaces/{space_id}")
+async def get_space(space_id: str, db: Db) -> dict[str, object]:
+    return await run_sync(db, lambda session: spaces.project(spaces.read_space(session, space_id)))
+
+
+@router.put("/response-spaces/{space_id}")
+async def update_space(space_id: str, payload: SpaceUpdate, db: Db) -> dict[str, object]:
+    return await run_sync(
+        db,
+        lambda session: spaces.update_space(
+            session,
+            space_id,
+            expected_row_version=payload.expected_row_version,
+            name=payload.name,
+            status=payload.status,
+        ),
+    )

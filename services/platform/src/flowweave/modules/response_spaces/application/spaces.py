@@ -46,3 +46,45 @@ def project(space: ResponseSpace) -> dict[str, object]:
         "created_at": space.created_at,
         "updated_at": space.updated_at,
     }
+
+
+def read_space(db: Session, space_id: str, *, lock: bool = False) -> ResponseSpace:
+    query = select(ResponseSpace).where(
+        ResponseSpace.owner_user_id == current_user_id(), ResponseSpace.id == space_id
+    )
+    if lock:
+        query = query.with_for_update()
+    space = db.scalar(query)
+    if space is None:
+        raise DomainError("RESPONSE_SPACE_NOT_FOUND", "响应空间不存在", 404)
+    return space
+
+
+def update_space(
+    db: Session, space_id: str, *, expected_row_version: int, name: str, status: str
+) -> dict[str, object]:
+    space = read_space(db, space_id, lock=True)
+    if space.row_version != expected_row_version:
+        raise DomainError("VERSION_CONFLICT", "空间配置已更新，请重新读取", 409)
+    name = name.strip()
+    if not name or len(name) > 120:
+        raise DomainError("RESPONSE_SPACE_NAME_INVALID", "空间名称不能为空且不能超过120字符", 422)
+    if status not in {"ACTIVE", "PAUSED", "ARCHIVED"}:
+        raise DomainError("RESPONSE_SPACE_STATUS_INVALID", "空间状态无效", 422)
+    if status == "ACTIVE" and (
+        not space.triage_configuration_json or not space.handler_configuration_json
+    ):
+        raise DomainError("RESPONSE_SPACE_NOT_CONFIGURED", "请先保存分诊和处理配置", 409)
+    conflict = db.scalar(
+        select(ResponseSpace.id).where(
+            ResponseSpace.owner_user_id == current_user_id(),
+            ResponseSpace.name == name,
+            ResponseSpace.id != space_id,
+        )
+    )
+    if conflict:
+        raise DomainError("RESPONSE_SPACE_NAME_CONFLICT", "空间名称已存在", 409)
+    space.name, space.status = name, status
+    space.row_version += 1
+    db.flush()
+    return project(space)
