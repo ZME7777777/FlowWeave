@@ -109,6 +109,7 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 环境／终端用例 mock 与当前实现不同，未将其作为本切片通过证据。固定服务器实际 5.56GB 镜像在
 c281b6b00 身份下完整 contract_check 通过。服务器发布和原会话恢复验收待补记。恢复过程中发现治理镜像无默认 CMD，临时 provenance
 容器必须显式指定 sh 命令；ENV-PUBLISH-01B 补齐此创建契约及回归。
+ENV-PUBLISH-01C 在 commit 时清除临时容器命令和 entrypoint，保留正式 Runtime 的启动协议。
 
 ### RESP-01 响应空间核心业务表与用户隔离 — DONE
 
