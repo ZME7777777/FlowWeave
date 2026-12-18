@@ -5,9 +5,10 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 from flowweave.modules.response_spaces.application import triggers as service
+from flowweave.modules.response_spaces.application import webhook_secrets
 from flowweave.shared.http import Db, run_sync
 
 router = APIRouter()
@@ -104,5 +105,49 @@ async def test_response_trigger_pattern(
             space_id=space_id,
             pattern=payload.pattern,
             sample=payload.sample,
+        ),
+    )
+
+
+class WebhookWrite(_Write):
+    value: SecretStr = Field(min_length=1, max_length=500)
+
+
+class WebhookRotate(WebhookWrite):
+    expected_row_version: int = Field(ge=1)
+
+
+@router.post("/response-spaces/{space_id}/webhook-secrets", status_code=201)
+async def create_webhook(space_id: str, payload: WebhookWrite, db: Db) -> dict[str, object]:
+    return await run_sync(
+        db,
+        lambda session: webhook_secrets.save_secret(
+            session, space_id, payload.value.get_secret_value()
+        ),
+    )
+
+
+@router.put("/response-spaces/{space_id}/webhook-secrets/{secret_id}")
+async def rotate_webhook(
+    space_id: str, secret_id: str, payload: WebhookRotate, db: Db
+) -> dict[str, object]:
+    return await run_sync(
+        db,
+        lambda session: webhook_secrets.save_secret(
+            session,
+            space_id,
+            payload.value.get_secret_value(),
+            secret_id,
+            payload.expected_row_version,
+        ),
+    )
+
+
+@router.delete("/response-spaces/{space_id}/webhook-secrets/{secret_id}", status_code=204)
+async def remove_webhook(space_id: str, secret_id: str, expected_row_version: int, db: Db) -> None:
+    await run_sync(
+        db,
+        lambda session: webhook_secrets.delete_secret(
+            session, space_id, secret_id, expected_row_version
         ),
     )

@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from flowweave.modules.response_spaces.application.webhook_secrets import read_secret
 from flowweave.modules.response_spaces.infrastructure.models import (
     ResponseEvent,
     ResponseSpace,
@@ -81,6 +82,8 @@ def create_trigger(
 ) -> dict[str, object]:
     owner_user_id = current_user_id()
     _space(db, space_id, owner_user_id)
+    if bot_webhook_secret_ref:
+        read_secret(db, space_id, bot_webhook_secret_ref)
     trigger = ResponseTrigger(
         id=uid(),
         owner_user_id=owner_user_id,
@@ -108,6 +111,8 @@ def update_trigger(
     message_pattern: str,
 ) -> dict[str, object]:
     trigger = _read_trigger(db, space_id, trigger_id)
+    if bot_webhook_secret_ref:
+        read_secret(db, space_id, bot_webhook_secret_ref)
     trigger.name = _validate_text(name, "触发器名称", 160)
     trigger.feishu_chat_id = _validate_text(feishu_chat_id, "飞书群 ID", 200)
     trigger.bot_webhook_secret_ref = _normalize_secret_ref(bot_webhook_secret_ref)

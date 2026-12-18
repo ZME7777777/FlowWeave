@@ -14,6 +14,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Integer,
+    LargeBinary,
     String,
     Text,
     UniqueConstraint,
@@ -58,6 +59,16 @@ class ResponseTrigger(Base):
 
     __tablename__ = "response_triggers"
     __table_args__ = (
+        ForeignKeyConstraint(
+            ["owner_user_id", "space_id", "bot_webhook_secret_ref"],
+            [
+                "response_webhook_secrets.owner_user_id",
+                "response_webhook_secrets.space_id",
+                "response_webhook_secrets.id",
+            ],
+            ondelete="RESTRICT",
+            name="fk_response_trigger_webhook_scope",
+        ),
         ForeignKeyConstraint(
             ["owner_user_id", "space_id"],
             ["response_spaces.owner_user_id", "response_spaces.id"],
@@ -443,3 +454,28 @@ __all__ = (
     "ResponseTriageBatchEvent",
     "ResponseTriageSession",
 )
+
+
+class ResponseWebhookSecret(Base):
+    """Encrypted outbound webhook; never an Agent credential."""
+
+    __tablename__ = "response_webhook_secrets"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["owner_user_id", "space_id"],
+            ["response_spaces.owner_user_id", "response_spaces.id"],
+            ondelete="RESTRICT",
+            name="fk_response_webhook_secret_space",
+        ),
+        UniqueConstraint(
+            "owner_user_id", "space_id", "id", name="uq_response_webhook_secret_scope"
+        ),
+        CheckConstraint("row_version >= 1", name="ck_response_webhook_secret_version"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    space_id: Mapped[str] = mapped_column(String(36), index=True)
+    encrypted_value: Mapped[bytes] = mapped_column(LargeBinary)
+    row_version: Mapped[int] = mapped_column(Integer, default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
