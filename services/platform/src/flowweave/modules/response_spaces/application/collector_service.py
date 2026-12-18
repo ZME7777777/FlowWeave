@@ -42,6 +42,12 @@ def run_collector(
 ) -> bool:
     if stop.is_set():
         return False
+    if (
+        not execution_prefix
+        or isinstance(execution_prefix, str | bytes)
+        or any(not isinstance(part, str) or not part or "\x00" in part for part in execution_prefix)
+    ):
+        raise ValueError("Collector requires a valid authorized execution argument vector")
     if not spool_root.is_absolute() or spool_root.is_symlink() or not spool_root.is_dir():
         raise ValueError("Collector requires an existing private persistent root")
     if spool_root.stat().st_mode & 0o077:

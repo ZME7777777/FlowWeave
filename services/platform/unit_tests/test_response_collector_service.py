@@ -103,3 +103,27 @@ def test_contended_subscription_never_opens_persistent_queues(tmp_path):
     spool.assert_not_called()
     consumer.assert_not_called()
     assert list(tmp_path.iterdir()) == []
+
+
+def test_invalid_source_configuration_does_not_query_or_acquire_lease(tmp_path):
+    import threading
+
+    import pytest
+
+    tmp_path.chmod(0o700)
+    for prefix in ([], "shell-command", [""], ["source", "bad\x00arg"]):
+        sessions = Mock()
+        with patch(PREFIX + "subscription_lease") as lease:
+            with pytest.raises(ValueError, match="argument vector"):
+                run_collector(
+                    sessions,
+                    Mock(),
+                    execution_prefix=prefix,
+                    app_id="cli_app",
+                    manager_scope="manager",
+                    spool_root=tmp_path,
+                    stop=threading.Event(),
+                    report=Mock(),
+                )
+        sessions.assert_not_called()
+        lease.assert_not_called()
