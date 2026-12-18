@@ -15,6 +15,7 @@ def test_new_evidence_does_not_duplicate_active_work(existing):
     item = SimpleNamespace(
         status="INVESTIGATING",
         attention_version=4,
+        evidence_version=7,
         reviewed_attention_version=1,
         primary_binding_id="binding",
     )
@@ -31,6 +32,7 @@ def test_new_evidence_does_not_duplicate_active_work(existing):
         work = db.add.call_args.args[0]
         assert identifier == work.id
         assert work.target_attention_version == 4
+        assert work.target_evidence_version == 7
         assert work.binding_id == "binding"
         assert work.space_id == "space"
 

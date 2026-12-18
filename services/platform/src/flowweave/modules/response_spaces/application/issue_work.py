@@ -47,6 +47,7 @@ def prepare_issue_work(db: Session, space_id: str, issue_id: str) -> str | None:
         space_id=space_id,
         issue_id=issue_id,
         target_attention_version=item.attention_version,
+        target_evidence_version=item.evidence_version,
         binding_id=item.primary_binding_id,
         state="PENDING",
     )
