@@ -95,15 +95,17 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 
 ## 6. 任务清单
 
-### RESP-01 响应空间核心业务表与用户隔离 — CURRENT
+### RESP-01 响应空间核心业务表与用户隔离 — DONE
 
 用户于 2026-12-18 确认 CAP-SNAP-05 已验收关闭，并要求开始响应空间后台实现。本切片只建立响应空间第一阶段的持久化模型与迁移，不实现 API、飞书接入或调度行为。
 
 表范围：`response_spaces`（空间、分诊/处理配置快照和调度基础设置）；`response_triggers`（飞书群 ID、机器人 Webhook Secret 引用、正文正则及启停）；`response_events`（来源事件原文引用/标准化内容、触发器来源、去重键、过滤/分诊状态）；`response_issues`（空间问题、状态、证据/关注版本、唯一处理会话 Binding 投影）；`response_issue_events`（事件到问题的追加关联）；`response_issue_evidence`（不可变版本证据链）；`response_triage_sessions`（按业务日期分组、日期内可有多个正式 Agent Conversation Binding）；`response_triage_batches`（固定事件批次、串行领取状态及租约代次）。所有用户业务表按 owner 与 response_space_id 隔离，并建立复合唯一键/外键阻止跨空间关联；PostgreSQL RLS 与 `_USER_ISOLATED_TABLES` 同步维护。
 
-验证：受影响 Python `py_compile`、Ruff、迁移/model AST 解析、`git diff --check` 与唯一 CURRENT 检查通过；ORM registry 确认 8 张响应空间表已注册。按切片规则未运行迁移实跑、业务测试、完整构建或部署。下一切片 RESP-02：触发器 CRUD、正则规则校验与 Secret 引用。
+实现 9 张核心表，追加 response_triage_batch_events 显式固化批次成员和事件领取唯一性；补齐 issue 单主 Binding、triage Binding 唯一性、事件源空间复合外键和 shared.models 兼容导出。
 
-### RESP-02 触发器管理与规则配置 — READY
+验证：Python `py_compile`、Ruff、格式检查、迁移/model AST 解析、`git diff --check`、唯一 CURRENT 检查通过；项目虚拟环境元数据核对确认 9 张表均注册且进入用户隔离集合，兼容导出齐全。按切片规则未运行迁移实跑、业务测试、完整构建或部署。下一切片 RESP-02：触发器 CRUD、正则规则校验与 Secret 引用。
+
+### RESP-02 触发器管理与规则配置 — CURRENT
 
 实现响应空间内飞书触发器的新增、编辑、启停、删除/引用约束；字段限定名称、群 ID、Webhook Secret Reference 和消息正文正则。保存前验证正则语法和长度；不接入飞书事件消费。依赖 RESP-01。
 
