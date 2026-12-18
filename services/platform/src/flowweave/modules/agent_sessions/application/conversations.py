@@ -2722,6 +2722,7 @@ def bootstrap_conversation(
     implicit_history_source_ids: tuple[str, ...] = (),
     case_control_round_id: str | None = None,
     response_triage_batch_id: str | None = None,
+    response_issue_work_id: str | None = None,
     interactive: bool = True,
 ) -> dict[str, Any]:
     """Create a native conversation only while accepting its first user event.
@@ -2932,6 +2933,12 @@ def bootstrap_conversation(
             from flowweave.modules.response_spaces.application.native_tools import prepare
 
             system_secrets.update(prepare(db, response_triage_batch_id, binding))
+        if response_issue_work_id is not None:
+            from flowweave.modules.response_spaces.application.handler_native_tools import (
+                prepare as prepare_handler_tools,
+            )
+
+            system_secrets.update(prepare_handler_tools(db, response_issue_work_id, binding))
         handle = _create_native_conversation(
             db,
             workspace,
