@@ -95,6 +95,7 @@ _USER_ISOLATED_TABLES = frozenset(
         "response_spaces",
         "response_triggers",
         "response_events",
+        "response_issue_work",
         "response_issues",
         "response_issue_events",
         "response_issue_evidence",

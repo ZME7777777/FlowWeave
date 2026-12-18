@@ -412,6 +412,10 @@ DISPATCHING重试先检查持久消息账本，已有DELIVERED/event_id时修复
 
 处理配置解析只读取问题冻结快照，不回退当前空间配置；未知/不完整模型与能力引用、缺失能力摘要显式拒绝。深拷贝后复用供应商/模型/能力/认证校验，不修改持久快照。新增6项回归与问题冻结合计7 passed；尚未接处理任务/原生处理会话，不能视为调度已运行或端到端验收。
 
+### RESP-HANDLER-03 持久问题处理意图 — DONE
+
+新增response_issue_work与0226迁移、用户隔离和同问题单活动任务部分唯一索引。问题锁下按未评估关注版本准备任务；已有活动任务复用且不改写原目标，已有失败目标不无限重建。4项准备/配置测试通过，Ruff/编译通过。尚未接扫描、Worker和原生处理会话，迁移未实跑，不代表问题自动处理已可用。
+
 ### RESP-06B2 原生分诊会话执行 — READY
 
 前置限制：Agent Workspace service._relative_root/_host_root只接受platform-default，不能安全创建响应空间/问题专属Runtime；需先扩展正式Provider宿主与授权/恢复边界。不得用默认共享Runtime代替空间隔离。解锁后接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。

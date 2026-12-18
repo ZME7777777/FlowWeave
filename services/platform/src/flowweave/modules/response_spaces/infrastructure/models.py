@@ -18,6 +18,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -560,3 +561,45 @@ class ResponseToolGrant(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class ResponseIssueWork(Base):
+    """One durable processing intent, independent from native execution state."""
+
+    __tablename__ = "response_issue_work"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["owner_user_id", "space_id", "issue_id"],
+            ["response_issues.owner_user_id", "response_issues.space_id", "response_issues.id"],
+            ondelete="RESTRICT",
+            name="fk_response_issue_work_scope",
+        ),
+        UniqueConstraint(
+            "owner_user_id",
+            "issue_id",
+            "target_attention_version",
+            name="uq_response_issue_work_target",
+        ),
+        CheckConstraint("target_attention_version >= 1", name="ck_response_issue_work_target"),
+        CheckConstraint(
+            "state IN ('PENDING','DISPATCHING','RUNNING','SUCCEEDED','FAILED','UNKNOWN')",
+            name="ck_response_issue_work_state",
+        ),
+        Index(
+            "uq_response_issue_work_active",
+            "owner_user_id",
+            "issue_id",
+            unique=True,
+            postgresql_where=text("state IN ('PENDING','DISPATCHING','RUNNING','UNKNOWN')"),
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    space_id: Mapped[str] = mapped_column(String(36), index=True)
+    issue_id: Mapped[str] = mapped_column(String(36), index=True)
+    target_attention_version: Mapped[int] = mapped_column(Integer)
+    state: Mapped[str] = mapped_column(String(16), default="PENDING", index=True)
+    binding_id: Mapped[str | None] = mapped_column(String(36))
+    last_error_code: Mapped[str | None] = mapped_column(String(120))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
