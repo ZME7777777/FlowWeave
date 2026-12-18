@@ -436,6 +436,10 @@ Worker启动和周期扫描ACTIVE空间未评估问题，排除已有活动/UNKN
 
 准备问题处理任务时冻结target_evidence_version，与关注版本分别记录；0227新增可空历史边界，旧任务不从当前问题推断过去上界，有实际边界时拒绝降级丢失。5项任务准备/扫描回归通过，Ruff通过。尚未接任务证据分页和原生处理派发，迁移未实跑，不代表全链验收。
 
+### RESP-HANDLER-09 任务冻结证据分页 — DONE
+
+新增按任务读取冻结证据上界内分页，返回当前问题是否有新增证据；用户/空间/问题/任务共同授权，历史未知上界拒绝推断读取。10项证据/任务读取回归通过，Ruff通过。仍为用户API，原生处理Agent授权/派发及真实群验收未完成。
+
 ### RESP-06B2 原生分诊会话执行 — READY
 
 前置限制：Agent Workspace service._relative_root/_host_root只接受platform-default，不能安全创建响应空间/问题专属Runtime；需先扩展正式Provider宿主与授权/恢复边界。不得用默认共享Runtime代替空间隔离。解锁后接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。

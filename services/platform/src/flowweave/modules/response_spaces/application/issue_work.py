@@ -121,3 +121,68 @@ def list_work(db: Session, space_id: str, issue_id: str, *, offset: int, limit: 
         ],
         "next_offset": offset + limit if len(rows) > limit else None,
     }
+
+
+def work_evidence(
+    db: Session, space_id: str, issue_id: str, work_id: str, *, after_version: int, limit: int
+) -> dict:
+    """Read only evidence inside the assignment's immutable upper boundary."""
+    from flowweave.modules.response_spaces.infrastructure.models import ResponseIssueEvidence
+    from flowweave.shared.errors import DomainError
+
+    if (
+        type(after_version) is not int
+        or after_version < 0
+        or type(limit) is not int
+        or not 1 <= limit <= 100
+    ):
+        raise DomainError("RESPONSE_WORK_PAGE_INVALID", "证据分页参数无效", 422)
+    item = issue(db, space_id, issue_id)
+    work = db.scalar(
+        select(ResponseIssueWork).where(
+            ResponseIssueWork.owner_user_id == current_user_id(),
+            ResponseIssueWork.space_id == space_id,
+            ResponseIssueWork.issue_id == issue_id,
+            ResponseIssueWork.id == work_id,
+        )
+    )
+    if work is None:
+        raise DomainError("RESPONSE_ISSUE_WORK_NOT_FOUND", "问题处理任务不存在", 404)
+    upper = work.target_evidence_version
+    if type(upper) is not int or upper < 1:
+        raise DomainError("RESPONSE_WORK_EVIDENCE_UNKNOWN", "任务证据边界未知，需显式恢复", 409)
+    rows = db.scalars(
+        select(ResponseIssueEvidence)
+        .where(
+            ResponseIssueEvidence.owner_user_id == current_user_id(),
+            ResponseIssueEvidence.space_id == space_id,
+            ResponseIssueEvidence.issue_id == issue_id,
+            ResponseIssueEvidence.version > after_version,
+            ResponseIssueEvidence.version <= upper,
+        )
+        .order_by(ResponseIssueEvidence.version)
+        .limit(limit + 1)
+    ).all()
+    return {
+        "work_id": work.id,
+        "through_version": upper,
+        "latest_evidence_version": item.evidence_version,
+        "has_newer_evidence": item.evidence_version > upper,
+        "items": [
+            {
+                key: getattr(row, key)
+                for key in (
+                    "id",
+                    "version",
+                    "change_kind",
+                    "title",
+                    "source_event_id",
+                    "attention_version",
+                    "detail_json",
+                    "created_at",
+                )
+            }
+            for row in rows[:limit]
+        ],
+        "next_after_version": rows[limit - 1].version if len(rows) > limit else None,
+    }
