@@ -1,0 +1,55 @@
+from contextlib import nullcontext
+from unittest.mock import Mock, patch
+
+import pytest
+
+from flowweave.modules.response_spaces.application.collector_delivery import (
+    CommittedCollectorDelivery,
+)
+from flowweave.modules.users.application.security import current_user_id
+
+PREFIX = "flowweave.modules.response_spaces.application.collector_delivery."
+
+
+def test_ack_only_returns_after_owned_intake_and_commit():
+    db = Mock()
+    order = []
+    db.commit.side_effect = lambda: order.append("committed")
+
+    def intake(session, space_id, payload):
+        assert session is db
+        assert current_user_id() == "trusted-owner"
+        assert space_id == "trusted-space"
+        assert payload["owner_user_id"] == "untrusted-owner"
+        order.append("intake")
+        return {"accepted": True, "event_id": "stored-event", "space_id": space_id}
+
+    with (
+        patch(PREFIX + "deliver_cli_event", intake),
+        patch(PREFIX + "run_commit_actions", side_effect=lambda _: order.append("hooks")),
+    ):
+        deliver = CommittedCollectorDelivery(
+            lambda: nullcontext(db), owner_user_id="trusted-owner", space_id="trusted-space"
+        )
+        result = deliver({"owner_user_id": "untrusted-owner", "space_id": "other-space"})
+    assert result["space_id"] == "trusted-space"
+    assert order == ["intake", "committed", "hooks"]
+    db.rollback.assert_not_called()
+
+
+def test_failed_commit_never_acknowledges_and_runs_artifact_cleanup():
+    db = Mock()
+    db.commit.side_effect = RuntimeError("database commit failed")
+    with (
+        patch(PREFIX + "deliver_cli_event", return_value={"accepted": True}),
+        patch(PREFIX + "run_rollback_actions") as cleanup,
+        patch(PREFIX + "run_commit_actions") as completed,
+    ):
+        deliver = CommittedCollectorDelivery(
+            lambda: nullcontext(db), owner_user_id="owner", space_id="space"
+        )
+        with pytest.raises(RuntimeError, match="commit failed"):
+            deliver({})
+    db.rollback.assert_called_once()
+    cleanup.assert_called_once_with(db)
+    completed.assert_not_called()
