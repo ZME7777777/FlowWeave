@@ -80,3 +80,21 @@ def test_pre_dispatch_exception_only_discards_safe_preparation():
         with pytest.raises(RuntimeError):
             submit(db)
     discard.assert_called_once_with(db, "binding", "response-triage-continuation:batch")
+
+
+def test_cleanup_failure_preserves_original_ambiguous_outcome():
+    db = Mock()
+    original = DomainError("AGENT_MESSAGE_DELIVERY_AMBIGUOUS", "unknown outcome", 504)
+    with (
+        patch(PREFIX + "message_submissions.status", return_value={"phase": "FAILED"}),
+        patch(PREFIX + "message_submissions.begin"),
+        patch(PREFIX + "message_submissions.DispatchFence"),
+        patch(PREFIX + "conversations.message", side_effect=original),
+        patch(
+            PREFIX + "message_submissions.discard_preparation",
+            side_effect=RuntimeError("database unavailable"),
+        ),
+    ):
+        with pytest.raises(DomainError) as failure:
+            submit(db)
+    assert failure.value is original

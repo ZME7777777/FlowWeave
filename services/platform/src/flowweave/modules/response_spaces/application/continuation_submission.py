@@ -1,5 +1,6 @@
 """Submit a continuation through the shared durable native-message fence."""
 
+import logging
 from collections.abc import Callable
 from typing import Any
 
@@ -9,6 +10,8 @@ from flowweave.modules.agent_sessions.application import conversations, message_
 from flowweave.modules.response_spaces.application.continuation_outcome import continuation_action
 from flowweave.modules.tasks.application.service import TaskDeferred
 from flowweave.shared.errors import DomainError
+
+logger = logging.getLogger(__name__)
 
 
 def submit_continuation(
@@ -48,7 +51,12 @@ def submit_continuation(
     except BaseException:
         # The shared dispatch ledger already records DELIVERED/AMBIGUOUS at
         # native append. Only a still-PREPARING record can be discarded safely.
-        with sessions() as db:
-            message_submissions.discard_preparation(db, binding_id, submission_id)
-            db.commit()
+        try:
+            with sessions() as db:
+                message_submissions.discard_preparation(db, binding_id, submission_id)
+                db.commit()
+        except Exception:
+            # Preserve the native outcome; cleanup failure must not turn an
+            # ambiguous append into a different apparent delivery error.
+            logger.warning("response_continuation_preparation_cleanup_failed")
         raise

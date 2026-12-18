@@ -360,6 +360,10 @@ Worker启动与周期扫描补查已完成批次/ACTIVE分诊段，即使无新�
 
 新增复用AgentMessageSubmission/DispatchFence的续批发送服务：固定submission身份，先提交PREPARING，再通过正式message发送；DELIVERED认领原event_id，结果不明TaskDeferred等待，不重复追加。异常仅清理仍安全的PREPARING。17项发送/结果判定测试通过，Ruff通过。尚未与续批grant更新整体接线，未真实Worker/Runtime验收。
 
+### RESP-DISPATCH-14 保留续批原生发送异常 — DONE
+
+续批发送失败后的PREPARING清理若再次遇数据库错误，不覆盖原始原生消息异常；保留AMBIGUOUS语义供后续对账，不以清理失败改变重试依据。新增回归，与提交结果判定合计18 passed，Ruff通过。尚未接续批总体路由、真实Runtime和端到端验收。
+
 ### RESP-06B2 原生分诊会话执行 — READY
 
 前置限制：Agent Workspace service._relative_root/_host_root只接受platform-default，不能安全创建响应空间/问题专属Runtime；需先扩展正式Provider宿主与授权/恢复边界。不得用默认共享Runtime代替空间隔离。解锁后接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。
