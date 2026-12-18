@@ -61,6 +61,12 @@ from flowweave.modules.personal_assistant.presentation.memory_mcp import (
 from flowweave.modules.personal_assistant.presentation.router import (
     router as personal_assistant_router,
 )
+from flowweave.modules.response_spaces.presentation.feishu_callback import (
+    callback_path as response_callback_path,
+)
+from flowweave.modules.response_spaces.presentation.feishu_callback import (
+    router as response_callback_router,
+)
 from flowweave.modules.response_spaces.presentation.feishu_connections import (
     router as response_feishu_connections_router,
 )
@@ -285,7 +291,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     await auth_session.rollback()
         request.state.browser_preview = preview
         is_public = (
-            request.url.path.startswith("/health")
+            response_callback_path(request.url.path, request.method)
+            or request.url.path.startswith("/health")
             or request.url.path.startswith("/internal/admin-control/")
             or case_artifact_request
             or request.url.path
@@ -567,6 +574,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_api_route("/health/ready", readiness, methods=["GET"])
     app.add_api_route("/health", health, methods=["GET"])
     app.add_api_route("/metrics", metrics, methods=["GET"])
+    app.include_router(response_callback_router, prefix="/api/v1")
     app.include_router(users_router, prefix="/api/v1")
     app.include_router(admin_control_router)
     app.include_router(history_mcp_router)
