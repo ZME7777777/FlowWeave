@@ -99,3 +99,41 @@ def recover_completed_batch_polls(db: Session, *, limit: int = 50) -> int:
                 idempotency_key=f"response-triage-poll:{batch.id}",
             )
     return len(candidates)
+
+
+def recover_missing_dispatches(db: Session, *, limit: int = 50) -> int:
+    """Restore missing dispatch intents without resetting existing task history."""
+    from flowweave.modules.response_spaces.infrastructure.models import ResponseTriageBatch
+    from flowweave.modules.tasks.infrastructure.models import BackgroundTask
+
+    candidates = db.scalars(
+        select(ResponseTriageBatch)
+        .join(
+            ResponseSpace,
+            (ResponseSpace.owner_user_id == ResponseTriageBatch.owner_user_id)
+            & (ResponseSpace.id == ResponseTriageBatch.space_id),
+        )
+        .where(
+            ResponseSpace.status == "ACTIVE",
+            ResponseTriageBatch.state.in_(["PENDING", "DISPATCHING"]),
+            ~exists(
+                select(BackgroundTask.id).where(
+                    BackgroundTask.owner_user_id == ResponseTriageBatch.owner_user_id,
+                    BackgroundTask.idempotency_key == ("response-triage:" + ResponseTriageBatch.id),
+                )
+            ),
+        )
+        .order_by(ResponseTriageBatch.created_at, ResponseTriageBatch.id)
+        .limit(limit)
+        .with_for_update(of=ResponseTriageBatch, skip_locked=True)
+    ).all()
+    for batch in candidates:
+        with tenant_user(batch.owner_user_id):
+            enqueue(
+                db,
+                task_type="DISPATCH_RESPONSE_TRIAGE",
+                aggregate_type="RESPONSE_TRIAGE_BATCH",
+                aggregate_id=batch.id,
+                idempotency_key=f"response-triage:{batch.id}",
+            )
+    return len(candidates)

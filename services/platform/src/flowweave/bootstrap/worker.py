@@ -35,6 +35,7 @@ from flowweave.modules.personal_assistant.application import hindsight as person
 from flowweave.modules.personal_assistant.application import memory_sync, proactive_evaluation
 from flowweave.modules.response_spaces.application.scan import (
     recover_completed_batch_polls,
+    recover_missing_dispatches,
     scan_pending_spaces,
 )
 from flowweave.modules.sandboxes.public import reconcile_managed_sandboxes
@@ -347,6 +348,7 @@ class TaskWorker:
                                 conversation_schedules.scan_due_schedules(db),
                             )[1]
                         )
+                        await session.run_sync(recover_missing_dispatches)
                         await session.run_sync(recover_completed_batch_polls)
                         await session.run_sync(scan_pending_spaces)
                         await session.run_sync(
@@ -570,6 +572,7 @@ class TaskWorker:
                                 conversation_schedules.scan_due_schedules(db),
                             )[1]
                         )
+                        await session.run_sync(recover_missing_dispatches)
                         await session.run_sync(recover_completed_batch_polls)
                         await session.run_sync(scan_pending_spaces)
                         now = datetime.now(UTC)

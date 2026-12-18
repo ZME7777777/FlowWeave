@@ -340,6 +340,10 @@ ENV-PUBLISH-01D 在 Setup／Runtime 正式启动命令中显式清空继承 entr
 
 Worker启动与周期扫描补查已完成批次/ACTIVE分诊段，即使无新事件也为缺失的POLL_RESPONSE_TRIAGE写入原幂等任务；已有任务含DEAD记录均保留，不抹除失败历史。按批次SKIP LOCKED、有界扫描与属主上下文执行。9项恢复/轮询回归通过，Ruff通过，未真实DB/Worker恢复验收。
 
+### RESP-DISPATCH-09 缺失派发意图恢复 — DONE
+
+启动/周期扫描恢复ACTIVE空间PENDING/DISPATCHING批次缺失的派发任务，沿用原属主和固定幂等键；存在的任务含失败记录不重置。8项恢复/任务测试通过，Ruff通过。尚未真实Worker/数据库恢复与端到端验收。
+
 ### RESP-06B2 原生分诊会话执行 — READY
 
 前置限制：Agent Workspace service._relative_root/_host_root只接受platform-default，不能安全创建响应空间/问题专属Runtime；需先扩展正式Provider宿主与授权/恢复边界。不得用默认共享Runtime代替空间隔离。解锁后接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。
