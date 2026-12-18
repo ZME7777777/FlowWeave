@@ -312,6 +312,10 @@ ENV-PUBLISH-01D 在 Setup／Runtime 正式启动命令中显式清空继承 entr
 
 新增首批dispatch服务，使用批次冻结配置、固定Binding ID及bootstrap幂等键，先持久化身份再调用正式bootstrap与响应MCP装配。创建后重新读取批次，避免Agent已完成时被旧快照覆盖为RUNNING。已绑定会话的新批次显式要求续批流程，不另建会话。配置解析13项测试及Python编译/Ruff通过；派发服务尚未接Worker，未真实Runtime或恢复验证。
 
+### RESP-DISPATCH-02 Worker首批任务接线 — DONE
+
+扫描在准备批次的同事务中enqueue固定幂等任务，Worker delivery池注册DISPATCH_RESPONSE_TRIAGE并按任务属主运行；Runtime未就绪/空间暂停使用TaskDeferred，不消耗失败预算。18项任务/派发拒绝/配置测试通过，Python/Ruff/diff通过。尚未实现已绑定会话续批、原生终态对账、失败任务回收，未实际部署运行，不表示完整分诊调度验收。
+
 ### RESP-06B2 原生分诊会话执行 — READY
 
 前置限制：Agent Workspace service._relative_root/_host_root只接受platform-default，不能安全创建响应空间/问题专属Runtime；需先扩展正式Provider宿主与授权/恢复边界。不得用默认共享Runtime代替空间隔离。解锁后接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。

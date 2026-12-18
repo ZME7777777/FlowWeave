@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from flowweave.modules.response_spaces.application.triage_batches import prepare_batch
 from flowweave.modules.response_spaces.infrastructure.models import ResponseEvent, ResponseSpace
+from flowweave.modules.tasks.application.service import enqueue
 from flowweave.modules.users.application.security import tenant_user
 
 logger = logging.getLogger(__name__)
@@ -36,7 +37,15 @@ def scan_pending_spaces(db: Session, *, limit: int = 50) -> int:
         owner, space_id = space.owner_user_id, space.id
         try:
             with db.begin_nested(), tenant_user(owner):
-                if prepare_batch(db, space_id) is not None:
+                batch_id = prepare_batch(db, space_id)
+                if batch_id is not None:
+                    enqueue(
+                        db,
+                        task_type="DISPATCH_RESPONSE_TRIAGE",
+                        aggregate_type="RESPONSE_TRIAGE_BATCH",
+                        aggregate_id=batch_id,
+                        idempotency_key=f"response-triage:{batch_id}",
+                    )
                     count += 1
         except Exception:
             # Never log message bodies, connection identities or secret references.
