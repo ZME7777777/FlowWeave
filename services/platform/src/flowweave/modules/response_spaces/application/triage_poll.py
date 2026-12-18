@@ -52,7 +52,14 @@ def poll_completed_batch(db: Session, batch_id: str) -> None:
     )
     workspace_id = binding.workspace_id
     db.commit()
-    readiness = conversations.input_readiness(db, workspace_id, identity["binding_id"])
+    try:
+        readiness = conversations.input_readiness(db, workspace_id, identity["binding_id"])
+    except DomainError as exc:
+        if exc.status >= 500:
+            # An observation outage is not evidence of native completion.
+            # Keep the fence and retry without exhausting the delivery budget.
+            raise TaskDeferred("RESPONSE_TRIAGE_READINESS_UNAVAILABLE", delay_seconds=15) from None
+        raise
     db.expire_all()
     action = reconcile_completed_batch(db, **identity, readiness=readiness)
     if action == "WAIT":

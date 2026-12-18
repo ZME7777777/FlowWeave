@@ -53,3 +53,41 @@ def test_incomplete_batch_does_not_poll_native():
         poll_completed_batch(db, "batch")
     read.assert_not_called()
     db.commit.assert_not_called()
+
+
+@pytest.mark.parametrize("status", [500, 502, 503, 504])
+def test_readiness_outage_keeps_fence_and_defers(status):
+    from flowweave.shared.errors import DomainError
+
+    db = setup_db()
+    prefix = "flowweave.modules.response_spaces.application.triage_poll."
+    with (
+        patch(prefix + "current_user_id", return_value="owner"),
+        patch(
+            prefix + "conversations.input_readiness",
+            side_effect=DomainError("RUNTIME_UNAVAILABLE", "unavailable", status),
+        ),
+        patch(prefix + "reconcile_completed_batch") as reconcile,
+    ):
+        with pytest.raises(TaskDeferred) as waiting:
+            poll_completed_batch(db, "batch")
+    assert waiting.value.delay_seconds == 15
+    reconcile.assert_not_called()
+
+
+def test_authorization_error_is_not_hidden_as_observation_outage():
+    from flowweave.shared.errors import DomainError
+
+    db = setup_db()
+    prefix = "flowweave.modules.response_spaces.application.triage_poll."
+    with (
+        patch(prefix + "current_user_id", return_value="owner"),
+        patch(
+            prefix + "conversations.input_readiness",
+            side_effect=DomainError("ACCESS_DENIED", "denied", 403),
+        ),
+        patch(prefix + "reconcile_completed_batch") as reconcile,
+    ):
+        with pytest.raises(DomainError):
+            poll_completed_batch(db, "batch")
+    reconcile.assert_not_called()
