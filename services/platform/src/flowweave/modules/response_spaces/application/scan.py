@@ -167,6 +167,18 @@ def prepare_pending_issue_work(db: Session, *, limit: int = 50) -> int:
                 )
             ),
         )
+        # A terminal attempt at this exact target must not occupy every scan
+        # page forever. Explicit recovery owns that attempt; scan other issues.
+        .where(
+            ~exists(
+                select(ResponseIssueWork.id).where(
+                    ResponseIssueWork.owner_user_id == ResponseIssue.owner_user_id,
+                    ResponseIssueWork.space_id == ResponseIssue.space_id,
+                    ResponseIssueWork.issue_id == ResponseIssue.id,
+                    ResponseIssueWork.target_attention_version == ResponseIssue.attention_version,
+                )
+            )
+        )
         .order_by(ResponseIssue.last_seen_at, ResponseIssue.id)
         .limit(limit)
     ).all()

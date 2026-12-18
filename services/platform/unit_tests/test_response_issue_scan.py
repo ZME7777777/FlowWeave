@@ -33,6 +33,8 @@ def test_scan_restores_owner_and_only_prepares_pending_issues():
     assert "response_issues.attention_version > response_issues.reviewed_attention_version" in sql
     assert "response_issue_work.owner_user_id = response_issues.owner_user_id" in sql
     assert "'UNKNOWN'" in sql
+    assert "response_issue_work.target_attention_version = response_issues.attention_version" in sql
+    assert sql.count("NOT (EXISTS") + sql.count("NOT EXISTS") >= 2
 
 
 def test_one_issue_failure_does_not_prevent_next_issue():
