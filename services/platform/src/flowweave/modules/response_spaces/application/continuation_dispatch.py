@@ -74,6 +74,10 @@ def dispatch_continuation(db: Session, batch_id: str, sessions: Callable[[], Ses
         or binding.model_name != config["model_name"]
     ):
         raise DomainError("RESPONSE_TRIAGE_MODEL_CHANGED", "分诊模型与冻结会话不一致", 409)
+    if binding.reasoning_effort != config.get("reasoning_effort"):
+        raise DomainError(
+            "RESPONSE_TRIAGE_REASONING_CHANGED", "思考程度与冻结会话不一致，需创建接续段", 409
+        )
     submission_id = f"response-triage-continuation:{batch_id}"
     try:
         status = message_submissions.status(db, binding.id, submission_id)

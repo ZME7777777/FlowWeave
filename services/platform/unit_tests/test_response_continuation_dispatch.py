@@ -19,7 +19,11 @@ def records():
         ),
         SimpleNamespace(binding_id="binding", state="WAITING", config_version=1),
         SimpleNamespace(
-            id="binding", workspace_id="workspace", model_provider_id="provider", model_name="model"
+            id="binding",
+            workspace_id="workspace",
+            model_provider_id="provider",
+            model_name="model",
+            reasoning_effort=None,
         ),
     ]
 
@@ -66,3 +70,28 @@ def test_changed_configuration_cannot_silently_reuse_session():
     assert failure.value.code == "RESPONSE_TRIAGE_CONFIGURATION_CHANGED"
     update.assert_not_called()
     send.assert_not_called()
+
+
+def test_changed_reasoning_never_updates_or_sends():
+    db = Mock()
+    db.scalar.side_effect = records()
+    with (
+        patch(PREFIX + "current_user_id", return_value="owner"),
+        patch(PREFIX + "read_space", return_value=SimpleNamespace(status="ACTIVE")),
+        patch(
+            PREFIX + "resolve_batch_configuration",
+            return_value={
+                "model_provider_id": "provider",
+                "model_name": "model",
+                "reasoning_effort": "high",
+            },
+        ),
+        patch(PREFIX + "update_native_access") as update,
+        patch(PREFIX + "submit_continuation") as send,
+    ):
+        with pytest.raises(DomainError) as failure:
+            dispatch_continuation(db, "batch", Mock())
+    assert failure.value.code == "RESPONSE_TRIAGE_REASONING_CHANGED"
+    update.assert_not_called()
+    send.assert_not_called()
+    db.commit.assert_not_called()
