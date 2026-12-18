@@ -90,7 +90,7 @@ from flowweave.runtime.child_governance import (
 )
 from flowweave.runtime.child_governance_contract import (
     GOVERNED_CONVERSATION_FORK_CAPABILITY,
-    GOVERNED_FORK_SOURCE_COMMIT,
+    GOVERNED_FORK_COMPATIBLE_SOURCES,
     V4_CHILD_HTTP_OPERATIONS,
     V4_SOURCE_COMMIT,
     V5_COMPATIBLE_SOURCE_ARCHIVES,
@@ -7337,8 +7337,8 @@ class OpenHandsRuntime:
             if (
                 not isinstance(capabilities, list)
                 or GOVERNED_CONVERSATION_FORK_CAPABILITY not in capabilities
-                or info.get("build_git_sha") != GOVERNED_FORK_SOURCE_COMMIT
-                or info.get("build_git_ref") != GOVERNED_FORK_SOURCE_COMMIT
+                or info.get("build_git_sha") not in GOVERNED_FORK_COMPATIBLE_SOURCES
+                or info.get("build_git_ref") != info.get("build_git_sha")
             ):
                 raise DomainError(
                     "AGENT_CHILD_PARENT_FORK_UNSUPPORTED",

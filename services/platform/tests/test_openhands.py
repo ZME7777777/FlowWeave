@@ -6110,8 +6110,9 @@ def test_openhands_fork_preserves_the_native_source_configuration(
     assert "fork-private" not in fork_diagnostic
 
 
+@pytest.mark.parametrize("source", [None, "f" * 40])
 def test_governed_fork_refuses_a_runtime_without_the_native_contract(
-    openhands_settings, monkeypatch
+    openhands_settings, monkeypatch, source
 ):
     from uuid import UUID
 
@@ -6135,7 +6136,11 @@ def test_governed_fork_refuses_a_runtime_without_the_native_contract(
 
     def old_server(method, path, **_kwargs):
         assert (method, path) == ("GET", "/server_info")
-        return {"capabilities": ["conversation_runtime_routes_v1"]}
+        return {
+            "capabilities": ["governed_conversation_fork_v1"] if source else [],
+            "build_git_sha": source,
+            "build_git_ref": source,
+        }
 
     monkeypatch.setattr(runtime, "_request", old_server)
     with pytest.raises(DomainError) as caught:
@@ -6149,6 +6154,33 @@ def test_governed_fork_refuses_a_runtime_without_the_native_contract(
             child_authority=authority,
         )
     assert caught.value.code == "AGENT_CHILD_PARENT_FORK_UNSUPPORTED"
+
+
+def test_governed_fork_accepts_current_locked_source(openhands_settings, monkeypatch):
+    from unittest.mock import Mock
+
+    from flowweave.runtime.child_creation import NativeForkChildAuthority
+
+    runtime = OpenHandsRuntime(openhands_settings)
+    source = "c281b6b0088fa4c33a4e9707f5b1ac5b8e0a06c5"
+    monkeypatch.setattr(runtime, "_request", lambda *args, **kwargs: {
+        "capabilities": ["governed_conversation_fork_v1"],
+        "build_git_sha": source,
+        "build_git_ref": source,
+    })
+    state = Mock(side_effect=RuntimeError("validated native fork contract"))
+    monkeypatch.setattr(runtime, "_conversation_state", state)
+    with pytest.raises(RuntimeError, match="validated native fork contract"):
+        runtime.fork_conversation(
+            _handle("event-4"),
+            target_conversation_id="10000000-0000-4000-8000-000000000003",
+            title="Fork",
+            from_event_id="event-4",
+            expected_source_leaf_event_id="event-4",
+            reset_metrics=True,
+            child_authority=Mock(spec=NativeForkChildAuthority),
+        )
+    state.assert_called_once()
 
 
 def test_openhands_forks_completed_history_while_a_later_turn_is_running(

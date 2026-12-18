@@ -11644,7 +11644,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     .filter(item => !item.result && (item.request.workDirectoryId ?? undefined) === workDirectoryId)
     .map(({ request, error }) => <div key={request.key} className="agent-workspace-conversation agent-workspace-fork-creation" role="status" aria-live="polite" aria-busy={!error} data-fork-request-id={request.key}>
       {error ? (
-        <span className="agent-workspace-fork-error">
+        <span className="agent-workspace-fork-error" title={error.message}>
           <b>{request.title}</b>
           <small>分叉创建失败: {error.message}</small>
         </span>
