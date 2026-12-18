@@ -93,3 +93,10 @@ async def linked_issue_events(
             limit=limit,
         ),
     )
+
+
+@router.get("/response-spaces/{space_id}/issues/{issue_id}/work/{work_id}")
+async def get_issue_work(space_id: str, issue_id: str, work_id: str, db: Db) -> dict:
+    from flowweave.modules.response_spaces.application.issue_work import read_work
+
+    return await run_sync(db, lambda session: read_work(session, space_id, issue_id, work_id))

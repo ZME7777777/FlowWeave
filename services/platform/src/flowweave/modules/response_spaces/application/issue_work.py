@@ -53,3 +53,34 @@ def prepare_issue_work(db: Session, space_id: str, issue_id: str) -> str | None:
     db.add(work)
     db.flush()
     return work.id
+
+
+def read_work(db: Session, space_id: str, issue_id: str, work_id: str) -> dict:
+    """Read a processing assignment without granting access by opaque ID alone."""
+    from flowweave.shared.errors import DomainError
+
+    item = issue(db, space_id, issue_id)
+    work = db.scalar(
+        select(ResponseIssueWork).where(
+            ResponseIssueWork.owner_user_id == current_user_id(),
+            ResponseIssueWork.space_id == space_id,
+            ResponseIssueWork.issue_id == issue_id,
+            ResponseIssueWork.id == work_id,
+        )
+    )
+    if work is None:
+        raise DomainError("RESPONSE_ISSUE_WORK_NOT_FOUND", "问题处理任务不存在", 404)
+    return {
+        "id": work.id,
+        "space_id": work.space_id,
+        "issue_id": work.issue_id,
+        "state": work.state,
+        "binding_id": work.binding_id,
+        "target_attention_version": work.target_attention_version,
+        "latest_attention_version": item.attention_version,
+        "reviewed_attention_version": item.reviewed_attention_version,
+        "has_newer_evidence": item.attention_version > work.target_attention_version,
+        "last_error_code": work.last_error_code,
+        "created_at": work.created_at,
+        "updated_at": work.updated_at,
+    }
