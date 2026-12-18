@@ -1385,6 +1385,9 @@ chmod 0700 "$target"
                 422,
             )
         command = self._common_run_command(resource)
+        # Both setup and Runtime supply their own command; published historical
+        # images can carry an inherited entrypoint from a disposable stamp.
+        command.extend(["--entrypoint", ""])
         environment_id = str((resource.spec_json or {}).get("environment_id") or "")
         runtime_home_id = str(
             (resource.spec_json or {}).get("agent_workspace_id") or environment_id
