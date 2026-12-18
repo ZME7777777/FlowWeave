@@ -7,6 +7,8 @@ import { expect, test, type Page, type Route } from '@playwright/test';
 import type { CaseBasics, CaseSessionConfig, CaseStage, OpenHandsConversationEvent } from '../src/types';
 import { orderOpenHandsConversationEvents } from '../src/components/conversationEvents';
 
+import { exerciseTerminalSelection, prepareTerminalClipboard, terminalSelectionOutput } from './terminalSelection';
+
 const now = '2026-10-19T00:00:00Z';
 
 async function openCasePanel(page: Page, name: '场景信息' | 'Agent 配置') {
@@ -6508,5 +6510,35 @@ for (const scenario of ['skill-update', 'mixed-ready', 'mixed-unavailable', 'una
       await expect(dialog.locator('[data-capability-key="保存技能"]').getByText('v2', { exact: true })).toBeVisible();
       await expect(dialog.getByRole('button', { name: '同步 保存技能 到 v2', exact: true })).toHaveCount(0);
     }
+  });
+}
+
+for (const platform of ['MacIntel', 'Win32'] as const) {
+  test(`workspace terminal supports native selection and clears successful copies (${platform})`, async ({ page }) => {
+    await prepareTerminalClipboard(page, platform);
+    await openWorkspace(page);
+    let dimensions = { cols: 80, rows: 24 };
+    const inputs: string[] = [];
+    await page.routeWebSocket('**/*terminal*', socket => {
+      const url = new URL(socket.url());
+      dimensions = { cols: Number(url.searchParams.get('columns')), rows: Number(url.searchParams.get('rows')) };
+      socket.onMessage(message => {
+        const payload = JSON.parse(String(message));
+        if (payload.type === 'input') inputs.push(payload.data);
+        if (payload.type === 'resize') dimensions = { cols: payload.columns, rows: payload.rows };
+      });
+      socket.send(terminalSelectionOutput);
+    });
+    await page.goto('/agent/conversations/scheduled-conversation');
+    await page.getByRole('button', { name: '新建工作区页签', exact: true }).first().click();
+    await page.locator('.agent-workspace-tab-launcher.active').getByRole('button', { name: '终端', exact: true }).click();
+    const terminal = page.locator('.agent-workspace-terminal');
+    await expect(terminal).toContainText('已连接');
+    await exerciseTerminalSelection(page, terminal.locator('.xterm-screen'), () => dimensions, inputs);
+    await terminal.locator('.xterm-screen').click({ position: { x: 20, y: 8 }, clickCount: 2 });
+    await expect(terminal.locator('.xterm-selection > div')).not.toHaveCount(0);
+    await terminal.locator('.xterm-screen').click({ position: { x: 20, y: 8 }, button: 'right' });
+    await page.getByRole('menuitem', { name: '复制当前行', exact: true }).click();
+    await expect(terminal.locator('.xterm-selection > div')).toHaveCount(0);
   });
 }

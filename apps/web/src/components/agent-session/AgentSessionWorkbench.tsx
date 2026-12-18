@@ -5,6 +5,7 @@ import './session-configuration-layout.css';
 import { ViewportPopover } from '../ViewportPopover';
 import { HighlightedDiffCode, SharedSplitDiff, DiffChangeNavigation, VirtualUnifiedDiff } from '../FileDiff';
 import { filePreviewLanguage, highlightedCode, splitDiffRows, diffChangeStartIndexes, gitDiffLines, gitDiffIsLineEndingOnly, type GitDiffLine, type SplitDiffRow, diffInlineRanges, splitDiffMarks } from '../fileDiffModel';
+import { attachTerminalInteraction } from '../terminalInteraction';
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal as XTerm } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
@@ -1994,6 +1995,7 @@ function WorkspaceTerminal({ workspaceId, terminalInstanceId, bindingId, workDir
   const { terminalUrl } = useAgentSessionGateway();
   const host = useRef<HTMLDivElement>(null);
   const sendTerminalInput = useRef<(data: string) => void>(() => undefined);
+  const copyTerminalText = useRef<(value: string) => Promise<void>>(async () => undefined);
   const closeTerminalPane = useRef<() => void>(() => undefined);
   const [state, setState] = useState<'connecting' | 'connected' | 'unavailable'>('connecting');
   const [detail, setDetail] = useState('正在连接工作区终端…');
@@ -2006,7 +2008,8 @@ function WorkspaceTerminal({ workspaceId, terminalInstanceId, bindingId, workDir
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(element);
-    let removeForcedSelectionListeners: (() => void) | undefined;
+    const interaction = attachTerminalInteraction(terminal, element);
+    copyTerminalText.current = interaction.copy;
     const terminalCellForMouseEvent = (event: MouseEvent) => {
       const screen = element.querySelector<HTMLElement>('.xterm-screen');
       if (!screen) return undefined;
@@ -2016,54 +2019,6 @@ function WorkspaceTerminal({ workspaceId, terminalInstanceId, bindingId, workDir
       const viewportRow = Math.max(0, Math.min(terminal.rows - 1, Math.floor((event.clientY - bounds.top) * terminal.rows / bounds.height)));
       return { column, row: terminal.buffer.active.viewportY + viewportRow };
     };
-    const forceTextSelection = (event: MouseEvent) => {
-      // tmux enables xterm mouse reporting for its native scroll/copy mode.
-      // xterm then disables its selection service and forwards mouseup to the
-      // PTY, which clears a just-dragged selection. Own a plain left-drag
-      // through xterm's public Buffer/selection APIs so the PTY never sees it.
-      if (event.button !== 0 || event.shiftKey || terminal.modes.mouseTrackingMode === 'none') return;
-      const start = terminalCellForMouseEvent(event);
-      if (!start) return;
-      // The xterm listener is attached after this capture listener. Mark this
-      // pointer sequence as handled before its mouse transport can forward a
-      // press/release into tmux and clear the completed selection.
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      const document = element.ownerDocument;
-      let selecting = false;
-      const updateSelection = (current: MouseEvent) => {
-        const end = terminalCellForMouseEvent(current);
-        if (!end) return;
-        const startOffset = start.row * terminal.cols + start.column;
-        const endOffset = end.row * terminal.cols + end.column;
-        const first = startOffset <= endOffset ? start : end;
-        terminal.select(first.column, first.row, Math.abs(endOffset - startOffset));
-      };
-      const removeListeners = () => {
-        document.removeEventListener('mousemove', moveSelection, true);
-        document.removeEventListener('mouseup', finishSelection, true);
-        removeForcedSelectionListeners = undefined;
-      };
-      const moveSelection = (current: MouseEvent) => {
-        current.preventDefault();
-        current.stopImmediatePropagation();
-        if (!selecting && Math.hypot(current.clientX - event.clientX, current.clientY - event.clientY) > 2) selecting = true;
-        if (selecting) updateSelection(current);
-      };
-      const finishSelection = (current: MouseEvent) => {
-        current.preventDefault();
-        current.stopImmediatePropagation();
-        if (selecting) updateSelection(current);
-        else terminal.focus();
-        removeListeners();
-      };
-      removeForcedSelectionListeners?.();
-      removeForcedSelectionListeners = removeListeners;
-      document.addEventListener('mousemove', moveSelection, true);
-      document.addEventListener('mouseup', finishSelection, true);
-    };
-    const terminalScreen = element.querySelector<HTMLElement>('.xterm-screen');
-    terminalScreen?.addEventListener('mousedown', forceTextSelection, { capture: true });
     // tmux's native terminal menu shares the mouse protocol with xterm. A
     // pointer move is therefore interpreted as another terminal mouse event
     // and dismisses that menu. Own the right click before xterm sees it and
@@ -2199,7 +2154,7 @@ function WorkspaceTerminal({ workspaceId, terminalInstanceId, bindingId, workDir
     observer.observe(element);
     resize();
     void document.fonts?.ready.then(resize);
-    return () => { disposed = true; sendTerminalInput.current = () => undefined; closeTerminalPane.current = () => undefined; if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer); if (resizeFrame !== undefined) window.cancelAnimationFrame(resizeFrame); if (remoteResizeTimer !== undefined) window.clearTimeout(remoteResizeTimer); observer.disconnect(); removeForcedSelectionListeners?.(); terminalScreen?.removeEventListener('mousedown', forceTextSelection, true); document.removeEventListener('mousedown', openTerminalContextMenu, true); document.removeEventListener('mousedown', closeTerminalContextMenu, true); document.removeEventListener('mouseup', suppressTerminalRightMouseUp, true); document.removeEventListener('contextmenu', suppressBrowserContextMenu, true); document.removeEventListener('keydown', dismissTerminalContextMenu, true); input.dispose(); socket?.close(1000); terminal.dispose(); };
+    return () => { disposed = true; sendTerminalInput.current = () => undefined; closeTerminalPane.current = () => undefined; if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer); if (resizeFrame !== undefined) window.cancelAnimationFrame(resizeFrame); if (remoteResizeTimer !== undefined) window.clearTimeout(remoteResizeTimer); observer.disconnect(); interaction.dispose(); copyTerminalText.current = async () => undefined; document.removeEventListener('mousedown', openTerminalContextMenu, true); document.removeEventListener('mousedown', closeTerminalContextMenu, true); document.removeEventListener('mouseup', suppressTerminalRightMouseUp, true); document.removeEventListener('contextmenu', suppressBrowserContextMenu, true); document.removeEventListener('keydown', dismissTerminalContextMenu, true); input.dispose(); socket?.close(1000); terminal.dispose(); };
   }, [bindingId, terminalInstanceId, terminalUrl, workDirectoryId, workspaceId]);
 
   const closeMenu = () => setContextMenu(undefined);
@@ -2207,7 +2162,7 @@ function WorkspaceTerminal({ workspaceId, terminalInstanceId, bindingId, workDir
   const killCurrentPane = () => { closeMenu(); closeTerminalPane.current(); };
   const copy = (value: string) => {
     closeMenu();
-    if (value) void navigator.clipboard.writeText(value).catch(() => undefined);
+    if (value) void copyTerminalText.current(value).catch(() => undefined);
   };
   const selectedText = contextMenu?.text || '选中内容';
   return <section className="agent-workspace-terminal"><header><span className={`terminal-dot ${state}`}/><span>{detail}</span></header><div ref={host} aria-label="Agent 工作区终端"/>{contextMenu && <ViewportPopover anchor={contextMenu} gap={0} className="agent-terminal-context-menu" role="menu" aria-label="终端操作菜单" onMouseDown={event => event.stopPropagation()} onContextMenu={event => event.preventDefault()}><button type="button" role="menuitem" disabled={!contextMenu.text} onClick={() => copy(contextMenu.text)}>复制 “{selectedText}”</button><button type="button" role="menuitem" disabled={!contextMenu.line} onClick={() => copy(contextMenu.line)}>复制当前行</button><button type="button" role="menuitem" disabled={!contextMenu.text} onClick={() => runTmux(contextMenu.text)}>输入 “{selectedText}”</button><hr/><button type="button" role="menuitem" onClick={() => runTmux('\u0002%')}>左右分屏</button><button type="button" role="menuitem" onClick={() => runTmux('\u0002"')}>上下分屏</button><button type="button" role="menuitem" onClick={() => runTmux('\u0002m')}>标记窗格</button><button type="button" role="menuitem" className="danger" onClick={killCurrentPane}>关闭当前窗格</button></ViewportPopover>}</section>;

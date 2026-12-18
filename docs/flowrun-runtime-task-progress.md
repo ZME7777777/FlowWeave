@@ -95,7 +95,7 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 
 ## 6. 任务清单
 
-### TERMINAL-UX-01 终端原生选区与复制反馈 — CURRENT
+### TERMINAL-UX-01 终端原生选区与复制反馈 — DONE
 
 用户要求优化环境终端拖选、双击／三击选择，并在复制成功后自动取消选中。本片仅修改 Web
 终端交互，复用 xterm 正式强制选择修饰键和原生选区，不改变 tmux、PTY 或 Runtime 生命周期。
@@ -103,8 +103,13 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 无选区 Ctrl+C 仍中断命令。成功复制才清除同一代选区，失败保留，新选区不受迟到复制影响。
 依赖现有三处 xterm 终端与 tmux 选区修复均已落地，无其他未闭环 CURRENT。本片无迁移。
 
-验证进行中：Web typecheck 通过；Mac 原生选择回归通过。Windows 复制换行保持 xterm 的
-CRLF 语义，浏览器测试按逻辑行核对。Alembic 唯一 head 为 0223_response_tool_grants。
+验证：9 项独立定向 Playwright 场景通过，覆盖三处终端的 Mac／Windows 平台路径、
+正反拖选、中文／跨行、双击选词与扩选、三击选行、原生复制、HTTP 剪贴板降级、失败保留、
+迟到成功不清除新选区、Ctrl+C 中断、右键菜单以及原发布／隐藏连接行为。Windows 复制换行
+保持 xterm 原有 CRLF 语义。平台路径由 Chromium 模拟 navigator.platform，不代表真实 Windows
+桌面或 Safari 验收。Web typecheck 与受影响 ESLint 通过；AgentSessionWorkbench 保留 HEAD
+已存在的 workingDirectory／bootstrap 两项 Hook 警告，零新增警告。diff 与 CURRENT 唯一性
+检查通过，Alembic 唯一 head 为 0223_response_tool_grants。未部署，无本片后续实现切片。
 
 ### ENV-PUBLISH-01 发布基线一致性与原配置恢复 — DONE
 
