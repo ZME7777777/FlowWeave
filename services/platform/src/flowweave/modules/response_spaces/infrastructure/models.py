@@ -341,7 +341,8 @@ class ResponseTriageBatch(Base):
     __table_args__ = (
         CheckConstraint(
             "(configuration_snapshot_json IS NULL AND configuration_version IS NULL) OR "
-            "(configuration_snapshot_json IS NOT NULL AND configuration_version >= 1)",
+            "(configuration_snapshot_json IS NOT NULL AND configuration_version IS NOT NULL "
+            "AND configuration_version >= 1)",
             name="ck_response_batch_configuration_pair",
         ),
         ForeignKeyConstraint(

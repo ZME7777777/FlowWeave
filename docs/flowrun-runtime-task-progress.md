@@ -304,6 +304,10 @@ ENV-PUBLISH-01D 在 Setup／Runtime 正式启动命令中显式清空继承 entr
 
 批次准备时深拷贝分诊配置与版本到批次，避免等待和重试读取后续修改的空间默认值。0224新增成对可空快照字段；历史批次保留未知，不回填当前配置，含冻结配置时拒绝降级丢失。Python编译/Ruff/diff通过，迁移未实跑；派发仍需验证并使用该快照。
 
+### RESP-BATCH-02 快照成对约束NULL语义修复 — DONE
+
+修复SQL CHECK在snapshot非空/version为NULL时因UNKNOWN被放行的问题，ORM与尚未发布0224迁移均显式要求version IS NOT NULL。使用ORM原始约束执行六组SQLite SQL三值逻辑用例，结合配置快照合计12 passed；Python编译/Ruff通过。此验证不等于PostgreSQL迁移/业务集成/真实群验收。
+
 ### RESP-06B2 原生分诊会话执行 — READY
 
 前置限制：Agent Workspace service._relative_root/_host_root只接受platform-default，不能安全创建响应空间/问题专属Runtime；需先扩展正式Provider宿主与授权/恢复边界。不得用默认共享Runtime代替空间隔离。解锁后接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。

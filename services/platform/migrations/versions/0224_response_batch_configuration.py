@@ -18,7 +18,8 @@ def upgrade() -> None:
         "ck_response_batch_configuration_pair",
         "response_triage_batches",
         "(configuration_snapshot_json IS NULL AND configuration_version IS NULL) OR "
-        "(configuration_snapshot_json IS NOT NULL AND configuration_version >= 1)",
+        "(configuration_snapshot_json IS NOT NULL AND configuration_version IS NOT NULL "
+        "AND configuration_version >= 1)",
     )
 
 
