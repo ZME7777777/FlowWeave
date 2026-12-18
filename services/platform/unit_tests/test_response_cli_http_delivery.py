@@ -58,3 +58,22 @@ def test_does_not_follow_redirect_even_if_client_enables_it():
         with pytest.raises(httpx.HTTPStatusError):
             CliHttpDelivery(client, SPACE)({"message_id": "om_test"})
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize("event_id", ["", "   ", None, 123])
+def test_success_without_committed_event_identity_is_rejected(event_id):
+    def handler(request):
+        return httpx.Response(
+            202,
+            json={
+                "accepted": True,
+                "space_id": SPACE,
+                "event_id": event_id,
+            },
+        )
+
+    with httpx.Client(
+        base_url="https://platform.test/api/v1/", transport=httpx.MockTransport(handler)
+    ) as client:
+        with pytest.raises(ValueError):
+            CliHttpDelivery(client, SPACE)({"message_id": "source-message"})

@@ -30,6 +30,10 @@ class CliHttpDelivery:
         if not isinstance(value, dict):
             raise ValueError("Platform intake returned an invalid acknowledgement")
         if value.get("accepted") is True:
-            if value.get("space_id") != self.space_id or not isinstance(value.get("event_id"), str):
+            if (
+                value.get("space_id") != self.space_id
+                or not isinstance(value.get("event_id"), str)
+                or not value["event_id"].strip()
+            ):
                 raise ValueError("Platform acknowledgement does not identify the committed event")
         return value
