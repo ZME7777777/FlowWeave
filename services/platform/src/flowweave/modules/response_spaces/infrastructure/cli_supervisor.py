@@ -69,3 +69,40 @@ def supervise(
         if stop.wait(delay):
             return
         delay = min(max_retry_seconds, delay * 2)
+
+
+def supervise_owned_subscription(
+    engine,
+    execution_prefix: Sequence[str],
+    destinations: tuple[SpaceDestination, ...],
+    stop: threading.Event,
+    *,
+    manager_scope: str,
+    app_id: str,
+    report: Callable[[dict], None],
+    timeout_seconds: int = 60,
+) -> bool:
+    """Run serial collection only while holding the configured application's lock.
+
+    This entry point does not grant container access. Its execution prefix and
+    destination bindings must already have passed the caller's ownership checks.
+    The synchronous supervisor joins/stops its consumer before lock release.
+    """
+    from flowweave.modules.response_spaces.infrastructure.collector_lease import (
+        subscription_lease,
+    )
+
+    if stop.is_set():
+        return False
+    with subscription_lease(engine, manager_scope=manager_scope, app_id=app_id) as acquired:
+        if not acquired:
+            report({"state": "WAITING", "code": "RESPONSE_SUBSCRIPTION_OWNED_ELSEWHERE"})
+            return False
+        supervise(
+            execution_prefix,
+            destinations,
+            stop,
+            report=report,
+            timeout_seconds=timeout_seconds,
+        )
+        return True

@@ -59,3 +59,68 @@ def test_invalid_backoff_rejected(delay, maximum):
             retry_seconds=delay,
             max_retry_seconds=maximum,
         )
+
+
+def test_subscription_owner_exits_consumer_before_unlock():
+    from contextlib import contextmanager
+
+    from flowweave.modules.response_spaces.infrastructure.cli_supervisor import (
+        supervise_owned_subscription,
+    )
+
+    order = []
+
+    @contextmanager
+    def lease(*args, **kwargs):
+        order.append("locked")
+        try:
+            yield True
+        finally:
+            order.append("unlocked")
+
+    with (
+        patch(
+            "flowweave.modules.response_spaces.infrastructure.collector_lease.subscription_lease",
+            lease,
+        ),
+        patch(
+            PREFIX + "supervise",
+            side_effect=lambda *args, **kwargs: order.append("consumer-stopped"),
+        ),
+    ):
+        assert supervise_owned_subscription(
+            Mock(),
+            ["authorized-exec"],
+            (Mock(),),
+            threading.Event(),
+            manager_scope="manager",
+            app_id="cli_app",
+            report=Mock(),
+        )
+    assert order == ["locked", "consumer-stopped", "unlocked"]
+
+
+def test_contended_subscription_never_starts_consumer():
+    from contextlib import nullcontext
+
+    from flowweave.modules.response_spaces.infrastructure.cli_supervisor import (
+        supervise_owned_subscription,
+    )
+
+    with (
+        patch(
+            "flowweave.modules.response_spaces.infrastructure.collector_lease.subscription_lease",
+            return_value=nullcontext(False),
+        ),
+        patch(PREFIX + "supervise") as consumer,
+    ):
+        assert not supervise_owned_subscription(
+            Mock(),
+            ["authorized-exec"],
+            (Mock(),),
+            threading.Event(),
+            manager_scope="manager",
+            app_id="cli_app",
+            report=Mock(),
+        )
+    consumer.assert_not_called()
