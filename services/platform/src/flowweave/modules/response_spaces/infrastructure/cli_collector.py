@@ -57,19 +57,19 @@ def collect_cycle(
     ):
         raise ValueError("Invalid trusted chat allowlist")
     acknowledged = 0
-    # Flush all pending pages before reconnecting; never grow an unbounded
-    # backlog merely because the remote destination is currently unavailable.
+    # Replay pending deliveries first. An unavailable destination must not
+    # prevent reconnecting the source and durably collecting new messages.
+    delivery_deferred = False
     while not stop.is_set():
         result = drain(spool, deliver)
         acknowledged += result.acknowledged
         if result.deferred:
-            return CollectionResult(None, acknowledged, True)
+            delivery_deferred = True
+            break
         if not spool.pending(1):
             break
     if stop.is_set():
         return CollectionResult(None, acknowledged, False)
-
-    delivery_deferred = False
 
     def persist(event: dict[str, Any]) -> None:
         nonlocal acknowledged, delivery_deferred
@@ -82,25 +82,17 @@ def collect_cycle(
         spool.append(source_identity(event), canonical_event(event))
         # Delivery occurs only after the durable write. Any transient failure
         # retains the row for the next attempt; it cannot lose the event.
+        if delivery_deferred:
+            return
         delivery = drain(spool, deliver)
         acknowledged += delivery.acknowledged
         if delivery.deferred:
             delivery_deferred = True
-            raise DeferredDelivery()
 
-    try:
-        listener = consume(execution_prefix, persist, stop, timeout_seconds=timeout_seconds)
-    except DeferredDelivery:
-        if not delivery_deferred:
-            raise
-        return CollectionResult(None, acknowledged, True)
-    final = drain(spool, deliver) if not stop.is_set() else None
+    listener = consume(execution_prefix, persist, stop, timeout_seconds=timeout_seconds)
+    final = drain(spool, deliver) if not stop.is_set() and not delivery_deferred else None
     return CollectionResult(
         listener,
         acknowledged + (final.acknowledged if final else 0),
         final.deferred if final else bool(spool.pending(1)),
     )
-
-
-class DeferredDelivery(Exception):
-    """Stop the consumer gracefully while its durable event awaits retry."""

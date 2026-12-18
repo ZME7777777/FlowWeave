@@ -26,17 +26,18 @@ def test_transport_retries_have_stable_identity():
     assert source_identity(event) != source_identity({**event, "update_time": "300"})
 
 
-def test_backlog_failure_prevents_new_listener(tmp_path):
+def test_backlog_failure_does_not_prevent_source_reconnection(tmp_path):
     spool = CliSpool(tmp_path / "spool.sqlite")
     spool.append("existing", sample())
     with patch(
-        "flowweave.modules.response_spaces.infrastructure.cli_collector.consume"
+        "flowweave.modules.response_spaces.infrastructure.cli_collector.consume",
+        return_value=ListenerResult(True, 0, 0, "EXITED"),
     ) as listener:
         result = collect_cycle(
             ["authorized-exec"], spool, lambda _: {"status": "unknown"}, threading.Event()
         )
-    assert result.deferred and result.listener is None
-    listener.assert_not_called()
+    assert result.deferred and result.listener.ready
+    listener.assert_called_once()
     assert len(spool.pending()) == 1
     spool.close()
 
@@ -137,4 +138,31 @@ def test_empty_allowlist_cannot_enable_unscoped_listener(tmp_path):
                 allowed_chat_ids=frozenset(),
             )
     listener.assert_not_called()
+    spool.close()
+
+
+def test_live_outage_preserves_later_distinct_events_without_disconnect(tmp_path):
+    spool = CliSpool(tmp_path / "spool.sqlite")
+    attempted = []
+
+    def consume(_, receive, stop, **kwargs):
+        receive(sample())
+        receive({**sample(), "message_id": "om_second"})
+        receive({**sample(), "message_id": "om_third"})
+        return ListenerResult(True, 3, 0, "EXITED")
+
+    def unavailable(event):
+        attempted.append(event)
+        raise TimeoutError()
+
+    with patch("flowweave.modules.response_spaces.infrastructure.cli_collector.consume", consume):
+        result = collect_cycle(["authorized-exec"], spool, unavailable, threading.Event())
+    assert result.listener.received == 3
+    assert result.deferred
+    assert len(attempted) == 1
+    assert [row["payload"]["message_id"] for row in spool.pending()] == [
+        "om_test",
+        "om_second",
+        "om_third",
+    ]
     spool.close()
