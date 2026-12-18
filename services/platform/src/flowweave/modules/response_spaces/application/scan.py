@@ -174,6 +174,44 @@ def recover_missing_dispatches(db: Session, *, limit: int = 50) -> int:
     return len(candidates)
 
 
+def recover_missing_handler_dispatches(db: Session, *, limit: int = 50) -> int:
+    """Restore only absent handler intents, preserving every existing task outcome."""
+    from flowweave.modules.response_spaces.infrastructure.models import ResponseIssueWork
+    from flowweave.modules.tasks.infrastructure.models import BackgroundTask
+
+    candidates = db.scalars(
+        select(ResponseIssueWork)
+        .join(
+            ResponseSpace,
+            (ResponseSpace.owner_user_id == ResponseIssueWork.owner_user_id)
+            & (ResponseSpace.id == ResponseIssueWork.space_id),
+        )
+        .where(
+            ResponseSpace.status == "ACTIVE",
+            ResponseIssueWork.state.in_(["PENDING", "DISPATCHING"]),
+            ~exists(
+                select(BackgroundTask.id).where(
+                    BackgroundTask.owner_user_id == ResponseIssueWork.owner_user_id,
+                    BackgroundTask.idempotency_key == ("response-handler:" + ResponseIssueWork.id),
+                )
+            ),
+        )
+        .order_by(ResponseIssueWork.created_at, ResponseIssueWork.id)
+        .limit(limit)
+        .with_for_update(of=ResponseIssueWork, skip_locked=True)
+    ).all()
+    for work in candidates:
+        with tenant_user(work.owner_user_id):
+            enqueue(
+                db,
+                task_type="DISPATCH_RESPONSE_HANDLER",
+                aggregate_type="RESPONSE_ISSUE_WORK",
+                aggregate_id=work.id,
+                idempotency_key=f"response-handler:{work.id}",
+            )
+    return len(candidates)
+
+
 def prepare_pending_issue_work(db: Session, *, limit: int = 50) -> int:
     """Prepare bounded processing intents; native delivery is a separate step."""
     from flowweave.modules.response_spaces.application.issue_work import prepare_issue_work
