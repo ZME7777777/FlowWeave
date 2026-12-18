@@ -23,8 +23,9 @@ from flowweave.modules.response_spaces.application.collector_delivery import (
 from flowweave.modules.response_spaces.infrastructure.cli_fanout import SpaceDestination
 from flowweave.modules.response_spaces.infrastructure.cli_spool import CliSpool
 from flowweave.modules.response_spaces.infrastructure.cli_supervisor import (
-    supervise_owned_subscription,
+    supervise,
 )
+from flowweave.modules.response_spaces.infrastructure.collector_lease import subscription_lease
 from flowweave.modules.users.application.security import tenant_bypass
 
 
@@ -51,38 +52,40 @@ def run_collector(
     if not bindings:
         report({"state": "WAITING", "code": "RESPONSE_COLLECTOR_NO_DESTINATIONS"})
         return False
-    destinations = []
-    with ExitStack() as cleanup:
-        for binding in bindings:
-            # UUID-derived paths only; no database display names or event paths.
-            owner = str(UUID(binding.owner_user_id))
-            space = str(UUID(binding.space_id))
-            directory = spool_root
-            for segment in (owner, space):
-                directory = directory / segment
-                directory.mkdir(mode=0o700, exist_ok=True)
-                if directory.is_symlink() or not directory.is_dir():
-                    raise ValueError("Unsafe collector queue directory")
-                if directory.stat().st_mode & 0o077:
-                    raise ValueError("Collector queue directory is not private")
-            spool = CliSpool(directory / "events.sqlite3")
-            cleanup.callback(spool.close)
-            destinations.append(
-                SpaceDestination(
-                    space,
-                    binding.chat_ids,
-                    spool,
-                    CommittedCollectorDelivery(
-                        sessions, owner_user_id=owner, space_id=space, app_id=app_id
-                    ),
+    with subscription_lease(lease_engine, manager_scope=manager_scope, app_id=app_id) as acquired:
+        if not acquired:
+            report({"state": "WAITING", "code": "RESPONSE_SUBSCRIPTION_OWNED_ELSEWHERE"})
+            return False
+        destinations = []
+        with ExitStack() as cleanup:
+            for binding in bindings:
+                # UUID-derived paths only; no database display names or event paths.
+                owner = str(UUID(binding.owner_user_id))
+                space = str(UUID(binding.space_id))
+                directory = spool_root
+                for segment in (owner, space):
+                    directory = directory / segment
+                    directory.mkdir(mode=0o700, exist_ok=True)
+                    if directory.is_symlink() or not directory.is_dir():
+                        raise ValueError("Unsafe collector queue directory")
+                    if directory.stat().st_mode & 0o077:
+                        raise ValueError("Collector queue directory is not private")
+                spool = CliSpool(directory / "events.sqlite3")
+                cleanup.callback(spool.close)
+                destinations.append(
+                    SpaceDestination(
+                        space,
+                        binding.chat_ids,
+                        spool,
+                        CommittedCollectorDelivery(
+                            sessions, owner_user_id=owner, space_id=space, app_id=app_id
+                        ),
+                    )
                 )
+            supervise(
+                execution_prefix,
+                tuple(destinations),
+                stop,
+                report=report,
             )
-        return supervise_owned_subscription(
-            lease_engine,
-            execution_prefix,
-            tuple(destinations),
-            stop,
-            manager_scope=manager_scope,
-            app_id=app_id,
-            report=report,
-        )
+            return True

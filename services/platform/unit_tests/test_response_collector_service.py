@@ -17,7 +17,7 @@ def test_empty_destinations_do_not_start_or_create_queue(tmp_path):
     db = Mock()
     with (
         patch(PREFIX + "bindings_for_application", return_value=()),
-        patch(PREFIX + "supervise_owned_subscription") as start,
+        patch(PREFIX + "supervise") as start,
     ):
         result = run_collector(
             lambda: nullcontext(db),
@@ -45,7 +45,7 @@ def test_service_builds_owned_queue_and_closes_it_after_supervisor(tmp_path):
     binding = SimpleNamespace(owner_user_id=OWNER, space_id=SPACE, chat_ids=frozenset({"oc_test"}))
     captured = []
 
-    def supervise(engine, prefix, destinations, stop, **kwargs):
+    def supervise(prefix, destinations, stop, **kwargs):
         assert prefix == ["authorized-source"]
         assert len(destinations) == 1
         target = destinations[0]
@@ -57,7 +57,8 @@ def test_service_builds_owned_queue_and_closes_it_after_supervisor(tmp_path):
 
     with (
         patch(PREFIX + "bindings_for_application", return_value=(binding,)),
-        patch(PREFIX + "supervise_owned_subscription", side_effect=supervise),
+        patch(PREFIX + "supervise", side_effect=supervise),
+        patch(PREFIX + "subscription_lease", return_value=nullcontext(True)),
     ):
         assert run_collector(
             lambda: nullcontext(db),
@@ -76,3 +77,29 @@ def test_service_builds_owned_queue_and_closes_it_after_supervisor(tmp_path):
         assert spool.pending()[0]["payload"]["message_id"] == "source"
     finally:
         spool.close()
+
+
+def test_contended_subscription_never_opens_persistent_queues(tmp_path):
+    import threading
+
+    tmp_path.chmod(0o700)
+    binding = SimpleNamespace(owner_user_id=OWNER, space_id=SPACE, chat_ids=frozenset({"oc_test"}))
+    with (
+        patch(PREFIX + "bindings_for_application", return_value=(binding,)),
+        patch(PREFIX + "subscription_lease", return_value=nullcontext(False)),
+        patch(PREFIX + "CliSpool") as spool,
+        patch(PREFIX + "supervise") as consumer,
+    ):
+        assert not run_collector(
+            lambda: nullcontext(Mock()),
+            Mock(),
+            execution_prefix=["authorized-source"],
+            app_id="cli_app",
+            manager_scope="manager",
+            spool_root=tmp_path,
+            stop=threading.Event(),
+            report=Mock(),
+        )
+    spool.assert_not_called()
+    consumer.assert_not_called()
+    assert list(tmp_path.iterdir()) == []
