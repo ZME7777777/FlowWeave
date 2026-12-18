@@ -61,6 +61,9 @@ from flowweave.modules.personal_assistant.presentation.memory_mcp import (
 from flowweave.modules.personal_assistant.presentation.router import (
     router as personal_assistant_router,
 )
+from flowweave.modules.response_spaces.presentation.triggers import (
+    router as response_space_triggers_router,
+)
 from flowweave.modules.runs.presentation.router import artifact_content_router
 from flowweave.modules.runs.presentation.router import router as runs_router
 from flowweave.modules.users.application import service as users
@@ -583,6 +586,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         event_automations_router,
         providers_router,
         personal_assistant_router,
+        response_space_triggers_router,
         flows_router,
         runs_router,
         conversations_router,
