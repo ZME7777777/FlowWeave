@@ -8,7 +8,7 @@
 迁移 0230 不把历史授权撤销推断成评估成功，降级保护已有回执。
 
 本地验证：响应空间 237 项单元测试通过，Alembic 唯一 head 为
-`0230_response_work_evaluation`。数据库迁移尚未实跑。
+`0230_response_work_evaluation`。已在 Windows/WSL 无网络、无业务挂载的临时 PostgreSQL 中执行 0219→0230 升级 SQL；业务数据库尚未迁移。
 
 ## 尚未完成的整体验收
 
@@ -27,3 +27,40 @@
 
 局部验证：接续路由、已送达采用、歧义投递等待与原生幂等身份定向用例通过。
 仍需后续覆盖 DB/真实 Runtime readiness、MCP 权限轮换和群消息完整流程。
+
+## 专用终端接入方案约束（实施中）
+
+已确认终端 CLI 的事件订阅对同一 App 存在全局 online instance 竞争；不能按空间各启一个
+consume 进程。最终采集拓扑需要终端级唯一订阅者、本地 WAL spool、按已绑定空间的群 ID
+扇出并独立确认，而不是 N 个空间订阅同一个 App。并发服务端 Worker 也必须用受管锁/租约
+避免重复运行该订阅者。单空间受限 API 凭证、配置绑定和 Provider 受管命令仍需配套完成。
+
+
+## 隔离 PostgreSQL 实跑验证
+
+2026-12-19，使用 Windows/WSL 主机现有 PostgreSQL 镜像的固定 image ID，
+创建无网络、tmpfs 数据目录、无业务卷的临时容器；完整执行 0219→0230 的
+升级 SQL。最终 head 为 `0230_response_work_evaluation`，14 张响应域表均
+创建并启用 RLS/FORCE RLS。临时容器已回收，业务库未修改。
+
+另一次独立临时容器使用 NOSUPERUSER/NOBYPASSRLS 角色验证 response_spaces：
+owner-a、owner-b 各仅能读取自己的行；跨 owner 插入被拒绝；空用户上下文
+读取为零行。该验证仅覆盖空间主表的权限行为，不证明其余 13 张表、API、
+真实 Native Runtime、消息采集和调度链路已验收。
+
+迁移保护检查已从 Python 查询改为 PostgreSQL DO 断言；检查历史 Webhook
+引用时事务内临时打开 flowweave.bypass 并恢复原值，避免 FORCE RLS 隐藏
+历史记录。完整升级 SQL 生成成功；历史有数据的阻止升级分支仍需实测。
+
+## 已提交前端与当前发布状态
+
+`8409eaf4` 接入正式响应空间、触发器、配置、问题、事件、证据链和会话定位
+API；两项受控 API 夹具浏览器用例验证配置草稿与连续版本保存、关联事件
+独立弹窗、分页和原始事件读取。它们不代表真实后端或飞书端到端通过。
+`bc95d5b9`、`26a79a0` 分别修复 Provider 与 Docker 挂载层对专用目录的
+准入；临时文件目录挂载契约通过，真实响应容器尚未创建验收。
+
+业务栈仍未发布这些响应功能提交。专用终端 CLI bot 身份已验证，但事件
+consume 探针返回 validation/failed_precondition；现有未知订阅者未停止。
+当前 API 为局域网入口，飞书公网回调可达性未成立。消息持久采集、真实
+模型分诊、原问题增量续处理、多问题突发效率与故障恢复仍未完成。
