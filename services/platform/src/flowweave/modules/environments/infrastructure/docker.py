@@ -1554,7 +1554,11 @@ def _stamp_fixed_runtime_provenance(image_digest: str, reference: str, *, timeou
             "create",
             "--name",
             stamp_name,
+            "--entrypoint",
+            "sh",
             image_digest,
+            "-c",
+            "true",
         ],
         timeout=30,
     )
