@@ -12,7 +12,7 @@ from flowweave.shared.errors import DomainError
 from flowweave.shared.settings import get_settings
 
 
-def selected_environment_digest(db: Session) -> str:
+def _selected_environment(db: Session):
     settings = get_settings()
     identifier = settings.response_workspace_environment_version_id
     if not identifier:
@@ -33,4 +33,18 @@ def selected_environment_digest(db: Session) -> str:
     configured_digest = settings.response_workspace_runtime_image
     if configured_digest and configured_digest != version.image_digest:
         raise DomainError("RESPONSE_RUNTIME_IMAGE_CONFLICT", "运行环境版本与镜像配置不一致", 409)
-    return version.image_digest
+    return version
+
+
+def selected_environment_digest(db: Session) -> str:
+    return _selected_environment(db).image_digest
+
+
+def selected_environment_profile(db: Session, runtime_image_digest: str) -> str:
+    """Resolve the published protocol only when its image matches this Runtime."""
+    version = _selected_environment(db)
+    if version.image_digest != runtime_image_digest:
+        raise DomainError(
+            "RESPONSE_RUNTIME_IMAGE_CONFLICT", "运行环境协议与实际镜像不一致", 409
+        )
+    return version.runtime_protocol_profile

@@ -2001,6 +2001,12 @@ def _create_native_conversation(
         if allow_child_capability
         else "OH_FW_V1"
     )
+    if workspace.scope_key == "response-spaces" and parent_protocol_profile(binding) is None:
+        from flowweave.modules.response_spaces.application.runtime_environment import (
+            selected_environment_profile,
+        )
+
+        profile = selected_environment_profile(db, runtime.runtime_image_digest)
     parent_source, _, parent_version = GOVERNED_CHILD_SOURCES.get(
         profile, (V3_SOURCE_COMMIT, "", V3_PACKAGE_VERSION)
     )

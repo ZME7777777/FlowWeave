@@ -81,3 +81,16 @@ def test_digest_conflict_rejected():
         with pytest.raises(DomainError) as failure:
             selected_environment_digest(Mock())
     assert failure.value.code == "RESPONSE_RUNTIME_IMAGE_CONFLICT"
+
+
+def test_response_protocol_is_resolved_from_matching_published_image():
+    from flowweave.modules.response_spaces.application.runtime_environment import (
+        selected_environment_profile,
+    )
+
+    version = SimpleNamespace(image_digest=DIGEST, runtime_protocol_profile="OH_FW_V5")
+    with patch(PREFIX + "_selected_environment", return_value=version):
+        assert selected_environment_profile(Mock(), DIGEST) == "OH_FW_V5"
+        with pytest.raises(DomainError) as exc:
+            selected_environment_profile(Mock(), "sha256:" + "b" * 64)
+    assert exc.value.code == "RESPONSE_RUNTIME_IMAGE_CONFLICT"
