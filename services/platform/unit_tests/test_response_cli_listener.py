@@ -102,3 +102,24 @@ def test_invalid_json_after_ready_is_rejected(tmp_path):
             threading.Event(),
             startup_seconds=2,
         )
+
+
+def test_cancelled_consumer_does_not_deliver(tmp_path):
+    stop = threading.Event()
+    stop.set()
+    argv = runner(tmp_path, "import time\ntime.sleep(20)\n")
+    result = consume(argv, lambda _: pytest.fail("delivery after cancellation"), stop)
+    assert result.reason == "STOPPED"
+    assert result.received == 0
+
+
+def test_missing_startup_marker_times_out(tmp_path):
+    argv = runner(tmp_path, "import time\ntime.sleep(20)\n")
+    result = consume(
+        argv,
+        lambda _: pytest.fail("delivery before readiness"),
+        threading.Event(),
+        startup_seconds=0.2,
+    )
+    assert result.reason == "STARTUP_TIMEOUT"
+    assert result.ready is False
