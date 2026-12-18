@@ -159,6 +159,10 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 
 依赖 RESP-06A。接入既有Worker启动恢复及周期扫描；有界候选空间、SKIP LOCKED、每空间savepoint隔离错误。仅准备批次，不创建原生会话。受影响Python编译、Ruff/diff通过；未运行真实Worker或数据库并发测试。
 
+### RESP-06C 分诊记录与批次上下文读取 — DONE
+
+有界分页查询日期分组会话记录与批次固定成员。当前仅用户认证API，不作为Agent授权替代；Agent工具需独立Binding/批次grant。Python编译、Ruff/diff通过，未做真实数据库验证。
+
 ### RESP-06B2 原生分诊会话执行 — READY
 
 接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。

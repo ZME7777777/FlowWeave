@@ -75,6 +75,7 @@ from flowweave.modules.response_spaces.presentation.ingest import (
 )
 from flowweave.modules.response_spaces.presentation.issues import router as response_issues_router
 from flowweave.modules.response_spaces.presentation.spaces import router as response_spaces_router
+from flowweave.modules.response_spaces.presentation.triage import router as response_triage_router
 from flowweave.modules.response_spaces.presentation.triggers import (
     router as response_space_triggers_router,
 )
@@ -604,6 +605,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         personal_assistant_router,
         response_feishu_connections_router,
         response_issues_router,
+        response_triage_router,
         response_spaces_router,
         response_space_triggers_router,
         response_space_ingest_router,
