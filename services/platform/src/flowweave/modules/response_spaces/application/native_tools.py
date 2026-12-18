@@ -63,6 +63,13 @@ def prepare(db: Session, batch_id: str, binding: AgentConversationBinding) -> di
         or not binding.work_directory_version_id
     ):
         raise DomainError("RESPONSE_NATIVE_SCOPE_INVALID", "分诊会话范围无效", 409)
+    reference = db.scalar(
+        select(AgentConversationCapability).where(
+            AgentConversationCapability.owner_user_id == owner,
+            AgentConversationCapability.binding_id == binding.id,
+            AgentConversationCapability.capability_key == SERVER_NAME,
+        )
+    )
     grant = db.scalar(
         select(ResponseToolGrant).where(
             ResponseToolGrant.owner_user_id == owner, ResponseToolGrant.batch_id == batch.id
@@ -75,14 +82,19 @@ def prepare(db: Session, batch_id: str, binding: AgentConversationBinding) -> di
         if published.version.digest != grant.capability_digest:
             raise DomainError("RESPONSE_NATIVE_DIGEST_INVALID", "分诊能力身份无效", 409)
     else:
-        base_url = get_settings().platform_mcp_base_url
-        if not base_url:
-            raise DomainError("RESPONSE_MCP_UNCONFIGURED", "平台 MCP 地址未配置", 409)
-        published = ensure_platform_mcp(
-            db,
-            PlatformMcp(SERVER_NAME, MCP_PATH, "Bearer ${" + SECRET_NAME + "}", "响应空间分诊"),
-            validated_url(base_url, MCP_PATH),
-        )
+        if reference is not None:
+            # A continuation keeps the capability frozen on the native session.
+            # Installing today's version would conflict with its existing MCP.
+            published = resolve_version(db, reference.capability_version_id)
+        else:
+            base_url = get_settings().platform_mcp_base_url
+            if not base_url:
+                raise DomainError("RESPONSE_MCP_UNCONFIGURED", "平台 MCP 地址未配置", 409)
+            published = ensure_platform_mcp(
+                db,
+                PlatformMcp(SERVER_NAME, MCP_PATH, "Bearer ${" + SECRET_NAME + "}", "响应空间分诊"),
+                validated_url(base_url, MCP_PATH),
+            )
         grant_id = uid()
         token = f"fwr1.{owner}.{grant_id}.{secrets.token_urlsafe(32)}"
         grant = ResponseToolGrant(
@@ -115,13 +127,6 @@ def prepare(db: Session, batch_id: str, binding: AgentConversationBinding) -> di
             },
         )
         db.add(grant)
-    reference = db.scalar(
-        select(AgentConversationCapability).where(
-            AgentConversationCapability.owner_user_id == owner,
-            AgentConversationCapability.binding_id == binding.id,
-            AgentConversationCapability.capability_key == SERVER_NAME,
-        )
-    )
     if reference and (
         reference.capability_version_id != published.version.id
         or reference.digest != published.version.digest
