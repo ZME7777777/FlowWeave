@@ -187,6 +187,10 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 
 业务批次完成不代表原生会话停止；有ACTIVE分诊会话时拒绝领取下一批，等待派发器依据正式readiness收口，防止连续批次打断仍运行的Agent。定向测试发现ORM两项独立Index未关联表，改为显式table列绑定；12项令牌/索引/飞书协议测试通过，Ruff/diff通过。
 
+### RESP-06I 原生分诊MCP创建装配 — DONE
+
+复用平台MCP注册、能力快照物化和原生system_secrets创建路径，冻结版本/digest/blob/hash与manifest；独立grant只经正式bootstrap参数装配。尚未实现Worker派发与既有会话续批授权轮换。Python编译/Ruff/diff通过；未真实Runtime创建/恢复探针，不能作为运行验收。
+
 ### RESP-06B2 原生分诊会话执行 — READY
 
 接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。

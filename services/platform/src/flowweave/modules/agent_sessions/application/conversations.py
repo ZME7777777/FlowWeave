@@ -302,9 +302,7 @@ def _not_personal_assistant_binding_clause(workspace: AgentWorkspace):
 
     if workspace.scope_key != "platform-default":
         return true()
-    return ~AgentConversationBinding.id.in_(
-        select(PersonalAssistantConversation.binding_id)
-    )
+    return ~AgentConversationBinding.id.in_(select(PersonalAssistantConversation.binding_id))
 
 
 def _not_schedule_run_binding_clause():
@@ -315,9 +313,7 @@ def _not_schedule_run_binding_clause():
     pinned rows, or activity list; the occurrence is the authoritative link.
     """
 
-    return ~AgentConversationBinding.id.in_(
-        select(AgentConversationScheduleOccurrence.binding_id)
-    )
+    return ~AgentConversationBinding.id.in_(select(AgentConversationScheduleOccurrence.binding_id))
 
 
 def history_reference_bindings(
@@ -2725,6 +2721,7 @@ def bootstrap_conversation(
     allow_child_capability: bool = True,
     implicit_history_source_ids: tuple[str, ...] = (),
     case_control_round_id: str | None = None,
+    response_triage_batch_id: str | None = None,
     interactive: bool = True,
 ) -> dict[str, Any]:
     """Create a native conversation only while accepting its first user event.
@@ -2931,6 +2928,10 @@ def bootstrap_conversation(
             from flowweave.modules.cases.public import prepare_case_native_tools
 
             system_secrets = prepare_case_native_tools(db, case_control_round_id, binding)
+        if response_triage_batch_id is not None:
+            from flowweave.modules.response_spaces.application.native_tools import prepare
+
+            system_secrets.update(prepare(db, response_triage_batch_id, binding))
         handle = _create_native_conversation(
             db,
             workspace,
