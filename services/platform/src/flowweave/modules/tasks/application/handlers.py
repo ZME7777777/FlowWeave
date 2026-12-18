@@ -482,6 +482,14 @@ def record_terminal_failure(db: Session, task_id: str, error: str) -> None:
     task = db.get(BackgroundTask, task_id)
     if task is None or task.state != TaskState.DEAD:
         return
+    if task.task_type == "DISPATCH_RESPONSE_HANDLER":
+        from flowweave.modules.response_spaces.application.handler_failure import (
+            record_dispatch_failure,
+        )
+
+        with tenant_user(task.owner_user_id):
+            record_dispatch_failure(db, task.aggregate_id, task.idempotency_key)
+        return
     if task.task_type == "DELIVER_AGENT_CONVERSATION_SCHEDULE":
         from flowweave.modules.agent_sessions.infrastructure.models import (
             AgentConversationScheduleOccurrence,
