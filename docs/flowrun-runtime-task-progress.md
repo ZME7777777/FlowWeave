@@ -456,6 +456,10 @@ Worker启动和周期扫描ACTIVE空间未评估问题，排除已有活动/UNKN
 
 新增handler_native_tools，冻结处理MCP版本/digest/blob/hash/manifest与问题任务grant；正式bootstrap增加response_issue_work_id装配独立处理Secret，原问题/任务唯一Binding、同空间、目录及Runtime身份均校验。13项装配/授权/上下文测试通过，Ruff/编译通过。尚未实现处理派发Worker及完成/证据评估回执，未真实Runtime和群端到端验收。
 
+### RESP-HANDLER-13 首次问题原生会话派发 — DONE
+
+新增首次处理派发服务：锁定任务/空间/问题，校验冻结配置和问题目录，持久化问题唯一Binding后调用正式bootstrap与处理MCP装配。RUNNING/SUCCEEDED重投认领，已有问题Binding的新任务拒绝另建会话；发送后重读避免覆盖已完成结果。4项派发拒绝/装配回归通过，Ruff通过。尚未接Worker处理任务、完成回执或真实Runtime，不能声明真实群链路验收通过。
+
 ### RESP-06B2 原生分诊会话执行 — READY
 
 前置限制：Agent Workspace service._relative_root/_host_root只接受platform-default，不能安全创建响应空间/问题专属Runtime；需先扩展正式Provider宿主与授权/恢复边界。不得用默认共享Runtime代替空间隔离。解锁后接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。
