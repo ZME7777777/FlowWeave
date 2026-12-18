@@ -428,6 +428,10 @@ Worker启动和周期扫描ACTIVE空间未评估问题，排除已有活动/UNKN
 
 新增同用户/空间/问题范围内的处理任务读取，返回冻结目标关注版本、当前版本与新增证据标记，不凭任务ID绕过问题授权。5项任务读取/准备测试通过，Ruff通过。当前为用户认证API，尚未替代处理Agent专用授权；原生处理派发和真实群端到端验收未完成。
 
+### RESP-HANDLER-07 问题处理记录分页 — DONE
+
+新增同用户/空间/问题范围的处理记录分页，返回真实任务状态、绑定会话、目标关注版本及新增证据标记，为替换Mock处理记录提供数据。6项任务读取/准备回归通过，Ruff通过。尚未接前端、原生处理派发或真实群验收，不代表最终交付。
+
 ### RESP-06B2 原生分诊会话执行 — READY
 
 前置限制：Agent Workspace service._relative_root/_host_root只接受platform-default，不能安全创建响应空间/问题专属Runtime；需先扩展正式Provider宿主与授权/恢复边界。不得用默认共享Runtime代替空间隔离。解锁后接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。

@@ -100,3 +100,18 @@ async def get_issue_work(space_id: str, issue_id: str, work_id: str, db: Db) -> 
     from flowweave.modules.response_spaces.application.issue_work import read_work
 
     return await run_sync(db, lambda session: read_work(session, space_id, issue_id, work_id))
+
+
+@router.get("/response-spaces/{space_id}/issues/{issue_id}/work")
+async def list_issue_work(
+    space_id: str,
+    issue_id: str,
+    db: Db,
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=50, ge=1, le=100),
+) -> dict:
+    from flowweave.modules.response_spaces.application.issue_work import list_work
+
+    return await run_sync(
+        db, lambda session: list_work(session, space_id, issue_id, offset=offset, limit=limit)
+    )

@@ -84,3 +84,35 @@ def read_work(db: Session, space_id: str, issue_id: str, work_id: str) -> dict:
         "created_at": work.created_at,
         "updated_at": work.updated_at,
     }
+
+
+def list_work(db: Session, space_id: str, issue_id: str, *, offset: int, limit: int) -> dict:
+    """Bounded history projection; every row belongs to the authorized issue."""
+    item = issue(db, space_id, issue_id)
+    rows = db.scalars(
+        select(ResponseIssueWork)
+        .where(
+            ResponseIssueWork.owner_user_id == current_user_id(),
+            ResponseIssueWork.space_id == space_id,
+            ResponseIssueWork.issue_id == issue_id,
+        )
+        .order_by(ResponseIssueWork.created_at.desc(), ResponseIssueWork.id.desc())
+        .offset(offset)
+        .limit(limit + 1)
+    ).all()
+    return {
+        "items": [
+            {
+                "id": work.id,
+                "state": work.state,
+                "binding_id": work.binding_id,
+                "target_attention_version": work.target_attention_version,
+                "has_newer_evidence": item.attention_version > work.target_attention_version,
+                "last_error_code": work.last_error_code,
+                "created_at": work.created_at,
+                "updated_at": work.updated_at,
+            }
+            for work in rows[:limit]
+        ],
+        "next_offset": offset + limit if len(rows) > limit else None,
+    }
