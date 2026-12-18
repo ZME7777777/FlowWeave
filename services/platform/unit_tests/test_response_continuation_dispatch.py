@@ -1,0 +1,68 @@
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+import pytest
+
+from flowweave.modules.response_spaces.application.continuation_dispatch import (
+    dispatch_continuation,
+)
+from flowweave.modules.tasks.application.service import TaskDeferred
+from flowweave.shared.errors import DomainError
+
+PREFIX = "flowweave.modules.response_spaces.application.continuation_dispatch."
+
+
+def records():
+    return [
+        SimpleNamespace(
+            state="PENDING", space_id="space", triage_session_id="segment", configuration_version=1
+        ),
+        SimpleNamespace(binding_id="binding", state="WAITING", config_version=1),
+        SimpleNamespace(
+            id="binding", workspace_id="workspace", model_provider_id="provider", model_name="model"
+        ),
+    ]
+
+
+@pytest.mark.parametrize("phase", ["PREPARING", "DISPATCHING", "AMBIGUOUS"])
+def test_unknown_submission_does_not_rotate_or_send(phase):
+    db = Mock()
+    db.scalar.side_effect = records()
+    with (
+        patch(PREFIX + "current_user_id", return_value="owner"),
+        patch(PREFIX + "read_space", return_value=SimpleNamespace(status="ACTIVE")),
+        patch(
+            PREFIX + "resolve_batch_configuration",
+            return_value={"model_provider_id": "provider", "model_name": "model"},
+        ),
+        patch(PREFIX + "message_submissions.status", return_value={"phase": phase}),
+        patch(PREFIX + "update_native_access") as update,
+        patch(PREFIX + "submit_continuation") as send,
+    ):
+        with pytest.raises(TaskDeferred):
+            dispatch_continuation(db, "batch", Mock())
+    update.assert_not_called()
+    send.assert_not_called()
+    db.commit.assert_not_called()
+
+
+def test_changed_configuration_cannot_silently_reuse_session():
+    db = Mock()
+    rows = records()
+    rows[0].configuration_version = 2
+    db.scalar.side_effect = rows
+    with (
+        patch(PREFIX + "current_user_id", return_value="owner"),
+        patch(PREFIX + "read_space", return_value=SimpleNamespace(status="ACTIVE")),
+        patch(
+            PREFIX + "resolve_batch_configuration",
+            return_value={"model_provider_id": "provider", "model_name": "model"},
+        ),
+        patch(PREFIX + "update_native_access") as update,
+        patch(PREFIX + "submit_continuation") as send,
+    ):
+        with pytest.raises(DomainError) as failure:
+            dispatch_continuation(db, "batch", Mock())
+    assert failure.value.code == "RESPONSE_TRIAGE_CONFIGURATION_CHANGED"
+    update.assert_not_called()
+    send.assert_not_called()
