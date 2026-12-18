@@ -95,7 +95,8 @@ def authenticate(db: Session, token: str, *, write: bool = False) -> ResponseToo
     )
     if (
         space is None
-        or space.status != "ACTIVE"
+        # Pausing gates new batches, not tools for an already assigned batch.
+        or space.status not in {"ACTIVE", "PAUSED"}
         or batch is None
         or batch.state not in {"DISPATCHING", "RUNNING"}
         or batch.fencing_generation != grant.fencing_generation
