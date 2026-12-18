@@ -85,6 +85,13 @@ def prepare_batch(db: Session, space_id: str, *, at: datetime | None = None) -> 
         .order_by(ResponseTriageSession.segment_no.desc())
         .limit(1)
     )
+    if session is not None and session.config_version != space.triage_configuration_version:
+        # ACTIVE sessions were excluded above. Change defaults only at this
+        # idle batch boundary and retain the old native conversation history.
+        session.state = "SEALED"
+        session.seal_reason = "CONFIGURATION_CHANGED"
+        session.sealed_at = instant
+        session = None
     if session is None:
         old = db.scalars(
             select(ResponseTriageSession).where(

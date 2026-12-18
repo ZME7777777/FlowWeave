@@ -372,6 +372,10 @@ Worker启动与周期扫描补查已完成批次/ACTIVE分诊段，即使无新�
 
 Worker派发改为按持久分诊段批次序列选择首批bootstrap或既有会话续批，重试保持同一路由；续批使用独立Session工厂与持久消息栅栏，原生未空闲延后重试。17项路由/任务/续批/提交回归通过，Ruff通过。尚未验证真实数据库事务/Runtime，配置变化接续段、模糊消息对账、受管监听及全链验收未完成。
 
+### RESP-DISPATCH-17 配置改变的空闲接续段 — DONE
+
+准备新批次时若当日WAITING段冻结配置版本与当前空间不同，封存旧段并创建同日下一段，不把新配置强塞既有原生会话；ACTIVE执行仍由前置门禁保护不切换。新增配置切换回归，与续批拒绝测试共5 passed，Ruff通过；未真实DB/Runtime和端到端验收。
+
 ### RESP-06B2 原生分诊会话执行 — READY
 
 前置限制：Agent Workspace service._relative_root/_host_root只接受platform-default，不能安全创建响应空间/问题专属Runtime；需先扩展正式Provider宿主与授权/恢复边界。不得用默认共享Runtime代替空间隔离。解锁后接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。
