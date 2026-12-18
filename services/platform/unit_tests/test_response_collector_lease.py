@@ -49,3 +49,19 @@ def test_consumer_failure_still_releases_lease():
         with subscription_lease(engine, manager_scope="manager", app_id="cli_app"):
             raise RuntimeError("consumer failed")
     assert connection.scalar.call_count == 2
+
+
+@pytest.mark.parametrize("failure_at", ["acquire", "commit"])
+def test_uncertain_acquisition_discards_connection_before_consumer_runs(failure_at):
+    connection = Mock()
+    connection.scalar.return_value = True
+    if failure_at == "acquire":
+        connection.scalar.side_effect = RuntimeError("acquisition uncertain")
+    else:
+        connection.commit.side_effect = RuntimeError("commit uncertain")
+    engine = Mock()
+    engine.connect.return_value = nullcontext(connection)
+    with pytest.raises(RuntimeError):
+        with subscription_lease(engine, manager_scope="manager", app_id="cli_app"):
+            pytest.fail("consumer must not start after uncertain acquisition")
+    connection.invalidate.assert_called_once()

@@ -23,10 +23,16 @@ def subscription_lock_id(manager_scope: str, app_id: str) -> int:
 def subscription_lease(engine: Engine, *, manager_scope: str, app_id: str) -> Iterator[bool]:
     identifier = subscription_lock_id(manager_scope, app_id)
     with engine.connect() as connection:
-        acquired = connection.scalar(
-            text("SELECT pg_try_advisory_lock(:identifier)"), {"identifier": identifier}
-        ) is True
-        connection.commit()
+        try:
+            acquired = connection.scalar(
+                text("SELECT pg_try_advisory_lock(:identifier)"), {"identifier": identifier}
+            ) is True
+            connection.commit()
+        except BaseException:
+            # Session locks survive transaction rollback. If acquisition or
+            # commit has an unknown outcome, discard the physical connection.
+            connection.invalidate()
+            raise
         try:
             yield acquired
         finally:
