@@ -45,6 +45,13 @@ class DecisionArguments(BaseModel):
     reason: str = Field(min_length=1, max_length=2000)
     issue_id: str | None = Field(default=None, max_length=36)
     title: str | None = Field(default=None, max_length=300)
+    requires_attention: bool = Field(
+        default=True,
+        description=(
+            "False for repeated evidence without a meaningful change; "
+            "new issues always require attention."
+        ),
+    )
 
 
 DECIDE_TOOL = {

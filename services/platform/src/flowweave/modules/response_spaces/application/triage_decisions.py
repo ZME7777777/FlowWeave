@@ -25,6 +25,7 @@ def decide(
     reason: str,
     issue_id: str | None = None,
     title: str | None = None,
+    requires_attention: bool = True,
 ) -> dict:
     grant = tool_authorization.authenticate(db, token, write=True)
     batch = db.scalar(
@@ -78,7 +79,7 @@ def decide(
             issue_id,
             expected_row_version=item.row_version,
             source_event_id=event_id,
-            requires_attention=True,
+            requires_attention=True if action == "CREATE_ISSUE" else requires_attention,
         )
     elif action != "IGNORE" or issue_id or title:
         raise DomainError("RESPONSE_DECISION_INVALID", "分诊动作无效", 422)
@@ -88,6 +89,9 @@ def decide(
         "issue_id": issue_id,
         "batch_id": batch.id,
         "binding_id": grant.binding_id,
+        "requires_attention": (True if action == "CREATE_ISSUE" else requires_attention)
+        if action != "IGNORE"
+        else False,
     }
     event.triage_state = "DECIDED"
     member.decision_state, member.decision_ref = "DECIDED", issue_id
