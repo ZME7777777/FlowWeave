@@ -77,7 +77,11 @@ def test_privileged_scan_context_is_not_inherited_by_owned_delivery():
 def test_disabled_or_rebound_application_cannot_deliver_from_stale_configuration():
     db = Mock()
     db.scalar.return_value = None
-    with patch(PREFIX + "deliver_cli_event") as intake, patch(PREFIX + "run_rollback_actions"):
+    with (
+        patch(PREFIX + "deliver_cli_event") as intake,
+        patch(PREFIX + "read_space"),
+        patch(PREFIX + "run_rollback_actions"),
+    ):
         deliver = CommittedCollectorDelivery(
             lambda: nullcontext(db), owner_user_id="owner", space_id="space", app_id="cli_original"
         )
@@ -87,3 +91,27 @@ def test_disabled_or_rebound_application_cannot_deliver_from_stale_configuration
     intake.assert_not_called()
     db.commit.assert_not_called()
     db.rollback.assert_called_once()
+
+
+def test_application_delivery_locks_space_before_connection_and_commit():
+    from sqlalchemy.dialects import postgresql
+
+    db = Mock()
+    db.scalar.return_value = "connection"
+    order = []
+    db.scalar.side_effect = lambda statement: order.append("connection") or "connection"
+    db.commit.side_effect = lambda: order.append("commit")
+    with (
+        patch(PREFIX + "read_space", side_effect=lambda *a, **k: order.append("space")),
+        patch(
+            PREFIX + "deliver_cli_event",
+            side_effect=lambda *a: order.append("intake") or {"accepted": True},
+        ),
+    ):
+        deliver = CommittedCollectorDelivery(
+            lambda: nullcontext(db), owner_user_id="owner", space_id="space", app_id="cli_original"
+        )
+        assert deliver({})["accepted"]
+    assert order == ["space", "connection", "intake", "commit"]
+    sql = str(db.scalar.call_args.args[0].compile(dialect=postgresql.dialect()))
+    assert "FOR UPDATE" in sql

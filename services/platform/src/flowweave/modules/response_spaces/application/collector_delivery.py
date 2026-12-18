@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from flowweave.modules.response_spaces.application.cli_intake import deliver_cli_event
+from flowweave.modules.response_spaces.application.spaces import read_space
 from flowweave.modules.response_spaces.infrastructure.models import ResponseFeishuConnection
 from flowweave.modules.users.application.security import tenant_enforced_user
 from flowweave.shared.application.transactions import run_commit_actions, run_rollback_actions
@@ -38,13 +39,18 @@ class CommittedCollectorDelivery:
         with tenant_enforced_user(self.owner_user_id), self.sessions() as db:
             try:
                 if self.app_id is not None:
+                    # Configuration writes take space then connection locks.
+                    # Use that same order to avoid a disable/intake deadlock.
+                    read_space(db, self.space_id, lock=True)
                     connection = db.scalar(
-                        select(ResponseFeishuConnection.id).where(
+                        select(ResponseFeishuConnection.id)
+                        .where(
                             ResponseFeishuConnection.owner_user_id == self.owner_user_id,
                             ResponseFeishuConnection.space_id == self.space_id,
                             ResponseFeishuConnection.app_id == self.app_id,
                             ResponseFeishuConnection.enabled.is_(True),
                         )
+                        .with_for_update()
                     )
                     if connection is None:
                         raise DomainError(
