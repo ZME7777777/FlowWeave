@@ -21,6 +21,7 @@ from flowweave.modules.agent_sessions.application import usage_reconciliation
 from flowweave.modules.agent_workspaces.application.service import (
     ensure_default_agent_workspace,
     recover_default_agent_workspace_runtime_task,
+    recover_response_agent_workspace_runtime_task,
 )
 from flowweave.modules.cases.application.feedback import recover_feedback
 from flowweave.modules.environments.public import (
@@ -567,6 +568,7 @@ class TaskWorker:
                         await session.run_sync(
                             lambda db: recover_default_agent_workspace_runtime_task(db)
                         )
+                        await session.run_sync(recover_response_agent_workspace_runtime_task)
                         await session.run_sync(
                             lambda db: (mark_uow_owned(db), recover_runtime_deliveries(db))[1]
                         )

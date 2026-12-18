@@ -353,11 +353,9 @@ def _reset_terminal_runtime_task(
     return True
 
 
-def recover_default_agent_workspace_runtime_task(db: Session) -> bool:
-    """Unstick an exhausted provision task without requiring a worker restart."""
-
+def _recover_managed_workspace_runtime_task(db: Session, scope_key: str) -> bool:
     workspace = db.scalar(
-        select(AgentWorkspace).where(AgentWorkspace.scope_key == _DEFAULT_SCOPE_KEY)
+        select(AgentWorkspace).where(AgentWorkspace.scope_key == scope_key)
     )
     if workspace is None or workspace.desired_state != "RUNNING":
         return False
@@ -367,6 +365,16 @@ def recover_default_agent_workspace_runtime_task(db: Session) -> bool:
     if runtime is None:
         return False
     return _reset_terminal_runtime_task(db, workspace, runtime)
+
+
+def recover_default_agent_workspace_runtime_task(db: Session) -> bool:
+    """Unstick an exhausted ordinary Workspace provisioning task."""
+    return _recover_managed_workspace_runtime_task(db, _DEFAULT_SCOPE_KEY)
+
+
+def recover_response_agent_workspace_runtime_task(db: Session) -> bool:
+    """Recover the dedicated response Runtime without changing its frozen image."""
+    return _recover_managed_workspace_runtime_task(db, _RESPONSE_SCOPE_KEY)
 
 
 def runtime_allocation_for_agent_workspace(
