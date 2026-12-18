@@ -35,3 +35,12 @@ def test_snapshot_and_version_are_a_pair(snapshot, version, valid):
         else:
             with pytest.raises(sqlite3.IntegrityError):
                 db.execute("INSERT INTO batch VALUES (?, ?)", (snapshot, version))
+
+
+def test_unknown_snapshot_binds_as_sql_null():
+    from sqlalchemy.dialects import postgresql
+
+    column = ResponseTriageBatch.__table__.c.configuration_snapshot_json
+    processor = column.type.bind_processor(postgresql.dialect())
+    assert processor(None) is None
+    assert processor({}) == "{}"

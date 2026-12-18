@@ -376,7 +376,9 @@ class ResponseTriageBatch(Base):
     space_id: Mapped[str] = mapped_column(String(36), index=True)
     triage_session_id: Mapped[str] = mapped_column(String(36), index=True)
     batch_key: Mapped[str] = mapped_column(String(200))
-    configuration_snapshot_json: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    configuration_snapshot_json: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON(none_as_null=True)
+    )
     configuration_version: Mapped[int | None] = mapped_column(Integer)
     state: Mapped[str] = mapped_column(String(16), default="PENDING", index=True)
     event_ids_json: Mapped[list[str]] = mapped_column(JSON, default=list)
