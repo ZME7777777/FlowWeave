@@ -339,6 +339,11 @@ class ResponseTriageBatch(Base):
 
     __tablename__ = "response_triage_batches"
     __table_args__ = (
+        CheckConstraint(
+            "(configuration_snapshot_json IS NULL AND configuration_version IS NULL) OR "
+            "(configuration_snapshot_json IS NOT NULL AND configuration_version >= 1)",
+            name="ck_response_batch_configuration_pair",
+        ),
         ForeignKeyConstraint(
             ["owner_user_id", "space_id", "triage_session_id"],
             [
@@ -370,6 +375,8 @@ class ResponseTriageBatch(Base):
     space_id: Mapped[str] = mapped_column(String(36), index=True)
     triage_session_id: Mapped[str] = mapped_column(String(36), index=True)
     batch_key: Mapped[str] = mapped_column(String(200))
+    configuration_snapshot_json: Mapped[dict[str, Any] | None] = mapped_column(JSON)
+    configuration_version: Mapped[int | None] = mapped_column(Integer)
     state: Mapped[str] = mapped_column(String(16), default="PENDING", index=True)
     event_ids_json: Mapped[list[str]] = mapped_column(JSON, default=list)
     input_high_watermark: Mapped[str | None] = mapped_column(String(36))

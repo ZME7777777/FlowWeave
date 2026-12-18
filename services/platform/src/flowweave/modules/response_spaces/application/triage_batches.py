@@ -1,5 +1,6 @@
 """Durable serial batch preparation; OpenHands dispatch is a separate lifecycle."""
 
+from copy import deepcopy
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -121,6 +122,8 @@ def prepare_batch(db: Session, space_id: str, *, at: datetime | None = None) -> 
         space_id=space_id,
         triage_session_id=session.id,
         batch_key=uid(),
+        configuration_snapshot_json=deepcopy(space.triage_configuration_json),
+        configuration_version=space.triage_configuration_version,
         state="PENDING",
         event_ids_json=[event.id for event in selected],
         input_high_watermark=selected[-1].id,
