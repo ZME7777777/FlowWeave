@@ -86,7 +86,12 @@ async def set_response_trigger_enabled(
     )
 
 
-@router.delete("/response-spaces/{space_id}/triggers/{trigger_id}", status_code=204, response_class=Response, response_model=None)
+@router.delete(
+    "/response-spaces/{space_id}/triggers/{trigger_id}",
+    status_code=204,
+    response_class=Response,
+    response_model=None,
+)
 async def delete_response_trigger(space_id: str, trigger_id: str, db: Db) -> None:
     await run_sync(
         db,
@@ -143,7 +148,12 @@ async def rotate_webhook(
     )
 
 
-@router.delete("/response-spaces/{space_id}/webhook-secrets/{secret_id}", status_code=204, response_class=Response, response_model=None)
+@router.delete(
+    "/response-spaces/{space_id}/webhook-secrets/{secret_id}",
+    status_code=204,
+    response_class=Response,
+    response_model=None,
+)
 async def remove_webhook(space_id: str, secret_id: str, expected_row_version: int, db: Db) -> None:
     await run_sync(
         db,

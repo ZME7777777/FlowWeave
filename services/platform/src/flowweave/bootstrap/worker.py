@@ -71,7 +71,7 @@ from flowweave.shared.settings import settings_context
 
 logger = logging.getLogger(__name__)
 
-_POLL_TASK_TYPES = frozenset({"POLL_RUNTIME"})
+_POLL_TASK_TYPES = frozenset({"POLL_RUNTIME", "POLL_RESPONSE_HANDLER", "POLL_RESPONSE_TRIAGE"})
 _RUNTIME_CONTROL_TASK_TYPES = frozenset(
     {
         "START_RUNTIME",
@@ -126,8 +126,6 @@ _DELIVERY_TASK_TYPES = frozenset(
         "START_AUTOMATIC_RUN",
         "START_AUTOMATIC_ATTEMPT",
         "ADVANCE_AUTOMATIC_ATTEMPT",
-        "POLL_RESPONSE_HANDLER",
-        "POLL_RESPONSE_TRIAGE",
         "DISPATCH_RESPONSE_HANDLER",
         "DISPATCH_RESPONSE_TRIAGE",
         "DELIVER_AGENT_CONVERSATION_SCHEDULE",
