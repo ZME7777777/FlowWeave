@@ -181,6 +181,12 @@ def update_native_access(db: Session, work_id: str, binding: AgentConversationBi
     handle = usage_reconciliation_handle(db, binding)
     runtime = get_runtime()
     readiness = runtime.input_readiness(handle)
+    if readiness.execution_status == "finished":
+        raise DomainError(
+            "RESPONSE_HANDLER_CONVERSATION_FINISHED",
+            "原处理会话已结束，需显式处理接续；本轮证据已保留",
+            409,
+        )
     if readiness.execution_status != "idle" or readiness.ready is not True:
         raise TaskDeferred("RESPONSE_HANDLER_NOT_IDLE", delay_seconds=15)
     values = prepare(db, work_id, binding)
