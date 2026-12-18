@@ -332,6 +332,10 @@ ENV-PUBLISH-01D 在 Setup／Runtime 正式启动命令中显式清空继承 entr
 
 原生readiness读取遇到5xx时TaskDeferred延后观察，不将网络故障当作执行结束，也不耗尽普通任务失败次数；403等权限错误仍显式失败。新增5项回归，与轮询/收口/readiness共31 passed。仅故障恢复修复，续批授权与整体真实验收仍未完成。
 
+### RESP-DISPATCH-07 已提交派发任务重投 — DONE
+
+修复原生已接受派发而Worker任务ACK丢失后的重投：RUNNING/SUCCEEDED批次返回已派发，不再次bootstrap，也不将成功派发误判失败。11项派发与任务回归通过，Ruff通过；不替代原生创建不明结果对账、真实Worker恢复与全链验收。
+
 ### RESP-06B2 原生分诊会话执行 — READY
 
 前置限制：Agent Workspace service._relative_root/_host_root只接受platform-default，不能安全创建响应空间/问题专属Runtime；需先扩展正式Provider宿主与授权/恢复边界。不得用默认共享Runtime代替空间隔离。解锁后接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。

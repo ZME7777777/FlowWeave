@@ -35,6 +35,10 @@ def dispatch_initial_batch(db: Session, batch_id: str) -> dict:
     )
     if batch is None:
         raise DomainError("RESPONSE_BATCH_NOT_FOUND", "分诊批次不存在", 404)
+    # A worker can lose its task ACK after the native dispatch committed.
+    # Do not bootstrap again or turn an already accepted delivery into failure.
+    if batch.state in {"RUNNING", "SUCCEEDED"}:
+        return {"accepted": True, "batch_id": batch.id, "already_dispatched": True}
     space = read_space(db, batch.space_id, lock=True)
     if space.status != "ACTIVE":
         raise DomainError("RESPONSE_SPACE_PAUSED", "响应空间未启用", 409)
