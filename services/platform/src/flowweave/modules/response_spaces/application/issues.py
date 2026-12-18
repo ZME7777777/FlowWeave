@@ -227,3 +227,47 @@ def original_event(db: Session, space_id: str, event_id: str) -> dict[str, Any]:
         "received_at": event.received_at,
         "original_payload": json.loads(raw),
     }
+
+
+def linked_events(
+    db: Session, space_id: str, issue_id: str, *, offset: int, limit: int
+) -> dict[str, Any]:
+    """List actual current event links; evidence revisions are a separate view."""
+    issue(db, space_id, issue_id)
+    owner = current_user_id()
+    query = (
+        select(ResponseEvent)
+        .join(
+            ResponseIssueEvent,
+            (ResponseIssueEvent.owner_user_id == ResponseEvent.owner_user_id)
+            & (ResponseIssueEvent.space_id == ResponseEvent.space_id)
+            & (ResponseIssueEvent.event_id == ResponseEvent.id),
+        )
+        .where(
+            ResponseIssueEvent.owner_user_id == owner,
+            ResponseIssueEvent.space_id == space_id,
+            ResponseIssueEvent.issue_id == issue_id,
+            ResponseIssueEvent.is_current.is_(True),
+        )
+        .distinct()
+        .order_by(ResponseEvent.received_at.desc(), ResponseEvent.id.desc())
+        .offset(offset)
+        .limit(limit + 1)
+    )
+    rows = db.scalars(query).all()
+    return {
+        "items": [
+            {
+                "id": event.id,
+                "trigger_id": event.trigger_id,
+                "source_message_id": event.source_message_id,
+                "content": event.normalized_content,
+                "occurred_at": event.occurred_at,
+                "received_at": event.received_at,
+                "triage_state": event.triage_state,
+                "triage_decision": event.triage_decision_json,
+            }
+            for event in rows[:limit]
+        ],
+        "next_offset": offset + limit if len(rows) > limit else None,
+    }
