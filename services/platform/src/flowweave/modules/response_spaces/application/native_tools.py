@@ -153,3 +153,26 @@ def prepare(db: Session, batch_id: str, binding: AgentConversationBinding) -> di
     db.flush()
     db.commit()
     return {SECRET_NAME: decrypt_secret(grant.encrypted_token)}
+
+
+def update_native_access(db: Session, batch_id: str, binding: AgentConversationBinding) -> None:
+    """Install a prepared batch grant only at a formally writable idle boundary.
+
+    This operation does not submit a user message. Retries retain the persisted
+    token; a failed native secret update cannot authorize another batch.
+    """
+    from flowweave.modules.agent_sessions.application.conversations import (
+        usage_reconciliation_handle,
+    )
+    from flowweave.runtime.dependencies import get_runtime
+
+    owner = current_user_id()
+    if binding.owner_user_id != owner or binding.lifecycle != "ACTIVE":
+        raise DomainError("RESPONSE_NATIVE_SCOPE_INVALID", "分诊会话范围无效", 409)
+    handle = usage_reconciliation_handle(db, binding)
+    runtime = get_runtime()
+    readiness = runtime.input_readiness(handle)
+    if readiness.execution_status != "idle" or readiness.ready is not True:
+        raise DomainError("RESPONSE_TRIAGE_NOT_IDLE", "分诊会话尚未空闲", 409)
+    values = prepare(db, batch_id, binding)
+    runtime.update_conversation_secrets(handle, values)
