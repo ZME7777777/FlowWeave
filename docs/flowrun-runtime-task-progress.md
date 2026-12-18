@@ -288,6 +288,10 @@ ENV-PUBLISH-01D 在 Setup／Runtime 正式启动命令中显式清空继承 entr
 
 新增按问题关联的真实事件分页接口，明确区分问题事件关联与证据版本；仅返回当前关联，按接收时间/ID排序，校验用户与空间，原始载荷继续通过既有独立授权入口读取。Python编译、Ruff及diff检查通过，尚未DB集成验证。
 
+### RESP-RUNTIME-03 响应Runtime镜像独立锁定 — DONE
+
+新增response_workspace_runtime_image独立配置，仅接受固定sha256 digest；首次创建未配置则拒绝，不回退普通Agent镜像；既有响应Runtime继续保留原digest，仅允许正式replacement改变。Python编译/Ruff/diff及6项宿主白名单回归通过。尚未实现Environment Version绑定API与删除引用门禁，未配置服务器或创建实际Runtime。
+
 ### RESP-06B2 原生分诊会话执行 — READY
 
 前置限制：Agent Workspace service._relative_root/_host_root只接受platform-default，不能安全创建响应空间/问题专属Runtime；需先扩展正式Provider宿主与授权/恢复边界。不得用默认共享Runtime代替空间隔离。解锁后接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。

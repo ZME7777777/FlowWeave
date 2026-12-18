@@ -465,7 +465,20 @@ def _ensure_managed_agent_workspace(
         .where(AgentWorkspaceRuntime.workspace_id == workspace.id)
         .with_for_update()
     )
-    if runtime is not None and (
+    if scope_key == _RESPONSE_SCOPE_KEY:
+        # Once allocated, only the explicit replacement lifecycle may change
+        # this runtime identity. Never inherit the ordinary Agent image.
+        if runtime is not None:
+            digest = runtime.runtime_image_digest
+        else:
+            digest = get_settings().response_workspace_runtime_image
+            if re.fullmatch(r"sha256:[0-9a-f]{64}", digest) is None:
+                raise DomainError(
+                    "RESPONSE_RUNTIME_IMAGE_REQUIRED",
+                    "请先绑定已发布终端环境的固定镜像",
+                    409,
+                )
+    elif runtime is not None and (
         has_governed_workspace_parent(db, runtime.id)
         or runtime.failure_code in _REQUESTED_REPLACEMENTS | {_IMAGE_ROLLBACK}
     ):
