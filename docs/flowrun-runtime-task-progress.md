@@ -195,7 +195,11 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 
 空间内来源触发器、规则版本、分诊状态与决策查询，稳定received_at/id游标分页，拒绝跨空间游标，不返回存储地址。Python编译/Ruff/diff通过，未DB集成测试。
 
-### RESP-06B2 原生分诊会话执行 — BLOCKED
+### RESP-RUNTIME-01 共享响应 Runtime 受管分配 — DONE
+
+用户明确接受目录级隔离：响应空间功能共用一个专属受管Runtime，按用户/空间/问题目录组织。只新增固定response-spaces宿主白名单，不允许任意scope/path；保留platform-default历史路径，不自动启动容器。本片尚未实现Environment Version选择、目录与会话宿主授权。6项路径白名单测试通过，Python/Ruff/diff通过；未启动实际Runtime。
+
+### RESP-06B2 原生分诊会话执行 — READY
 
 前置限制：Agent Workspace service._relative_root/_host_root只接受platform-default，不能安全创建响应空间/问题专属Runtime；需先扩展正式Provider宿主与授权/恢复边界。不得用默认共享Runtime代替空间隔离。解锁后接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。
 

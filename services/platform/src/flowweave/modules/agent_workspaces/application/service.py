@@ -31,6 +31,7 @@ from flowweave.shared.models import BackgroundTask, TaskState
 from flowweave.shared.settings import get_settings
 
 _DEFAULT_SCOPE_KEY = "platform-default"
+_RESPONSE_SCOPE_KEY = "response-spaces"
 _ROOT = PurePosixPath(".agent-workspaces")
 _MARKER = ".flowweave-allocation"
 _REQUESTED_REPLACEMENTS = {
@@ -78,8 +79,8 @@ def _relative_root(workspace: AgentWorkspace) -> PurePosixPath:
     (including a scope key) can never become part of a host filesystem path.
     """
 
-    if workspace.scope_key == _DEFAULT_SCOPE_KEY:
-        return _ROOT / _DEFAULT_SCOPE_KEY
+    if workspace.scope_key in {_DEFAULT_SCOPE_KEY, _RESPONSE_SCOPE_KEY}:
+        return _ROOT / workspace.scope_key
     raise DomainError(
         "AGENT_WORKSPACE_SCOPE_INVALID",
         "The Agent Workspace scope is not managed by this runtime lifecycle",
@@ -91,7 +92,7 @@ def _host_root(relative_root: str) -> Path:
     relative = PurePosixPath(relative_root)
     allowed_default = _ROOT / _DEFAULT_SCOPE_KEY
     if (
-        relative != allowed_default
+        relative not in {allowed_default, _ROOT / _RESPONSE_SCOPE_KEY}
         or relative.is_absolute()
         or any(part in {"", ".", ".."} for part in relative.parts)
     ):
@@ -526,6 +527,13 @@ def _ensure_managed_agent_workspace(
 def ensure_default_agent_workspace(db: Session) -> AgentWorkspace:
     return _ensure_managed_agent_workspace(
         db, scope_key=_DEFAULT_SCOPE_KEY, display_name="Agent 工作区"
+    )
+
+
+def ensure_response_agent_workspace(db: Session) -> AgentWorkspace:
+    """One dedicated shared runtime; response tenants isolate logical directories."""
+    return _ensure_managed_agent_workspace(
+        db, scope_key=_RESPONSE_SCOPE_KEY, display_name="响应空间运行环境"
     )
 
 
