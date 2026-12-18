@@ -640,7 +640,8 @@ def process_agent_workspace_runtime(db: Session, workspace_id: str) -> None:
         deleted_resource.next_reconcile_at = datetime.now(UTC)
     selected_image = runtime.runtime_image_digest
     if (
-        (not running or deleted_resource is not None)
+        workspace.scope_key != _RESPONSE_SCOPE_KEY
+        and (not running or deleted_resource is not None)
         and (requested_replacement or not governed)
         and not rolling_back
         and get_settings().runtime_adapter != "mock"
