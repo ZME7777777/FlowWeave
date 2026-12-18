@@ -396,6 +396,10 @@ DISPATCHING重试先检查持久消息账本，已有DELIVERED/event_id时修复
 
 环境/版本删除入口在清理前检查当前配置选中的响应Environment Version，拒绝删除，防止专用环境绑定在运行中断裂。7项删除保护与环境解析测试通过，Python编译/Ruff通过。配置仍为部署级选择，持久化引用/镜像清理门禁与真实Runtime绑定验收尚待完成。
 
+### RESP-SCHEMA-02 核心迁移PostgreSQL DDL契约 — DONE
+
+执行0220迁移的实际建表/索引定义，使用PostgreSQL方言编译所有DDL，核对复合外键精确引用唯一键、强制RLS策略及原始字段/索引与当前ORM一致。2项结构回归通过，Ruff通过。这是离线DDL验证，未连接PostgreSQL执行upgrade/downgrade，不等于数据库迁移或全链验收。
+
 ### RESP-06B2 原生分诊会话执行 — READY
 
 前置限制：Agent Workspace service._relative_root/_host_root只接受platform-default，不能安全创建响应空间/问题专属Runtime；需先扩展正式Provider宿主与授权/恢复边界。不得用默认共享Runtime代替空间隔离。解锁后接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。
