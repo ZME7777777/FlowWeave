@@ -568,6 +568,12 @@ class ResponseIssueWork(Base):
 
     __tablename__ = "response_issue_work"
     __table_args__ = (
+        CheckConstraint(
+            "delivered_evidence_version >= 0 AND "
+            "(target_evidence_version IS NULL OR "
+            "delivered_evidence_version <= target_evidence_version)",
+            name="ck_response_work_delivered_evidence",
+        ),
         UniqueConstraint("owner_user_id", "space_id", "id", name="uq_response_issue_work_scope"),
         CheckConstraint(
             "target_evidence_version IS NULL OR target_evidence_version >= 1",
@@ -604,6 +610,7 @@ class ResponseIssueWork(Base):
     issue_id: Mapped[str] = mapped_column(String(36), index=True)
     target_attention_version: Mapped[int] = mapped_column(Integer)
     target_evidence_version: Mapped[int | None] = mapped_column(Integer)
+    delivered_evidence_version: Mapped[int] = mapped_column(Integer, default=0)
     state: Mapped[str] = mapped_column(String(16), default="PENDING", index=True)
     binding_id: Mapped[str | None] = mapped_column(String(36))
     last_error_code: Mapped[str | None] = mapped_column(String(120))

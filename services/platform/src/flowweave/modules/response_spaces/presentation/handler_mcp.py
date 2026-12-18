@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from flowweave.modules.response_spaces.application import handler_authorization, handler_context
 from flowweave.modules.users.application.security import tenant_user
-from flowweave.shared.http import get_container, run_blocking_history
+from flowweave.shared.http import get_container, run_blocking_history, run_blocking_mutation
 
 router = APIRouter()
 MCP_PATH = handler_authorization.MCP_PATH
@@ -97,7 +97,10 @@ async def handle(request: Request) -> Response:
     try:
         args = HandlerReadArguments.model_validate(params.get("arguments", {}))
         with tenant_user(owner):
-            result = await run_blocking_history(
+            operation = (
+                run_blocking_mutation if args.resource == "evidence" else run_blocking_history
+            )
+            result = await operation(
                 container, lambda db: handler_context.read_context(db, token, **args.model_dump())
             )
     except (ValueError, ValidationError):
