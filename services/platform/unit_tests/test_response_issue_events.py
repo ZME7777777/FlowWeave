@@ -25,6 +25,7 @@ def test_linked_events_preserve_scope_and_paginate():
         )
 
     db = Mock()
+    db.scalar.return_value = 126
     db.scalars.return_value.all.return_value = [event("event-a"), event("event-b")]
     with (
         patch("flowweave.modules.response_spaces.application.issues.issue") as authorize,
@@ -39,6 +40,7 @@ def test_linked_events_preserve_scope_and_paginate():
     assert result["items"][0]["id"] == "event-a"
     assert result["items"][0]["content"] == "original event-a"
     assert result["next_offset"] == 1
+    assert result["total"] == 126
     statement = db.scalars.call_args.args[0]
     compiled = statement.compile(dialect=postgresql.dialect())
     assert {"owner-a", "space-a", "issue-a"} <= set(compiled.params.values())
@@ -52,6 +54,7 @@ def test_linked_events_preserve_scope_and_paginate():
 
 def test_last_page_has_no_continuation():
     db = Mock()
+    db.scalar.return_value = 0
     db.scalars.return_value.all.return_value = []
     with (
         patch("flowweave.modules.response_spaces.application.issues.issue"),
@@ -61,4 +64,4 @@ def test_last_page_has_no_continuation():
         ),
     ):
         result = linked_events(db, "space-a", "issue-a", offset=50, limit=50)
-    assert result == {"items": [], "next_offset": None}
+    assert result == {"items": [], "next_offset": None, "total": 0}

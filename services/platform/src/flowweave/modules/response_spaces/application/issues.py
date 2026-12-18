@@ -257,7 +257,16 @@ def linked_events(
         .limit(limit + 1)
     )
     rows = db.scalars(query).all()
+    total = db.scalar(
+        select(func.count(func.distinct(ResponseIssueEvent.event_id))).where(
+            ResponseIssueEvent.owner_user_id == owner,
+            ResponseIssueEvent.space_id == space_id,
+            ResponseIssueEvent.issue_id == issue_id,
+            ResponseIssueEvent.is_current.is_(True),
+        )
+    )
     return {
+        "total": int(total or 0),
         "items": [
             {
                 "id": event.id,
