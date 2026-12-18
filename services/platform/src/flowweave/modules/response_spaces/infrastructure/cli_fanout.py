@@ -65,3 +65,47 @@ class TerminalFanout:
             item.space_id: drain(item.spool, item.deliver, limit=limit)
             for item in self.destinations
         }
+
+
+def collect_terminal_cycle(
+    execution_prefix,
+    destinations: tuple[SpaceDestination, ...],
+    stop,
+    *,
+    timeout_seconds: int = 60,
+):
+    """Consume one CLI subscription and persist all destination copies first.
+
+    Failed destinations are retried on the next cycle; other destinations keep
+    receiving and acknowledging within the current cycle. The caller owns the
+    terminal lease and the lifetimes of each persistent spool.
+    """
+    from flowweave.modules.response_spaces.infrastructure.cli_listener import consume
+
+    fanout = TerminalFanout(destinations)
+    deferred = set()
+    acknowledged = {item.space_id: 0 for item in destinations}
+    for item in destinations:
+        result = drain(item.spool, item.deliver)
+        acknowledged[item.space_id] += result.acknowledged
+        if result.deferred:
+            deferred.add(item.space_id)
+
+    def receive(event):
+        persisted = fanout.persist(event)
+        for item in destinations:
+            if item.space_id not in persisted or item.space_id in deferred:
+                continue
+            result = drain(item.spool, item.deliver)
+            acknowledged[item.space_id] += result.acknowledged
+            if result.deferred:
+                deferred.add(item.space_id)
+
+    listener = consume(execution_prefix, receive, stop, timeout_seconds=timeout_seconds)
+    return {
+        "listener": listener,
+        "destinations": {
+            item.space_id: DeliveryResult(acknowledged[item.space_id], bool(item.spool.pending(1)))
+            for item in destinations
+        },
+    }
