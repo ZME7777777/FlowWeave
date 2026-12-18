@@ -404,6 +404,10 @@ DISPATCHING重试先检查持久消息账本，已有DELIVERED/event_id时修复
 
 配置快照JSON字段启用none_as_null，确保历史未知快照写入SQL NULL而非JSON null，与成对版本CHECK约束一致。新增PostgreSQL方言绑定回归；快照/DDL检查9 passed，Ruff通过。前序整组168项单元测试通过；仍未执行真实迁移、Runtime或真实群全链验收。
 
+### RESP-HANDLER-01 问题处理配置冻结 — DONE
+
+问题创建时深拷贝处理Agent配置及版本，避免排队期间修改空间默认配置改变问题的处理能力。0225新增可空JSON快照，历史问题保持未知，含快照时禁止降级丢失。新增深拷贝回归，与问题事件/DDL共5项通过；未实跑数据库迁移，处理任务与原生处理会话尚未接通，不代表最终验收。
+
 ### RESP-06B2 原生分诊会话执行 — READY
 
 前置限制：Agent Workspace service._relative_root/_host_root只接受platform-default，不能安全创建响应空间/问题专属Runtime；需先扩展正式Provider宿主与授权/恢复边界。不得用默认共享Runtime代替空间隔离。解锁后接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。

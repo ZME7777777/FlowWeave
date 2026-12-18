@@ -147,6 +147,9 @@ class ResponseIssue(Base):
     attention_version: Mapped[int] = mapped_column(Integer, default=0)
     reviewed_attention_version: Mapped[int] = mapped_column(Integer, default=0)
     handler_configuration_version: Mapped[int] = mapped_column(Integer, default=1)
+    handler_configuration_snapshot_json: Mapped[dict[str, Any] | None] = mapped_column(
+        JSON(none_as_null=True)
+    )
     primary_binding_id: Mapped[str | None] = mapped_column(String(36), index=True)
     row_version: Mapped[int] = mapped_column(Integer, default=1)
     first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

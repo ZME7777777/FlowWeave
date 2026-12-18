@@ -1,5 +1,6 @@
 """Issue projections and version-checked evidence append operations."""
 
+from copy import deepcopy
 from typing import Any
 
 from sqlalchemy import func, select
@@ -93,6 +94,7 @@ def create_issue(db: Session, space_id: str, title: str, service_key: str | None
         title=title,
         service_key=service_key,
         handler_configuration_version=space.handler_configuration_version,
+        handler_configuration_snapshot_json=deepcopy(space.handler_configuration_json),
     )
     db.add(item)
     db.flush()
