@@ -34,6 +34,7 @@ from flowweave.modules.orchestration.public import (
 from flowweave.modules.personal_assistant.application import hindsight as personal_hindsight
 from flowweave.modules.personal_assistant.application import memory_sync, proactive_evaluation
 from flowweave.modules.response_spaces.application.scan import (
+    prepare_pending_issue_work,
     recover_completed_batch_polls,
     recover_missing_dispatches,
     scan_pending_spaces,
@@ -351,6 +352,7 @@ class TaskWorker:
                         await session.run_sync(recover_missing_dispatches)
                         await session.run_sync(recover_completed_batch_polls)
                         await session.run_sync(scan_pending_spaces)
+                        await session.run_sync(prepare_pending_issue_work)
                         await session.run_sync(
                             lambda db: (
                                 mark_uow_owned(db),
@@ -575,6 +577,7 @@ class TaskWorker:
                         await session.run_sync(recover_missing_dispatches)
                         await session.run_sync(recover_completed_batch_polls)
                         await session.run_sync(scan_pending_spaces)
+                        await session.run_sync(prepare_pending_issue_work)
                         now = datetime.now(UTC)
                         if now >= self._next_terminal_task_cleanup_at:
                             deleted = await session.run_sync(

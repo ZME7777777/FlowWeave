@@ -416,6 +416,10 @@ DISPATCHING重试先检查持久消息账本，已有DELIVERED/event_id时修复
 
 新增response_issue_work与0226迁移、用户隔离和同问题单活动任务部分唯一索引。问题锁下按未评估关注版本准备任务；已有活动任务复用且不改写原目标，已有失败目标不无限重建。4项准备/配置测试通过，Ruff/编译通过。尚未接扫描、Worker和原生处理会话，迁移未实跑，不代表问题自动处理已可用。
 
+### RESP-HANDLER-04 Worker问题任务准备扫描 — DONE
+
+Worker启动和周期扫描ACTIVE空间未评估问题，排除已有活动/UNKNOWN处理任务，按属主/空间锁和savepoint调用幂等准备，单问题失败不阻塞其他问题。5项扫描/任务回归通过，Ruff通过。尚未enqueue原生处理派发，不能宣称问题处理已执行或真实群验收完成。
+
 ### RESP-06B2 原生分诊会话执行 — READY
 
 前置限制：Agent Workspace service._relative_root/_host_root只接受platform-default，不能安全创建响应空间/问题专属Runtime；需先扩展正式Provider宿主与授权/恢复边界。不得用默认共享Runtime代替空间隔离。解锁后接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。

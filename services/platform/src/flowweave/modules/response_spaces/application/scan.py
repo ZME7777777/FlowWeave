@@ -137,3 +137,46 @@ def recover_missing_dispatches(db: Session, *, limit: int = 50) -> int:
                 idempotency_key=f"response-triage:{batch.id}",
             )
     return len(candidates)
+
+
+def prepare_pending_issue_work(db: Session, *, limit: int = 50) -> int:
+    """Prepare bounded processing intents; native delivery is a separate step."""
+    from flowweave.modules.response_spaces.application.issue_work import prepare_issue_work
+    from flowweave.modules.response_spaces.infrastructure.models import (
+        ResponseIssue,
+        ResponseIssueWork,
+    )
+
+    candidates = db.scalars(
+        select(ResponseIssue)
+        .join(
+            ResponseSpace,
+            (ResponseSpace.owner_user_id == ResponseIssue.owner_user_id)
+            & (ResponseSpace.id == ResponseIssue.space_id),
+        )
+        .where(
+            ResponseSpace.status == "ACTIVE",
+            ResponseIssue.status.in_(["OPEN", "INVESTIGATING", "OBSERVING"]),
+            ResponseIssue.attention_version > ResponseIssue.reviewed_attention_version,
+            ~exists(
+                select(ResponseIssueWork.id).where(
+                    ResponseIssueWork.owner_user_id == ResponseIssue.owner_user_id,
+                    ResponseIssueWork.space_id == ResponseIssue.space_id,
+                    ResponseIssueWork.issue_id == ResponseIssue.id,
+                    ResponseIssueWork.state.in_(["PENDING", "DISPATCHING", "RUNNING", "UNKNOWN"]),
+                )
+            ),
+        )
+        .order_by(ResponseIssue.last_seen_at, ResponseIssue.id)
+        .limit(limit)
+    ).all()
+    count = 0
+    for item in candidates:
+        owner, space_id, issue_id = item.owner_user_id, item.space_id, item.id
+        try:
+            with db.begin_nested(), tenant_user(owner):
+                if prepare_issue_work(db, space_id, issue_id) is not None:
+                    count += 1
+        except Exception:
+            logger.warning("Response issue work preparation failed", exc_info=False)
+    return count
