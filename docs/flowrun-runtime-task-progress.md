@@ -101,9 +101,9 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 
 表范围：`response_spaces`（空间、分诊/处理配置快照和调度基础设置）；`response_triggers`（飞书群 ID、机器人 Webhook Secret 引用、正文正则及启停）；`response_events`（来源事件原文引用/标准化内容、触发器来源、去重键、过滤/分诊状态）；`response_issues`（空间问题、状态、证据/关注版本、唯一处理会话 Binding 投影）；`response_issue_events`（事件到问题的追加关联）；`response_issue_evidence`（不可变版本证据链）；`response_triage_sessions`（按业务日期分组、日期内可有多个正式 Agent Conversation Binding）；`response_triage_batches`（固定事件批次、串行领取状态及租约代次）。所有用户业务表按 owner 与 response_space_id 隔离，并建立复合唯一键/外键阻止跨空间关联；PostgreSQL RLS 与 `_USER_ISOLATED_TABLES` 同步维护。
 
-实现 9 张核心表，追加 response_triage_batch_events 显式固化批次成员和事件领取唯一性；补齐 issue 单主 Binding、triage Binding 唯一性、事件源空间复合外键和 shared.models 兼容导出。
+实现 9 张核心表，追加 response_triage_batch_events 显式固化批次成员和事件领取唯一性；补齐 issue 单主 Binding、triage Binding 唯一性、触发器/事件/证据/批次成员的空间复合外键；Alembic env 显式导入模块 ORM 以纳入迁移元数据，shared.models 保持既有兼容导出边界。
 
-验证：Python `py_compile`、Ruff、格式检查、迁移/model AST 解析、`git diff --check`、唯一 CURRENT 检查通过；项目虚拟环境元数据核对确认 9 张表均注册且进入用户隔离集合，兼容导出齐全。按切片规则未运行迁移实跑、业务测试、完整构建或部署。下一切片 RESP-02：触发器 CRUD、正则规则校验与 Secret 引用。
+验证：Python `py_compile`、Ruff、格式检查、迁移/model AST 解析、`git diff --check`、唯一 CURRENT 检查通过；项目虚拟环境元数据核对确认 9 张表均注册且进入用户隔离集合。按切片规则未运行迁移实跑、业务测试、完整构建或部署。下一切片 RESP-02：触发器 CRUD、正则规则校验与 Secret 引用。
 
 ### RESP-02 触发器管理与规则配置 — CURRENT
 
