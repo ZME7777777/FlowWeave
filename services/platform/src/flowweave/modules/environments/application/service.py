@@ -1482,6 +1482,9 @@ def delete_environment_version(db: Session, environment_id: str, version_id: str
     if version is None:
         raise not_found("environment_version", version_id)
 
+    if get_settings().response_workspace_environment_version_id == version.id:
+        raise DomainError("ENVIRONMENT_VERSION_IN_USE", "该版本已绑定响应空间运行环境", 409)
+
     run_reference_count = int(
         db.scalar(
             select(func.count(FlowRun.id)).where(FlowRun.environment_version_id == version.id)
@@ -1595,6 +1598,9 @@ def delete_environment(db: Session, environment_id: str) -> None:
         )
     )
     version_ids = [version.id for version in versions]
+    if get_settings().response_workspace_environment_version_id in version_ids:
+        raise DomainError("ENVIRONMENT_IN_USE", "该环境已绑定响应空间运行环境", 409)
+
     oauth_reference_count = int(
         db.scalar(
             select(func.count(MCPOAuthSecretReference.id)).where(
