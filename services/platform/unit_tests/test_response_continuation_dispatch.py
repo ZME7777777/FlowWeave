@@ -95,3 +95,28 @@ def test_changed_reasoning_never_updates_or_sends():
     update.assert_not_called()
     send.assert_not_called()
     db.commit.assert_not_called()
+
+
+def test_committed_event_is_adopted_before_configuration_revalidation():
+    db = Mock()
+    rows = records()
+    rows[0].state = "DISPATCHING"
+    db.scalar.side_effect = rows
+    with (
+        patch(PREFIX + "current_user_id", return_value="owner"),
+        patch(PREFIX + "read_space", return_value=SimpleNamespace(status="ACTIVE")),
+        patch(
+            PREFIX + "message_submissions.status",
+            return_value={"phase": "DELIVERED", "event_id": "native-event"},
+        ),
+        patch(PREFIX + "resolve_batch_configuration") as validate,
+        patch(PREFIX + "update_native_access") as update,
+        patch(PREFIX + "submit_continuation") as send,
+    ):
+        result = dispatch_continuation(db, "batch", Mock())
+    assert result["cursor"] == "native-event"
+    assert rows[0].state == "RUNNING"
+    validate.assert_not_called()
+    update.assert_not_called()
+    send.assert_not_called()
+    db.flush.assert_called_once()

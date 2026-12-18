@@ -63,6 +63,24 @@ def dispatch_continuation(db: Session, batch_id: str, sessions: Callable[[], Ses
         raise DomainError("RESPONSE_TRIAGE_BINDING_MISSING", "分诊绑定需要核对", 409)
     if batch.state not in {"PENDING", "DISPATCHING"}:
         raise DomainError("RESPONSE_BATCH_DISPATCH_STATE", "批次派发状态无效", 409)
+    if batch.state == "DISPATCHING":
+        try:
+            committed = message_submissions.status(
+                db, binding.id, f"response-triage-continuation:{batch_id}"
+            )
+        except DomainError as exc:
+            if exc.code != "AGENT_MESSAGE_SUBMISSION_NOT_FOUND":
+                raise
+            committed = None
+        committed_action = continuation_action(committed)
+        if committed_action == "ADOPT":
+            # Adoption is a projection repair, not a new execution. Current
+            # provider availability must not invalidate a committed native event.
+            batch.state = "RUNNING"
+            db.flush()
+            return {"accepted": True, "cursor": committed["event_id"], "already_delivered": True}
+        if committed_action == "WAIT":
+            raise TaskDeferred("RESPONSE_TRIAGE_MESSAGE_RECONCILIATION_REQUIRED", delay_seconds=15)
     config = resolve_batch_configuration(db, batch)
     # A new configuration cannot silently alter an existing native session.
     if segment.config_version != batch.configuration_version:

@@ -384,6 +384,10 @@ Worker派发改为按持久分诊段批次序列选择首批bootstrap或既有�
 
 续批额外核对Binding与批次冻结reasoning_effort一致性，拒绝将不同思考程度默默用于旧会话；不一致时不更新授权或发送。5项续批范围回归通过，Ruff通过；仍需真实DB/Runtime及整体端到端验收。
 
+### RESP-DISPATCH-19 已交付续批先认领正式事件 — DONE
+
+DISPATCHING重试先检查持久消息账本，已有DELIVERED/event_id时修复为RUNNING，不因当前供应商配置不可用而阻断不可逆原生事件的认领；未知结果继续等待。13项续批/发送回归通过，Ruff通过。仍未真实DB/Runtime及群端到端验收。
+
 ### RESP-06B2 原生分诊会话执行 — READY
 
 前置限制：Agent Workspace service._relative_root/_host_root只接受platform-default，不能安全创建响应空间/问题专属Runtime；需先扩展正式Provider宿主与授权/恢复边界。不得用默认共享Runtime代替空间隔离。解锁后接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。
