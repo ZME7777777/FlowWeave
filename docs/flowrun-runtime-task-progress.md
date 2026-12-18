@@ -376,6 +376,10 @@ Worker派发改为按持久分诊段批次序列选择首批bootstrap或既有�
 
 准备新批次时若当日WAITING段冻结配置版本与当前空间不同，封存旧段并创建同日下一段，不把新配置强塞既有原生会话；ACTIVE执行仍由前置门禁保护不切换。新增配置切换回归，与续批拒绝测试共5 passed，Ruff通过；未真实DB/Runtime和端到端验收。
 
+### RESP-AUTH-01 创建恢复授权身份一致性 — DONE
+
+已有grant恢复时额外核对空间、Runtime Session、原生Conversation、目录版本和fencing代次，拒绝将旧授权移用于新运行身份。新增跨Runtime拒绝回归。前序响应空间整组154项单元回归通过；本次授权相关8项通过。尚无真实DB迁移/Runtime/Provider监听/前端正式数据及群端到端完成证据，不能据此标整体完成。
+
 ### RESP-06B2 原生分诊会话执行 — READY
 
 前置限制：Agent Workspace service._relative_root/_host_root只接受platform-default，不能安全创建响应空间/问题专属Runtime；需先扩展正式Provider宿主与授权/恢复边界。不得用默认共享Runtime代替空间隔离。解锁后接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。

@@ -76,7 +76,16 @@ def prepare(db: Session, batch_id: str, binding: AgentConversationBinding) -> di
         )
     )
     if grant:
-        if grant.binding_id != binding.id or grant.revoked_at or grant.expires_at <= now():
+        if (
+            grant.binding_id != binding.id
+            or grant.space_id != batch.space_id
+            or grant.runtime_session_id != binding.runtime_session_id
+            or grant.native_conversation_id != binding.openhands_conversation_id
+            or grant.work_directory_version_id != binding.work_directory_version_id
+            or grant.fencing_generation != batch.fencing_generation
+            or grant.revoked_at
+            or grant.expires_at <= now()
+        ):
             raise DomainError("RESPONSE_NATIVE_GRANT_INVALID", "分诊授权需恢复核对", 409)
         published = resolve_version(db, grant.capability_version_id)
         if published.version.digest != grant.capability_digest:
