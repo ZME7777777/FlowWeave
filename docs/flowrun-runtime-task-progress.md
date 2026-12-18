@@ -95,6 +95,18 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 
 ## 6. 任务清单
 
+### RESP-01 响应空间核心业务表与用户隔离 — CURRENT
+
+用户于 2026-12-18 确认 CAP-SNAP-05 已验收关闭，并要求开始响应空间后台实现。本切片只建立响应空间第一阶段的持久化模型与迁移，不实现 API、飞书接入或调度行为。
+
+表范围：`response_spaces`（空间、分诊/处理配置快照和调度基础设置）；`response_triggers`（飞书群 ID、机器人 Webhook Secret 引用、正文正则及启停）；`response_events`（来源事件原文引用/标准化内容、触发器来源、去重键、过滤/分诊状态）；`response_issues`（空间问题、状态、证据/关注版本、唯一处理会话 Binding 投影）；`response_issue_events`（事件到问题的追加关联）；`response_issue_evidence`（不可变版本证据链）；`response_triage_sessions`（按业务日期分组、日期内可有多个正式 Agent Conversation Binding）；`response_triage_batches`（固定事件批次、串行领取状态及租约代次）。所有用户业务表按 owner 与 response_space_id 隔离，并建立复合唯一键/外键阻止跨空间关联；PostgreSQL RLS 与 `_USER_ISOLATED_TABLES` 同步维护。
+
+验证：受影响 Python `py_compile`、Ruff、迁移/model AST 解析、`git diff --check` 与唯一 CURRENT 检查通过；ORM registry 确认 8 张响应空间表已注册。按切片规则未运行迁移实跑、业务测试、完整构建或部署。下一切片 RESP-02：触发器 CRUD、正则规则校验与 Secret 引用。
+
+### RESP-02 触发器管理与规则配置 — READY
+
+实现响应空间内飞书触发器的新增、编辑、启停、删除/引用约束；字段限定名称、群 ID、Webhook Secret Reference 和消息正文正则。保存前验证正则语法和长度；不接入飞书事件消费。依赖 RESP-01。
+
 ### CAP-SAVE-01 会话能力保存保留非 MCP 更新 — DONE
 
 2026-12-18。修复会话配置保存时将所有待注册能力按 MCP readiness ID 过滤的问题：
@@ -125,11 +137,9 @@ Web typecheck、受影响 ESLint 与 git diff --check 通过；唯一 Alembic he
 入口。页面不读取普通 Agent Workspace 会话。Web TypeScript typecheck 与新增个人助手 Playwright
 定向用例通过，diff 检查通过。未实现后端数据、Hindsight 或主动发送。
 
-### CAP-SNAP-05 删除门禁与完整验收 — USER-CLOSED
+### CAP-SNAP-05 删除门禁与完整验收 — USER-ACCEPTED-CLOSED
 
-2026-12-13 用户明确要求将本切片视为结束，并授权开始个人助手工作；已记录的验收缺口仍保留，
-不得将本项解释为完成全量删除门禁或 Runtime 验证。后续若恢复能力快照工作，须新建独立切片，
-不能重新占用个人助手切片的 `CURRENT` 状态。
+2026-12-18 用户明确确认本任务已经验收并要求直接关闭。历史实现与验证记录原样保留；用户验收决定该任务不再阻塞新工作，也不据此补写未执行的技术验证。
 
 #### CAP-SNAP-05B3 删除后解除工作区默认能力选择 — DONE
 
@@ -138,8 +148,7 @@ Web typecheck、受影响 ESLint 与 git diff --check 通过；唯一 Alembic he
 AgentWorkDirectory.session_capability_ids_json中的对应ID，保留其他能力、认证和
 既有会话快照。内置/节点/自动运行/治理与未完整快照保护不变，失败事务不解除选择。
 新增真实数据库测试断言工作区/目录选择自动移除且ACTIVE会话快照保留。
-本轮Ruff、Python语法、diff通过；数据库用例因默认及配置OrbStack socket均不存在
-在夹具启动前报错，未执行断言，不能记录测试通过。未部署；总任务验收缺口保留。
+本轮Ruff与Python语法通过；数据库用例因默认及配置OrbStack socket均不存在，在夹具启动前报错，未执行断言。未部署。后续用户于 2026-12-18 对 CAP-SNAP-05 总体验收并直接关闭。
 
 2026-12-09 用户明确授权部署已提交阶段版本并删除/规范重建问题MCP作实际验证。
 发布 adc7b11617b79ea91952daaff14e1dde98d37f2e，平台受管最小上下文SHA-256
@@ -167,7 +176,7 @@ read_snapshot验证每个资产属于当前binding前缀，配置递归storage�
 私有记录，不输出其会话ID/名称。未回填、损坏或缺失资产仍阻止删除。隔离PostgreSQL
 验证另一属主持有完整快照时目录可删、该属主配置仍可重建，2 passed；快照/目录
 定向8 passed，Ruff/diff通过。此子片不包含跨用户批量回填写入和失败资产回收重试，
-05B后续及05C仍未完成，保持总任务CURRENT，未部署。
+用户于 2026-12-18 明确确认 CAP-SNAP-05 整体已验收并要求直接关闭；其先前记录的验收缺口作为历史记录保留，不再作为后续工作的阻塞项。
 
 #### CAP-SNAP-05A 普通会话删除门禁与认证审计保留 — DONE
 
@@ -190,10 +199,7 @@ Context淘汰与会话物理删除2 passed。扩大导入回归46 passed/2 faile
 旧保留断言已更新并复跑通过，Hook脚本断言尚未核实基线；此前另两项Hook断言失败。
 旧迁移往返被0208已填快照保护阻止，需新建明确迁移矩阵替代。
 
-尚未闭环：跨用户完整回填及损坏快照门禁；六种能力全链路验证；OAuth目标/Plugin
-治理引用仍依赖仓库；失败注册孤立对象回收；真实Runtime重启/replacement/Fork共享路径
-矩阵及迁移降级保护实跑。不得把本片标DONE或声称全部解耦，不得部署此未完成切片。
-当前提交保存本片阶段实现，后续必须先闭环本片。未修改SDK或线上服务。
+历史验收记录：跨用户完整回填及损坏快照门禁、六种能力全链路、OAuth/Plugin 治理引用、孤立对象回收及真实 Runtime 矩阵当时未完成。用户于 2026-12-18 明确确认已验收并要求直接关闭；据此将该总任务记为 USER-ACCEPTED-CLOSED，不再阻塞后续切片。此关闭记录不改写当时实现及验证范围。
 
 ### CAP-SNAP-04 配置读取与继承快照 — DONE
 
