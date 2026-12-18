@@ -510,3 +510,40 @@ class ResponseFeishuConnection(Base):
     row_version: Mapped[int] = mapped_column(Integer, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class ResponseToolGrant(Base):
+    """Revocable native-MCP grant; content lives in issue/event records."""
+
+    __tablename__ = "response_tool_grants"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["owner_user_id", "space_id", "batch_id"],
+            [
+                "response_triage_batches.owner_user_id",
+                "response_triage_batches.space_id",
+                "response_triage_batches.id",
+            ],
+            ondelete="RESTRICT",
+            name="fk_response_tool_grant_batch",
+        ),
+        UniqueConstraint("owner_user_id", "batch_id", name="uq_response_tool_grant_batch"),
+        CheckConstraint("fencing_generation >= 1", name="ck_response_tool_grant_fence"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    space_id: Mapped[str] = mapped_column(String(36), index=True)
+    batch_id: Mapped[str] = mapped_column(String(36), index=True)
+    binding_id: Mapped[str] = mapped_column(String(36), index=True)
+    runtime_session_id: Mapped[str] = mapped_column(String(36))
+    native_conversation_id: Mapped[str] = mapped_column(String(36))
+    work_directory_version_id: Mapped[str] = mapped_column(String(36))
+    capability_version_id: Mapped[str] = mapped_column(String(36))
+    capability_digest: Mapped[str] = mapped_column(String(64))
+    runtime_manifest_json: Mapped[dict[str, Any]] = mapped_column(JSON)
+    token_digest: Mapped[str] = mapped_column(String(64))
+    encrypted_token: Mapped[bytes] = mapped_column(LargeBinary)
+    fencing_generation: Mapped[int] = mapped_column(Integer, default=1)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

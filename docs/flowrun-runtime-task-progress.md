@@ -167,6 +167,10 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 
 补齐 0220 创建分诊会话时 owner/space/id 复合唯一键，防止创建批次外键时 PostgreSQL 拒绝迁移。迁移与 ORM 模型同步修正；Python/Ruff及响应表复合外键静态检查通过，尚未实跑迁移。
 
+### RESP-06D 原生工具授权存储 — DONE
+
+新增按空间/批次授权表，冻结Binding、Runtime、目录版本、能力版本/digest/manifest、租约代次及有界有效期。注册平台内置响应分诊MCP，禁止普通能力候选选用。仅存储，不表示工具身份校验/运行时装配完成。Python/Ruff/diff与复合外键静态检查通过，未实跑迁移。
+
 ### RESP-06B2 原生分诊会话执行 — READY
 
 接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。

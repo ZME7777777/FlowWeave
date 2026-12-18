@@ -91,6 +91,7 @@ _USER_ISOLATED_TABLES = frozenset(
         "personal_memory_search_audits",
         "response_webhook_secrets",
         "response_feishu_connections",
+        "response_tool_grants",
         "response_spaces",
         "response_triggers",
         "response_events",
