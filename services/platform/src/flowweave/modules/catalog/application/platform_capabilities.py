@@ -7,6 +7,7 @@ from flowweave.shared.errors import DomainError
 PLATFORM_MANAGED_CAPABILITY_KEYS = frozenset(
     {
         "flowweave-response-triage",
+        "flowweave-response-handler",
         "flowweave-case-context",
         "flowweave-case-flows",
         "flowweave-case-materials",
@@ -18,6 +19,7 @@ PLATFORM_MANAGED_CAPABILITY_KEYS = frozenset(
 # Exact Authorization references that platform MCP servers may carry. They are
 # Secret Registry placeholders, never credentials.
 PLATFORM_MCP_SECRET_REFERENCES = {
+    "flowweave-response-handler": "Bearer ${FLOWWEAVE_RESPONSE_HANDLER_ACCESS}",
     "flowweave-response-triage": "Bearer ${FLOWWEAVE_RESPONSE_ACCESS}",
     "flowweave-reference-history": "Bearer ${FLOWWEAVE_HISTORY_ACCESS}",
     "flowweave-personal-memory": "Bearer ${FLOWWEAVE_PERSONAL_MEMORY_ACCESS}",

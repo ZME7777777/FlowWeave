@@ -568,6 +568,7 @@ class ResponseIssueWork(Base):
 
     __tablename__ = "response_issue_work"
     __table_args__ = (
+        UniqueConstraint("owner_user_id", "space_id", "id", name="uq_response_issue_work_scope"),
         CheckConstraint(
             "target_evidence_version IS NULL OR target_evidence_version >= 1",
             name="ck_response_work_evidence_target",
@@ -608,3 +609,40 @@ class ResponseIssueWork(Base):
     last_error_code: Mapped[str | None] = mapped_column(String(120))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class ResponseHandlerGrant(Base):
+    """Revocable issue-processing grant; tokens never carry event content."""
+
+    __tablename__ = "response_handler_grants"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["owner_user_id", "space_id", "work_id"],
+            [
+                "response_issue_work.owner_user_id",
+                "response_issue_work.space_id",
+                "response_issue_work.id",
+            ],
+            ondelete="RESTRICT",
+            name="fk_response_handler_grant_work",
+        ),
+        UniqueConstraint("owner_user_id", "work_id", name="uq_response_handler_grant_work"),
+        CheckConstraint("fencing_generation >= 1", name="ck_response_handler_grant_fence"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    space_id: Mapped[str] = mapped_column(String(36), index=True)
+    work_id: Mapped[str] = mapped_column(String(36), index=True)
+    binding_id: Mapped[str] = mapped_column(String(36), index=True)
+    runtime_session_id: Mapped[str] = mapped_column(String(36))
+    native_conversation_id: Mapped[str] = mapped_column(String(36))
+    work_directory_version_id: Mapped[str] = mapped_column(String(36))
+    capability_version_id: Mapped[str] = mapped_column(String(36))
+    capability_digest: Mapped[str] = mapped_column(String(64))
+    runtime_manifest_json: Mapped[dict[str, Any]] = mapped_column(JSON)
+    token_digest: Mapped[str] = mapped_column(String(64))
+    encrypted_token: Mapped[bytes] = mapped_column(LargeBinary)
+    fencing_generation: Mapped[int] = mapped_column(Integer, default=1)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

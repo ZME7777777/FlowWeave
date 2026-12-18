@@ -444,6 +444,10 @@ Worker启动和周期扫描ACTIVE空间未评估问题，排除已有活动/UNKN
 
 分诊LINK_ISSUE决策增加requires_attention，重复观察可仅追加证据、不递增关注版本；新问题始终需要初始处理，避免错误设置false漏掉首次派发。决定记录保留该分类，原事件不覆盖。6项分诊决定/任务准备回归通过，Ruff通过；尚未真实群高频与端到端验收。
 
+### RESP-HANDLER-10 原生处理工具授权边界 — DONE
+
+新增独立response_handler_grants与0228迁移、用户隔离和平台内置处理MCP标识；处理令牌使用独立前缀，校验所属空间/处理任务/问题唯一Binding/Runtime/目录版本及冻结能力摘要、有效期和撤销状态。9项授权回归通过，Ruff通过；尚未装配处理会话、注册处理MCP端点或执行迁移，不能声明原生处理链路或真实群验收通过。
+
 ### RESP-06B2 原生分诊会话执行 — READY
 
 前置限制：Agent Workspace service._relative_root/_host_root只接受platform-default，不能安全创建响应空间/问题专属Runtime；需先扩展正式Provider宿主与授权/恢复边界。不得用默认共享Runtime代替空间隔离。解锁后接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。
