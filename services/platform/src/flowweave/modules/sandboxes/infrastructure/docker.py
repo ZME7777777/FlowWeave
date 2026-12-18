@@ -1774,7 +1774,10 @@ chmod 0700 "$target"
             resource.owner_type == "AGENT_WORKSPACE"
             and resource.owner_id == agent_workspace_id
             and re.fullmatch(r"[0-9a-f-]{36}", agent_user_id) is not None
-            and relative == PurePosixPath(".agent-workspaces/platform-default")
+            and relative in {
+                PurePosixPath(".agent-workspaces/platform-default"),
+                PurePosixPath(".agent-workspaces/response-spaces"),
+            }
         )
         record_id_valid = re.fullmatch(r"[0-9a-f-]{36}", project_record_id) is not None
         direct_record_valid = record_id_valid and (is_flow_run and project_record_id == flow_run_id)
