@@ -23,7 +23,10 @@ def test_scan_restores_owner_and_only_prepares_pending_issues():
     with patch(
         "flowweave.modules.response_spaces.application.issue_work.prepare_issue_work", prepare
     ):
-        assert prepare_pending_issue_work(db) == 1
+        with patch("flowweave.modules.response_spaces.application.scan.enqueue") as enqueue:
+            assert prepare_pending_issue_work(db) == 1
+        assert enqueue.call_args.kwargs["task_type"] == "DISPATCH_RESPONSE_HANDLER"
+        assert enqueue.call_args.kwargs["idempotency_key"] == "response-handler:work"
     assert calls == [("owner", "space", "issue")]
     sql = str(
         db.scalars.call_args.args[0].compile(
@@ -47,4 +50,7 @@ def test_one_issue_failure_does_not_prevent_next_issue():
         "flowweave.modules.response_spaces.application.issue_work.prepare_issue_work",
         side_effect=[RuntimeError("failure"), "work"],
     ):
-        assert prepare_pending_issue_work(db) == 1
+        with patch("flowweave.modules.response_spaces.application.scan.enqueue") as enqueue:
+            assert prepare_pending_issue_work(db) == 1
+        assert enqueue.call_args.kwargs["task_type"] == "DISPATCH_RESPONSE_HANDLER"
+        assert enqueue.call_args.kwargs["idempotency_key"] == "response-handler:work"

@@ -187,7 +187,15 @@ def prepare_pending_issue_work(db: Session, *, limit: int = 50) -> int:
         owner, space_id, issue_id = item.owner_user_id, item.space_id, item.id
         try:
             with db.begin_nested(), tenant_user(owner):
-                if prepare_issue_work(db, space_id, issue_id) is not None:
+                work_id = prepare_issue_work(db, space_id, issue_id)
+                if work_id is not None:
+                    enqueue(
+                        db,
+                        task_type="DISPATCH_RESPONSE_HANDLER",
+                        aggregate_type="RESPONSE_ISSUE_WORK",
+                        aggregate_id=work_id,
+                        idempotency_key=f"response-handler:{work_id}",
+                    )
                     count += 1
         except Exception:
             logger.warning("Response issue work preparation failed", exc_info=False)

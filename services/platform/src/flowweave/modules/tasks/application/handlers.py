@@ -145,6 +145,21 @@ def _poll_response_triage(
     poll_completed_batch(db, aggregate_id)
 
 
+def _dispatch_response_handler(
+    db: Session, aggregate_id: str, _payload: dict[str, Any], _lease: Lease
+) -> None:
+    from flowweave.modules.response_spaces.application.handler_dispatch import dispatch_initial_work
+    from flowweave.modules.tasks.application.service import TaskDeferred
+    from flowweave.shared.errors import DomainError
+
+    try:
+        dispatch_initial_work(db, aggregate_id)
+    except DomainError as exc:
+        if exc.code in {"RESPONSE_RUNTIME_NOT_READY", "RESPONSE_SPACE_PAUSED"}:
+            raise TaskDeferred(exc.code, delay_seconds=15) from None
+        raise
+
+
 def _dispatch_response_triage(
     db: Session, aggregate_id: str, _payload: dict[str, Any], _lease: Lease
 ) -> None:
@@ -415,6 +430,7 @@ HANDLERS: dict[str, Handler] = {
     "CLEANUP_AGENT_WORK_DIRECTORY": _cleanup_agent_work_directory,
     "DELETE_MANAGED_AGENT_CONVERSATIONS": _delete_managed_agent_conversations,
     "POLL_RESPONSE_TRIAGE": _poll_response_triage,
+    "DISPATCH_RESPONSE_HANDLER": _dispatch_response_handler,
     "DISPATCH_RESPONSE_TRIAGE": _dispatch_response_triage,
     "DELIVER_AGENT_CONVERSATION_SCHEDULE": _deliver_agent_conversation_schedule,
     "EXPIRE_AGENT_SIDEBAR_CONVERSATION": _expire_agent_sidebar_conversation,
