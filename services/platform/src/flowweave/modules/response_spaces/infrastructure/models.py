@@ -611,6 +611,7 @@ class ResponseIssueWork(Base):
     target_attention_version: Mapped[int] = mapped_column(Integer)
     target_evidence_version: Mapped[int | None] = mapped_column(Integer)
     delivered_evidence_version: Mapped[int] = mapped_column(Integer, default=0)
+    evaluated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     state: Mapped[str] = mapped_column(String(16), default="PENDING", index=True)
     binding_id: Mapped[str | None] = mapped_column(String(36))
     last_error_code: Mapped[str | None] = mapped_column(String(120))

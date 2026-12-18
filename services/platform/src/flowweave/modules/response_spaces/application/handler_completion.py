@@ -45,7 +45,8 @@ def complete_work(db: Session, token: str) -> dict:
     item.row_version += 1
     # Completion concerns business evaluation, not native execution readiness.
     # Keep the task active until a formal native-state reconciliation closes it.
-    grant.revoked_at = now()
+    work.evaluated_at = now()
+    grant.revoked_at = work.evaluated_at
     enqueue(
         db,
         task_type="POLL_RESPONSE_HANDLER",

@@ -13,6 +13,41 @@ from flowweave.modules.users.application.security import tenant_user
 logger = logging.getLogger(__name__)
 
 
+def recover_completed_work_polls(db: Session, *, limit: int = 50) -> int:
+    """Restore lost poll intents only for explicit evaluation acknowledgements."""
+    from flowweave.modules.response_spaces.infrastructure.models import ResponseIssueWork
+    from flowweave.modules.tasks.infrastructure.models import BackgroundTask
+
+    candidates = db.scalars(
+        select(ResponseIssueWork)
+        .where(
+            ResponseIssueWork.state.in_(["DISPATCHING", "RUNNING"]),
+            ResponseIssueWork.evaluated_at.is_not(None),
+            ResponseIssueWork.binding_id.is_not(None),
+            ~exists(
+                select(BackgroundTask.id).where(
+                    BackgroundTask.owner_user_id == ResponseIssueWork.owner_user_id,
+                    BackgroundTask.idempotency_key
+                    == ("response-handler-poll:" + ResponseIssueWork.id),
+                )
+            ),
+        )
+        .order_by(ResponseIssueWork.updated_at, ResponseIssueWork.id)
+        .limit(limit)
+        .with_for_update(of=ResponseIssueWork, skip_locked=True)
+    ).all()
+    for work in candidates:
+        with tenant_user(work.owner_user_id):
+            enqueue(
+                db,
+                task_type="POLL_RESPONSE_HANDLER",
+                aggregate_type="RESPONSE_ISSUE_WORK",
+                aggregate_id=work.id,
+                idempotency_key=f"response-handler-poll:{work.id}",
+            )
+    return len(candidates)
+
+
 def scan_pending_spaces(db: Session, *, limit: int = 50) -> int:
     """Called in the existing privileged Worker transaction, per-space savepoints."""
     candidates = db.scalars(

@@ -36,6 +36,7 @@ from flowweave.modules.personal_assistant.application import memory_sync, proact
 from flowweave.modules.response_spaces.application.scan import (
     prepare_pending_issue_work,
     recover_completed_batch_polls,
+    recover_completed_work_polls,
     recover_missing_dispatches,
     scan_pending_spaces,
 )
@@ -355,6 +356,7 @@ class TaskWorker:
                         )
                         await session.run_sync(recover_missing_dispatches)
                         await session.run_sync(recover_completed_batch_polls)
+                        await session.run_sync(recover_completed_work_polls)
                         await session.run_sync(scan_pending_spaces)
                         await session.run_sync(prepare_pending_issue_work)
                         await session.run_sync(
@@ -580,6 +582,7 @@ class TaskWorker:
                         )
                         await session.run_sync(recover_missing_dispatches)
                         await session.run_sync(recover_completed_batch_polls)
+                        await session.run_sync(recover_completed_work_polls)
                         await session.run_sync(scan_pending_spaces)
                         await session.run_sync(prepare_pending_issue_work)
                         now = datetime.now(UTC)

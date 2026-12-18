@@ -31,7 +31,12 @@ def poll_completed_work(db: Session, work_id: str) -> None:
             ResponseHandlerGrant.work_id == work.id,
         )
     )
-    if grant is None or grant.revoked_at is None or work.binding_id != grant.binding_id:
+    if (
+        grant is None
+        or grant.revoked_at is None
+        or work.evaluated_at is None
+        or work.binding_id != grant.binding_id
+    ):
         raise DomainError("RESPONSE_HANDLER_COMPLETION_UNCONFIRMED", "处理完成回执需要核对", 409)
     binding = db.scalar(
         select(AgentConversationBinding).where(
@@ -66,6 +71,7 @@ def poll_completed_work(db: Session, work_id: str) -> None:
         current is None
         or current.binding_id != binding_id
         or current.state not in {"DISPATCHING", "RUNNING"}
+        or current.evaluated_at is None
     ):
         return
     current.state = "FAILED" if action == "NEEDS_REVIEW" else "SUCCEEDED"
