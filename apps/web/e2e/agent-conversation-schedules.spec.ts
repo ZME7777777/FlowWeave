@@ -6449,3 +6449,64 @@ test('skill updates retain row positions and stage all updates across filters', 
   expect(registrations).toHaveLength(1);
   expect(new Set(registrations[0])).toEqual(new Set(latest.map(item => item.id)));
 });
+
+for (const scenario of ['skill-update', 'mixed-ready', 'mixed-unavailable', 'unavailable-only', 'filtered-empty'] as const) {
+  test(`capability saving preserves non-MCP changes and skips empty registration: ${scenario}`, async ({ page }) => {
+    await openWorkspace(page);
+    const oldSkill = { id: 'save-skill-v1', capability_type: 'SKILL', capability_key: '保存技能', revision_number: 1, is_latest: false, description: '原技能版本', filename: 'SKILL.md', document: {} };
+    const latestSkill = { ...oldSkill, id: 'save-skill-v2', revision_number: 2, is_latest: true };
+    const plugin = { ...latestSkill, id: 'save-plugin', capability_type: 'PLUGIN', capability_key: '保存插件' };
+    const readyMcp = { ...latestSkill, id: 'save-ready-mcp', capability_type: 'MCP', capability_key: '已连接 MCP' };
+    const unavailableMcp = { ...readyMcp, id: 'save-unavailable-mcp', capability_key: '不可用 MCP' };
+    const hasSkillChange = scenario === 'skill-update' || scenario.startsWith('mixed-');
+    const hasRegisteredReadyMcp = scenario === 'skill-update' || scenario === 'filtered-empty';
+    const addsReadyMcp = scenario === 'mixed-ready';
+    let active = [...(hasSkillChange ? [oldSkill] : []), ...(hasRegisteredReadyMcp ? [readyMcp] : [])];
+    const catalog = [oldSkill, latestSkill, plugin, readyMcp, unavailableMcp];
+    const registrations: string[][] = [];
+    const probes: string[] = [];
+    const conversation = () => ({
+      id: 'scheduled-conversation', lifecycle: 'ACTIVE', display_title: '日报会话',
+      streaming_callback_ready: true, write_available: true, created_at: now, updated_at: now,
+      capabilities: active.map(item => ({ ...item, digest: item.id })),
+    });
+    await page.route('**/api/v1/user-configurable-capabilities', route => json(route, catalog));
+    await page.route('**/api/v1/agent-workspaces/schedule-workspace/conversations/scheduled-conversation', route => json(route, conversation()));
+    await page.route('**/mcp-readiness', route => {
+      const id = new URL(route.request().url()).pathname.split('/').at(-2)!;
+      probes.push(id);
+      return json(route, { state: id === readyMcp.id ? 'READY' : 'UNAVAILABLE', error_kind: id === readyMcp.id ? null : 'connection', checked_at: now });
+    });
+    await page.route('**/capabilities/batch', route => {
+      const ids = route.request().postDataJSON().capability_version_ids as string[];
+      registrations.push(ids);
+      if (!ids.length || ids.includes(unavailableMcp.id)) return json(route, { error: { code: 'INVALID_COMMAND', message: 'Invalid capability registration' } }, 422);
+      active = [...active.filter(item => !ids.some(id => catalog.find(candidate => candidate.id === id)?.capability_key === item.capability_key)), ...catalog.filter(item => ids.includes(item.id))];
+      return json(route, { conversation: conversation(), completed: true,
+        loaded_capability_version_ids: ids, already_loaded_capability_version_ids: [], failure: null });
+    });
+    await page.goto('/agent/conversations/scheduled-conversation');
+    await page.getByRole('button', { name: '会话配置', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: '会话配置' });
+    if (hasSkillChange) {
+      await dialog.getByRole('button', { name: '同步 保存技能 到 v2', exact: true }).click();
+      await expect(dialog.getByText('待保存', { exact: true })).toBeVisible();
+      if (scenario.startsWith('mixed-')) await dialog.locator('.agent-capability-list').getByRole('button').filter({ hasText: plugin.capability_key }).click();
+    }
+    if (scenario !== 'skill-update') {
+      await dialog.locator('.agent-capability-list').getByRole('button').filter({ hasText: addsReadyMcp ? readyMcp.capability_key : unavailableMcp.capability_key }).click();
+    }
+    const save = dialog.getByRole('button', { name: '保存', exact: true });
+    await expect(save).toBeEnabled();
+    await save.click();
+    await expect(dialog).toHaveCount(0);
+    const expected = [...(hasSkillChange ? [latestSkill.id] : []), ...(scenario.startsWith('mixed-') ? [plugin.id] : []), ...(addsReadyMcp ? [readyMcp.id] : [])];
+    expect(registrations).toEqual(expected.length ? [expected] : []);
+    expect(probes).toContain(hasRegisteredReadyMcp || addsReadyMcp ? readyMcp.id : unavailableMcp.id);
+    if (hasSkillChange) {
+      await page.getByRole('button', { name: '会话配置', exact: true }).click();
+      await expect(dialog.locator('[data-capability-key="保存技能"]').getByText('v2', { exact: true })).toBeVisible();
+      await expect(dialog.getByRole('button', { name: '同步 保存技能 到 v2', exact: true })).toHaveCount(0);
+    }
+  });
+}

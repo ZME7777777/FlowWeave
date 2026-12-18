@@ -95,6 +95,21 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 
 ## 6. 任务清单
 
+### CAP-SAVE-01 会话能力保存保留非 MCP 更新 — DONE
+
+2026-12-18。修复会话配置保存时将所有待注册能力按 MCP readiness ID 过滤的问题：
+已有 MCP 检测通过时，待同步 Skill／新增 Plugin 等非 MCP 能力仍正常提交；
+只有 MCP 必须检测通过才进入注册批次，全部不可用时也不能绕过检测。
+筛选后无可注册能力时不调用 batch 接口，避免空 capability_version_ids 被后端拒绝。
+复用所有宿主的 CapabilityManager，不修改 API、OpenHands 或 Runtime 契约。
+
+验证：先以已注册 READY MCP 加 Skill 升级的浏览器用例复现保存失败，再修复通过。
+新增五项 Playwright 场景覆盖 Skill 升级、Skill／Plugin 与 READY 或不可用 MCP 混合、
+仅不可用 MCP、已有 READY MCP 但待注册 MCP 不可用；核对实际请求载荷及重新打开后的
+Skill 版本。加上既有批量 Skill 同步／过滤／行位置用例，共六项通过。
+Web typecheck、受影响 ESLint 与 git diff --check 通过；唯一 Alembic head 保持
+0219_stop_legacy_personal_assistant_runtime，无 CURRENT 切片。未部署，无后续实现切片。
+
 ### PERSONAL-ASSISTANT-01 个人助手前端入口与日期会话形态 — DONE
 
 用户于 2026-12-13 明确要求将当前 `CAP-SNAP-05` 视为结束，并开始个人助手。本切片仅实现

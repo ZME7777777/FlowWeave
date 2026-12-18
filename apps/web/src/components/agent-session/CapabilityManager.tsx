@@ -251,7 +251,8 @@ export function CapabilityManager({ workspaceId, bindingId, conversationCapabili
       const pending = selectedIds.filter(id => !loaded.has(id));
       if (!pending.length) return undefined;
       const readyMcpIds = new Set(readiness.filter(([, status]) => status.state === 'READY').map(([id]) => id));
-      const pendingReady = pending.filter(id => !readyMcpIds.size || readyMcpIds.has(id));
+      const pendingReady = pending.filter(id => byId.get(id)?.capability_type !== 'MCP' || readyMcpIds.has(id));
+      if (!pendingReady.length) return undefined;
       return api.registerConversationCapabilities(workspaceId, bindingId, pendingReady);
     },
     onMutate: () => setRegistrationFailure(null),
