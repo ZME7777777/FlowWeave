@@ -146,6 +146,12 @@ def _is_permanent_task_failure(task: Any, exception: Exception) -> bool:
         return True
     if not isinstance(exception, DomainError):
         return False
+    if (
+        task.task_type == "DISPATCH_RESPONSE_HANDLER"
+        and exception.code == "RESPONSE_HANDLER_CONVERSATION_FINISHED"
+    ):
+        # Native finished conversations cannot be resumed by retrying delivery.
+        return True
     if task.task_type == "PUBLISH_ENVIRONMENT_VERSION" and exception.code in {
         "ENVIRONMENT_PUBLISH_BASELINE_MISMATCH",
         "ENVIRONMENT_RUNTIME_CONTRACT_FAILED",

@@ -33,7 +33,9 @@ def test_handler_coverage_remains_complete_and_lane_sets_do_not_overlap():
 
     for concurrency in (1, 2, 3, 4, 8):
         worker = object.__new__(TaskWorker)
-        worker.container = SimpleNamespace(settings=Settings(worker_concurrency=concurrency, runtime_poll_worker_concurrency=1))
+        worker.container = SimpleNamespace(
+            settings=Settings(worker_concurrency=concurrency, runtime_poll_worker_concurrency=1)
+        )
         lanes = worker._lane_specs()
         assert sum(slots for _, _, slots in lanes) == concurrency
         covered = set()
@@ -41,3 +43,26 @@ def test_handler_coverage_remains_complete_and_lane_sets_do_not_overlap():
             assert not covered.intersection(kinds)
             covered.update(kinds)
         assert covered == set(_ALL_TASK_TYPES) == set(HANDLERS)
+
+
+def test_finished_handler_dispatch_is_permanent_but_runtime_outage_is_not():
+    from flowweave.bootstrap.worker import _is_permanent_task_failure
+    from flowweave.shared.errors import DomainError
+
+    task = SimpleNamespace(task_type="DISPATCH_RESPONSE_HANDLER")
+    assert _is_permanent_task_failure(
+        task,
+        DomainError(
+            "RESPONSE_HANDLER_CONVERSATION_FINISHED",
+            "finished",
+            409,
+        ),
+    )
+    assert not _is_permanent_task_failure(
+        task,
+        DomainError(
+            "RESPONSE_RUNTIME_NOT_READY",
+            "temporarily unavailable",
+            503,
+        ),
+    )
