@@ -104,7 +104,7 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 修复新镜像 provenance source_ref 为实际 source_commit，登记已通过实际镜像探针的 c281b6b00 V5 兼容身份；
 历史 V4／V5 冻结记录继续按自身 manifest 验证，不改写既有 Run 或 replacement Agent Runtime。
 
-验证：30 项版本／发布／历史兼容回归与 10 项 Worker 独立测试通过；受影响 Runtime adapter Pyright
+验证：34 项版本／发布／历史兼容回归与 10 项 Worker 独立测试通过；受影响 Runtime adapter Pyright
 0 错误，source lock 同步检查通过。本机无 Docker，数据库夹具集成测试未执行；扩大执行时发现既有
 环境／终端用例 mock 与当前实现不同，未将其作为本切片通过证据。固定服务器实际 5.56GB 镜像在
 c281b6b00 身份下完整 contract_check 通过。服务器发布和原会话恢复验收待补记。恢复过程中发现治理镜像无默认 CMD，临时 provenance
@@ -18917,3 +18917,32 @@ Runtime 为 ACTIVE。新容器 `fw-sbx-agent-84c5eb98-b2f53e61…` digest `sha25
 ### OPS-BL1585 ask_user 先处理已答问题再重问与 baseline 805bb3fe0 同步 — DONE（已部署 7c1e7604）
 
 SDK `baseline` 提交 `805bb3fe0a57cdc3e383e26019fa216a6892e608`，归档 SHA-256 `eaf4322c182d2ea80202840b43834cb72697371e479eca91aaf03dc458adb208`。线上试验（`89dd0d1b0`）发现模型在用户只答一题后立即重新调用 `ask_user`，没有先做已答问题对应的实际工作；描述改为：先依据已答内容完成实际工作并汇报，再仅对未答问题重问。Web：提问卡片出现导致会话容器变矮时，跟随最新内容的会话保持贴底，不被卡片遮挡。已随合并提交 `7c1e76046f5bc99e36951feb48145b9e2eb72b4b` 发布（含远程 origin 的 `1ee81f3b` 与另一会话的 Git 分支功能）：Runtime 镜像 `flowweave-openhands-runtime:1` = `bl-805bb3fe`（sha256:7ed73c05…），platform/web 镜像带 revision 标签，migration 退出码 0，runtime-provider/api/stream-api healthy，`runtime-replace` 后 `/server_info.build_git_sha=805bb3fe…`，公网 `/flowweave/`、`/agent`、`/agent/schedules` 均 200；发布前备份了 Agent 工作区 state。回退锚点：`rollback-89dd0d1b-pre` 标签。
+
+
+#### ENV-PUBLISH-01 Windows 开发栈发布与原环境恢复验收
+
+2026-12-19 00:41（UTC+8）。通过受管 Windows／WSL 只读预检，在服务器固定提交
+05bede98 上隔离实施并发布 6e5b2b21、f93efe9c、be013154、aa3cee54；未混入开发分支
+响应空间后续代码。受保护 Compose 更新 runtime-provider、api、stream-api、worker，
+最终四项 revision 为 aa3cee548f2e3d5739c1fd5ef4aba68227d39e41，三项 health 均 healthy、
+Worker running；数据库 head 保持 0219，无迁移或独立 Agent Runtime replacement。
+
+原 response_space_exclusive v1（44905b2c-d037-4325-bccf-e649b1d823e4）通过原 Setup
+Session 重新入队，同一版本 READY，原发布任务 SUCCEEDED／attempts=1；00:37:53 领取、
+00:38:05 完成，约 12 秒。manifest recovered=true，复用既有 5.56GB 镜像，digest 为
+sha256:ff0d3454c86c3b629132ae9fdbc22e9659effb8cab115296ae8174465cdc08e1。
+四包均为 1.58.2，source_commit／source_ref 均为 c281b6b0088fa4c33a4e9707f5b1ac5b8e0a06c5，
+归档 SHA-256 为 788cfb7e0b149330faf8b02e56d6555160b4e86375ebca1462d22a972d1d3a3b，
+完整契约探针通过。以该不可变镜像在无网络、无业务卷的临时容器启动真实 agent-server，
+/ready 返回 200；临时容器回收。最终 Provider 显式清空继承 entrypoint，保证此冻结镜像
+及历史镜像使用平台正式命令启动；后续新发布 commit 同时清空临时 ENTRYPOINT／CMD。
+
+发布前保留服务日志、平台回滚镜像和权限 600 的环境 HOME 压缩备份；实际认证卷与备份
+167 个普通文件逐文件哈希比较，变化／缺失均为 0，没有读取或输出凭据正文。原配置容器
+在恢复前未重建，成功后按原生命周期清理计算容器，环境认证卷保留。原 Agent Workspace
+容器 ID、image digest、StartedAt 均保持。没有要求用户重新认证或重建配置环境。
+
+最后追加启动入口回归后 33 项定向用例通过（含三项 HOME／启动命令测试），另四项发布
+流程和十项 Worker 测试此前通过；source lock 同步、定向 Ruff、Pyright 和 diff 检查通过。
+本机数据库集成夹具未运行，完整 E2E 未运行；实际发布、原认证文件完整性、契约及原生启动
+已在服务器验收。没有自动开始其他业务切片。
