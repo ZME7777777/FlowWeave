@@ -33,6 +33,7 @@ from flowweave.modules.orchestration.public import (
 )
 from flowweave.modules.personal_assistant.application import hindsight as personal_hindsight
 from flowweave.modules.personal_assistant.application import memory_sync, proactive_evaluation
+from flowweave.modules.response_spaces.application.scan import scan_pending_spaces
 from flowweave.modules.sandboxes.public import reconcile_managed_sandboxes
 from flowweave.modules.tasks.application.handlers import handle, record_terminal_failure
 from flowweave.modules.tasks.application.service import (
@@ -332,6 +333,7 @@ class TaskWorker:
                                 conversation_schedules.scan_due_schedules(db),
                             )[1]
                         )
+                        await session.run_sync(scan_pending_spaces)
                         await session.run_sync(
                             lambda db: (
                                 mark_uow_owned(db),
@@ -553,6 +555,7 @@ class TaskWorker:
                                 conversation_schedules.scan_due_schedules(db),
                             )[1]
                         )
+                        await session.run_sync(scan_pending_spaces)
                         now = datetime.now(UTC)
                         if now >= self._next_terminal_task_cleanup_at:
                             deleted = await session.run_sync(
@@ -847,7 +850,8 @@ class TaskWorker:
                             )
                         db.commit()
                         logger.warning(
-                            "Personal proactive evaluation deferred signal_id=%s error=%s configuration=%s",
+                            "Personal proactive evaluation deferred signal_id=%s "
+                            "error=%s configuration=%s",
                             evaluation_claim.signal_id,
                             type(exc).__name__,
                             configuration_error,
