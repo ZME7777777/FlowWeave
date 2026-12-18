@@ -34,6 +34,18 @@ def prepare_batch(db: Session, space_id: str, *, at: datetime | None = None) -> 
         .limit(1)
     ):
         return None
+    # Business completion is not native execution completion. Keep the queue
+    # fenced until the dispatcher reconciles the formally running session.
+    if db.scalar(
+        select(ResponseTriageSession.id)
+        .where(
+            ResponseTriageSession.owner_user_id == owner,
+            ResponseTriageSession.space_id == space_id,
+            ResponseTriageSession.state == "ACTIVE",
+        )
+        .limit(1)
+    ):
+        return None
     instant = at or now()
     events = db.scalars(
         select(ResponseEvent)

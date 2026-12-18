@@ -431,16 +431,16 @@ class ResponseTriageBatchEvent(Base):
 
 Index(
     "ix_response_events_pending_space_received",
-    "owner_user_id",
-    "space_id",
-    "received_at",
+    ResponseEvent.__table__.c.owner_user_id,
+    ResponseEvent.__table__.c.space_id,
+    ResponseEvent.__table__.c.received_at,
     postgresql_where=(ResponseEvent.triage_state == "PENDING")
     & ResponseEvent.rule_matched.is_(True),
 )
 Index(
     "uq_response_triage_batch_one_active_per_space",
-    "owner_user_id",
-    "space_id",
+    ResponseTriageBatch.__table__.c.owner_user_id,
+    ResponseTriageBatch.__table__.c.space_id,
     unique=True,
     postgresql_where=ResponseTriageBatch.state.in_(["CLAIMED", "DISPATCHING", "RUNNING"]),
 )
