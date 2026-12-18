@@ -479,3 +479,31 @@ class ResponseWebhookSecret(Base):
     row_version: Mapped[int] = mapped_column(Integer, default=1)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class ResponseFeishuConnection(Base):
+    """Space-owned event subscription credentials, separate from outgoing hooks."""
+
+    __tablename__ = "response_feishu_connections"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["owner_user_id", "space_id"],
+            ["response_spaces.owner_user_id", "response_spaces.id"],
+            ondelete="RESTRICT",
+            name="fk_response_feishu_connection_space",
+        ),
+        UniqueConstraint("owner_user_id", "space_id", name="uq_response_feishu_connection_space"),
+        UniqueConstraint("callback_id", name="uq_response_feishu_callback_id"),
+        CheckConstraint("row_version >= 1", name="ck_response_feishu_connection_version"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=uid)
+    space_id: Mapped[str] = mapped_column(String(36), index=True)
+    callback_id: Mapped[str] = mapped_column(String(36), default=uid)
+    app_id: Mapped[str] = mapped_column(String(120))
+    encrypted_verification_token: Mapped[bytes] = mapped_column(LargeBinary)
+    encrypted_encrypt_key: Mapped[bytes] = mapped_column(LargeBinary)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    row_version: Mapped[int] = mapped_column(Integer, default=1)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)

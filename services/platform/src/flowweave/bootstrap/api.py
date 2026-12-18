@@ -61,6 +61,9 @@ from flowweave.modules.personal_assistant.presentation.memory_mcp import (
 from flowweave.modules.personal_assistant.presentation.router import (
     router as personal_assistant_router,
 )
+from flowweave.modules.response_spaces.presentation.feishu_connections import (
+    router as response_feishu_connections_router,
+)
 from flowweave.modules.response_spaces.presentation.ingest import (
     router as response_space_ingest_router,
 )
@@ -590,6 +593,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         event_automations_router,
         providers_router,
         personal_assistant_router,
+        response_feishu_connections_router,
         response_spaces_router,
         response_space_triggers_router,
         response_space_ingest_router,
