@@ -95,7 +95,8 @@ def authenticate(db: Session, token: str, *, write: bool = False) -> ResponseHan
     )
     if (
         space is None
-        or space.status != "ACTIVE"
+        # Pausing stops new dispatches; it must not interrupt assigned work.
+        or space.status not in {"ACTIVE", "PAUSED"}
         or work is None
         or work.state not in {"DISPATCHING", "RUNNING"}
         or issue is None

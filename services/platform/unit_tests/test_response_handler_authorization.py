@@ -84,3 +84,29 @@ def test_cannot_move_authority_to_other_issue_or_runtime(change):
     ):
         with pytest.raises(DomainError):
             authenticate(db, TOKEN)
+
+
+def test_paused_space_preserves_already_assigned_handler_access():
+    rows = records()
+    rows[1].status = "PAUSED"
+    db = Mock()
+    db.scalar.side_effect = rows
+    with patch(
+        "flowweave.modules.response_spaces.application.handler_authorization.current_user_id",
+        return_value=OWNER,
+    ):
+        assert authenticate(db, TOKEN) is rows[0]
+
+
+@pytest.mark.parametrize("status", ["ARCHIVED", "UNKNOWN"])
+def test_archived_or_unknown_space_cannot_use_handler_grant(status):
+    rows = records()
+    rows[1].status = status
+    db = Mock()
+    db.scalar.side_effect = rows
+    with patch(
+        "flowweave.modules.response_spaces.application.handler_authorization.current_user_id",
+        return_value=OWNER,
+    ):
+        with pytest.raises(DomainError):
+            authenticate(db, TOKEN)
