@@ -228,6 +228,10 @@ ENV-PUBLISH-01D 在 Setup／Runtime 正式启动命令中显式清空继承 entr
 
 实现不经Shell的受管执行argv、精确ready标记、双管道消费、有界队列背压、超限/格式错误拒绝和SIGTERM优雅退出；不打印事件正文或stderr身份信息，不读取CLI凭据。仅适配器，尚未接Provider容器执行/Worker单实例租约与持久化投递，不能宣称持续监听可用。Python编译/Ruff/diff通过，进程行为测试待补。
 
+### RESP-CLI-03 CLI事件入池适配 — DONE
+
+将已解析CLI事件交给既有受管Artifact Store/数据库入池服务，空间ID只能由调用方可信绑定提供，不接受事件自带空间；按message_id和update_time分别处理重投及消息修订。新增4项适配测试，与解析合计10 passed；仅应用适配器，尚未接入Provider/Worker监听投递，未真实群验收。
+
 ### RESP-06B2 原生分诊会话执行 — READY
 
 前置限制：Agent Workspace service._relative_root/_host_root只接受platform-default，不能安全创建响应空间/问题专属Runtime；需先扩展正式Provider宿主与授权/恢复边界。不得用默认共享Runtime代替空间隔离。解锁后接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。
