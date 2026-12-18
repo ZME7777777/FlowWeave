@@ -50,11 +50,15 @@ def upgrade() -> None:
     )
     # Preserve historical references; require explicit remediation before migration.
     op.execute(
-        "DO $$ BEGIN "
+        "DO $$ DECLARE previous_bypass text := "
+        "current_setting('flowweave.bypass', true); BEGIN "
+        "PERFORM set_config('flowweave.bypass', 'on', true); "
         "IF EXISTS (SELECT 1 FROM response_triggers "
         "WHERE bot_webhook_secret_ref IS NOT NULL) THEN "
         "RAISE EXCEPTION 'Unverified response webhook references require explicit remediation'; "
-        "END IF; END $$"
+        "END IF; "
+        "PERFORM set_config('flowweave.bypass', COALESCE(previous_bypass, ''), true); "
+        "END $$"
     )
     op.create_foreign_key(
         "fk_response_trigger_webhook_scope",
