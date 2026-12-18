@@ -145,3 +145,19 @@ def test_unconfirmed_shutdown_is_fatal_and_never_restarts_consumer():
         "state": "FAILED",
         "code": "RESPONSE_COLLECTOR_SHUTDOWN_UNCONFIRMED",
     }
+
+
+def test_changed_configuration_returns_before_opening_another_subscription():
+    stop = threading.Event()
+    report = Mock()
+    with patch(PREFIX + "collect_terminal_cycle") as cycle:
+        supervise(
+            ["authorized-exec"],
+            (Mock(),),
+            stop,
+            report=report,
+            configuration_current=lambda: False,
+        )
+    cycle.assert_not_called()
+    assert report.call_args.args[0]["code"] == "RESPONSE_COLLECTOR_CONFIGURATION_CHANGED"
+    assert not stop.is_set()

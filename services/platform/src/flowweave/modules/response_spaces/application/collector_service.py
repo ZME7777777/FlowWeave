@@ -93,12 +93,22 @@ def run_collector(
                         ),
                     )
                 )
+
+            def configuration_current() -> bool:
+                # Re-read between bounded subscriptions. Never add/remove a
+                # destination halfway through a source event's durable fanout.
+                with tenant_bypass(), sessions() as current_db:
+                    current = bindings_for_application(current_db, app_id)
+                    current_db.commit()
+                return current == bindings
+
             try:
                 supervise(
                     execution_prefix,
                     tuple(destinations),
                     stop,
                     report=report,
+                    configuration_current=configuration_current,
                 )
             finally:
                 # The local docker/HTTP relay exiting does not prove the

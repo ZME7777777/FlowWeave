@@ -25,6 +25,7 @@ def supervise(
     timeout_seconds: int = 60,
     retry_seconds: float = 2,
     max_retry_seconds: float = 30,
+    configuration_current: Callable[[], bool] | None = None,
 ) -> None:
     if not execution_prefix or not destinations:
         raise ValueError("An authorized source and destinations are required")
@@ -34,6 +35,9 @@ def supervise(
         raise ValueError("Invalid collection duration")
     delay = retry_seconds
     while not stop.is_set():
+        if configuration_current is not None and not configuration_current():
+            report({"state": "WAITING", "code": "RESPONSE_COLLECTOR_CONFIGURATION_CHANGED"})
+            return
         try:
             result = collect_terminal_cycle(
                 execution_prefix, destinations, stop, timeout_seconds=timeout_seconds
