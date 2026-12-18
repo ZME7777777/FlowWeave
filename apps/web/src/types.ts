@@ -1,4 +1,4 @@
-export type ViewName = 'nodes' | 'capabilities' | 'environments' | 'credentials' | 'models' | 'personal-assistant' | 'model-capabilities' | 'ldap-users' | 'conversation-management' | 'flows' | 'runs' | 'cases' | 'schedules' | 'workbench' | 'agent-workbench';
+export type ViewName = 'response-spaces' | 'nodes' | 'capabilities' | 'environments' | 'credentials' | 'models' | 'personal-assistant' | 'model-capabilities' | 'ldap-users' | 'conversation-management' | 'flows' | 'runs' | 'cases' | 'schedules' | 'workbench' | 'agent-workbench';
 
 export interface NodeDirectory {
   id: string; parent_id?: string | null; name: string; position: number; row_version: number;
