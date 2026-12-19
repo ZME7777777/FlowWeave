@@ -506,10 +506,10 @@ def validate_agent_profile_materialization(
     mcp_server_names: set[str],
     agent_definitions_enabled: bool,
 ) -> None:
-    """Prove that optional upstream Profile fields equal frozen FlowWeave state.
+    """Prove that optional upstream Profile fields equal frozen Talos state.
 
     OpenHands treats several Profile fields as references into mutable stores.
-    FlowWeave instead accepts them only as a compatibility declaration and
+    Talos instead accepts them only as a compatibility declaration and
     verifies that they describe the already-selected immutable policies.
     """
 

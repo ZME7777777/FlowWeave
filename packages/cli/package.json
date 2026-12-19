@@ -21,5 +21,18 @@
     "lint": "node --check bin/talos.mjs",
     "typecheck": "node --check bin/talos.mjs"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ZME7777777/talos.git",
+    "directory": "packages/cli"
+  },
+  "homepage": "https://github.com/ZME7777777/talos/tree/master/packages/cli",
+  "bugs": {
+    "url": "https://github.com/ZME7777777/talos/issues"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
 }

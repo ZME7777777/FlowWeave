@@ -159,18 +159,18 @@ def _tenant_read_criterion(model: type[Any], user_id: str) -> Any:
         FlowRunRuntime,
         FlowRunRuntimeAllocation,
     )
-    from talos.modules.users.application.security import FLOWWEAVE_USER_ID
+    from talos.modules.users.application.security import TALOS_USER_ID
 
     table = model.__table__.name
     private = model.owner_user_id == user_id
-    shared_owner = model.owner_user_id == FLOWWEAVE_USER_ID
+    shared_owner = model.owner_user_id == TALOS_USER_ID
     if table == "flow_runs":
         shared = model.parent_flow_run_id.is_(None)
     elif table == "run_snapshots":
         shared = model.flow_run_id.in_(
             select(FlowRun.id).where(
                 FlowRun.parent_flow_run_id.is_(None),
-                FlowRun.owner_user_id == FLOWWEAVE_USER_ID,
+                FlowRun.owner_user_id == TALOS_USER_ID,
             )
         )
     elif table in {"flow_run_runtime_allocations", "flow_run_runtimes"}:
@@ -179,7 +179,7 @@ def _tenant_read_criterion(model: type[Any], user_id: str) -> Any:
             model.flow_run_id.in_(
                 select(FlowRun.id).where(
                     FlowRun.parent_flow_run_id.is_(None),
-                    FlowRun.owner_user_id == FLOWWEAVE_USER_ID,
+                    FlowRun.owner_user_id == TALOS_USER_ID,
                 )
             ),
         )
@@ -187,11 +187,11 @@ def _tenant_read_criterion(model: type[Any], user_id: str) -> Any:
         shared = model.runtime_session_id.in_(
             select(FlowRunRuntime.id).where(
                 FlowRunRuntime.node_attempt_id.is_(None),
-                FlowRunRuntime.owner_user_id == FLOWWEAVE_USER_ID,
+                FlowRunRuntime.owner_user_id == TALOS_USER_ID,
                 FlowRunRuntime.flow_run_id.in_(
                     select(FlowRun.id).where(
                         FlowRun.parent_flow_run_id.is_(None),
-                        FlowRun.owner_user_id == FLOWWEAVE_USER_ID,
+                        FlowRun.owner_user_id == TALOS_USER_ID,
                     )
                 ),
             )
@@ -200,11 +200,11 @@ def _tenant_read_criterion(model: type[Any], user_id: str) -> Any:
         shared = model.id.in_(
             select(FlowRunRuntimeAllocation.secret_reference_id).where(
                 FlowRunRuntimeAllocation.node_attempt_id.is_(None),
-                FlowRunRuntimeAllocation.owner_user_id == FLOWWEAVE_USER_ID,
+                FlowRunRuntimeAllocation.owner_user_id == TALOS_USER_ID,
                 FlowRunRuntimeAllocation.flow_run_id.in_(
                     select(FlowRun.id).where(
                         FlowRun.parent_flow_run_id.is_(None),
-                        FlowRun.owner_user_id == FLOWWEAVE_USER_ID,
+                        FlowRun.owner_user_id == TALOS_USER_ID,
                     )
                 ),
             )
@@ -297,7 +297,7 @@ class Base(DeclarativeBase):
     @declared_attr
     def owner_user_id(cls) -> Mapped[str]:
         from talos.modules.users.application.security import (
-            FLOWWEAVE_USER_ID,
+            TALOS_USER_ID,
             current_user_id,
         )
 
@@ -308,9 +308,9 @@ class Base(DeclarativeBase):
             # Shared catalog/flow definitions keep one stable owner without
             # replacing the request tenant or bypassing private-resource reads.
             default=lambda: (
-                FLOWWEAVE_USER_ID
+                TALOS_USER_ID
                 if getattr(cls, "__tablename__", None) in _SHARED_OWNER_TABLES
-                else current_user_id(default=FLOWWEAVE_USER_ID)
+                else current_user_id(default=TALOS_USER_ID)
             ),
         )
 
@@ -330,7 +330,7 @@ def _bind_tenant_context(  # pyright: ignore[reportUnusedFunction]
     """Set transaction-local PostgreSQL RLS identity for every ORM session."""
 
     from talos.modules.users.application.security import (
-        FLOWWEAVE_USER_ID,
+        TALOS_USER_ID,
         current_user_id,
         tenant_filter_bypassed,
     )
@@ -341,7 +341,7 @@ def _bind_tenant_context(  # pyright: ignore[reportUnusedFunction]
             "set_config('flowweave.bypass', :bypass, true)"
         ),
         {
-            "user_id": current_user_id(default=FLOWWEAVE_USER_ID),
+            "user_id": current_user_id(default=TALOS_USER_ID),
             "bypass": "on" if tenant_filter_bypassed() else "off",
         },
     )
@@ -354,16 +354,16 @@ def _enforce_tenant_writes(  # pyright: ignore[reportUnusedFunction]
     """Assign ownership and reject cross-user ORM writes before SQL is emitted."""
 
     from talos.modules.users.application.security import (
-        FLOWWEAVE_USER_ID,
+        TALOS_USER_ID,
         current_user_id,
         tenant_filter_bypassed,
     )
 
-    user_id = current_user_id(default=FLOWWEAVE_USER_ID)
+    user_id = current_user_id(default=TALOS_USER_ID)
     for item in session.new:
         item_type = cast(type[Any], type(item))
         if _is_user_isolated_model(item_type) and _is_shared_flowrun_item(session, item):
-            item.owner_user_id = FLOWWEAVE_USER_ID
+            item.owner_user_id = TALOS_USER_ID
     if tenant_filter_bypassed():
         return
     for item in session.new:
@@ -394,14 +394,14 @@ def _enforce_tenant_reads(  # pyright: ignore[reportUnusedFunction]
     """Apply tenant criteria even when PostgreSQL is reached through its owner role."""
 
     from talos.modules.users.application.security import (
-        FLOWWEAVE_USER_ID,
+        TALOS_USER_ID,
         current_user_id,
         tenant_filter_bypassed,
     )
 
     if tenant_filter_bypassed():
         return
-    user_id = current_user_id(default=FLOWWEAVE_USER_ID)
+    user_id = current_user_id(default=TALOS_USER_ID)
     if getattr(execute_state, "is_select", False):
         statement = execute_state.statement
         for mapper in Base.registry.mappers:
@@ -434,7 +434,7 @@ def create_sync_engine(settings: Settings) -> Engine:
     """
 
     if not settings.database_url.startswith("postgresql+psycopg://"):
-        raise ValueError("FlowWeave supports PostgreSQL through psycopg only")
+        raise ValueError("Talos supports PostgreSQL through psycopg only")
     return create_engine(
         settings.database_url,
         pool_pre_ping=True,

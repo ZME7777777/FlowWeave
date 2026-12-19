@@ -35,7 +35,7 @@ class Database:
         lifecycle_pool_size: int = 0,
     ) -> None:
         if not settings.database_url.startswith("postgresql+psycopg://"):
-            raise ValueError("FlowWeave supports PostgreSQL through psycopg only")
+            raise ValueError("Talos supports PostgreSQL through psycopg only")
         self.engine: AsyncEngine = create_async_engine(
             settings.database_url,
             pool_pre_ping=True,

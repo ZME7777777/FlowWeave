@@ -94,7 +94,7 @@ const completedAttempt = {
   automatic_progress: { stage: 'FINISHED', attempts: 1, max_attempts: 3, needs_attention: false },
   input_bindings: [{ input_field_key: 'input_1', artifact_version_id: inputArtifact.id, binding_source: 'AUTOMATIC_PORT_MAPPING' }],
   frozen_session_contexts: [{ id: 'context', capability_key: '团队背景', text: '该轮使用的不可变团队背景。', digest: 'b'.repeat(64) }],
-  frozen_agent_capabilities: Array.from({ length: 36 }, (_, index) => ({ id: `skill-${index}`, capability_key: `flowweave-capability-${index}`, capability_type: 'SKILL', digest: 'c'.repeat(64) })),
+  frozen_agent_capabilities: Array.from({ length: 36 }, (_, index) => ({ id: `skill-${index}`, capability_key: `talos-capability-${index}`, capability_type: 'SKILL', digest: 'c'.repeat(64) })),
   candidate_output_set: { id: 'outputs', completion_event_id: 'complete', artifact_ids: [outputArtifact.id], status: 'GATE_PASSED', created_at: now },
   gate_policies: [gate],
 };
@@ -212,7 +212,7 @@ test('completed record keeps configuration and 36 capabilities in secondary dial
   const context = page.getByRole('dialog', { name: '会话配置 只读', exact: true });
   await expect(context.locator('.frozen-capability-row').filter({ hasText: 'Skill' })).toHaveCount(36);
   await context.locator('.agent-capability-list').evaluate(element => { element.scrollTop = element.scrollHeight; });
-  await expect(context).toContainText('flowweave-capability-35');
+  await expect(context).toContainText('talos-capability-35');
   await expect(context.getByRole('button', { name: '保存', exact: true })).toHaveCount(0);
   await expect(context.getByRole('checkbox')).toHaveCount(0);
   expect(await context.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
@@ -553,8 +553,8 @@ test('legacy saved tabs migrate to their record and URL wins over stale history 
   await page.addInitScript(({ parent, first, second, userId }) => {
     if (sessionStorage.getItem('record-tab-fixture')) return;
     sessionStorage.setItem('record-tab-fixture', '1');
-    const state = { flowweaveFlowRun: { runId: parent, mode: 'AUTOMATIC', automaticRecordId: second } };
-    sessionStorage.setItem(`flowweave.context-tabs.v1:${userId}`, JSON.stringify([
+    const state = { talosFlowRun: { runId: parent, mode: 'AUTOMATIC', automaticRecordId: second } };
+    sessionStorage.setItem(`talos.context-tabs.v1:${userId}`, JSON.stringify([
       { kind: 'flow-run', id: parent, label: 'Run #1', path: `/flow-runs/${parent}`, state },
     ]));
     if (window.location.pathname.endsWith(first)) window.history.replaceState(state, '', window.location.href);

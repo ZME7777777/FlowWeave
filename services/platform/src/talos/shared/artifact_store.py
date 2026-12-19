@@ -14,7 +14,7 @@ _current_store: ContextVar[ArtifactStorePort | None] = ContextVar(
 def get_artifact_store() -> ArtifactStorePort:
     store = _current_store.get()
     if store is None:
-        raise RuntimeError("Artifact store is not bound to the current FlowWeave context")
+        raise RuntimeError("Artifact store is not bound to the current Talos context")
     return store
 
 

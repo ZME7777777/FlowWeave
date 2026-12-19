@@ -22,7 +22,7 @@ from talos.modules.sandboxes.infrastructure.models import (
     FlowRunRuntimeSecretReference,
     ManagedSandbox,
 )
-from talos.modules.users.application.security import FLOWWEAVE_USER_ID
+from talos.modules.users.application.security import TALOS_USER_ID
 from talos.shared.application.transactions import (
     register_commit_action,
     register_rollback_action,
@@ -45,7 +45,7 @@ _DIRECTORY_MODES = {
     PurePosixPath("state/persistence"): 0o700,
     # OpenHands 1.47 stamps the server-level load_memory preference onto every
     # launch. Keep its ambient user tier permanently empty so the only Memory
-    # it can read is FlowWeave's frozen project bundle.
+    # it can read is Talos's frozen project bundle.
     PurePosixPath("state/persistence/memory"): 0o700,
     # The control plane must be able to create and remove immutable digest
     # bundles on rootless/bind-mounted filesystems.  Runtime read-only access
@@ -541,7 +541,7 @@ def allocate_flow_run_runtime(db: Session, flow_run_id: str) -> RuntimeStorageAl
         )
         db.add(allocation)
         db.flush()
-        secret_reference.owner_user_id = FLOWWEAVE_USER_ID
+        secret_reference.owner_user_id = TALOS_USER_ID
         db.flush()
         _verify_layout(allocation)
     except BaseException:

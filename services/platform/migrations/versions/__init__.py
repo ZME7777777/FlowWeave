@@ -1,1 +1,1 @@
-"""Immutable FlowWeave Alembic revisions."""
+"""Immutable Talos Alembic revisions."""

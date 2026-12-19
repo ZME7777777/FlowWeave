@@ -19,7 +19,7 @@ def complete_active_branch(
     This is intentionally a server-side hydration primitive.  Browsers must
     never have to stitch native pages together before they can build the user
     message index needed for display, Fork, or rewrite.  ``history_cursor``
-    remains an OpenHands identity and is never persisted by FlowWeave.
+    remains an OpenHands identity and is never persisted by Talos.
     """
 
     pages: list[RuntimeEventBatch] = []

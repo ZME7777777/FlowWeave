@@ -27,7 +27,7 @@ function dateLabel(value: string) {
   }).format(new Date(`${value}T12:00:00+08:00`));
 }
 
-const FLOATING_ASSISTANT_POSITION_KEY = 'flowweave.personal-assistant.avatar-position.v1';
+const FLOATING_ASSISTANT_POSITION_KEY = 'talos.personal-assistant.avatar-position.v1';
 const FLOATING_ASSISTANT_SIZE = 164;
 const FLOATING_ASSISTANT_INSET = 12;
 

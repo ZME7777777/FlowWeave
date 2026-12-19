@@ -603,7 +603,7 @@ def _active_attempt_runtime_handle(
             db,
             flow_run_id=flow_run_id,
             openhands_conversation_id=openhands_conversation_id,
-            # Runtime cursors are transport-local and are never persisted by FlowWeave.
+            # Runtime cursors are transport-local and are never persisted by Talos.
             cursor=cursor,
             route_kind=route_kind,
         ),
@@ -1758,7 +1758,7 @@ def _dispatch_runtime_wakeup(
 def _observes_native_conversation(attempt: NodeAttempt) -> bool:
     """Whether an Attempt must retain its formal OpenHands event subscription.
 
-    ``END_BLOCKED`` is a FlowWeave control-plane projection, not a terminal
+    ``END_BLOCKED`` is a Talos control-plane projection, not a terminal
     instruction for the underlying OpenHands Conversation.  In particular, a
     later native user turn can follow a tool, gate, or delivery failure.  Keep
     observing its primary Conversation until the user explicitly cancels the
@@ -2733,7 +2733,7 @@ def _record_gate_results(
             result for _prepared, result in evaluations if result.decision == "ERROR"
         ]
         if execution_errors:
-            # A Gate ERROR means that FlowWeave could not execute or obtain a
+            # A Gate ERROR means that Talos could not execute or obtain a
             # trustworthy judgement.  It is not evidence that the primary
             # Agent's output is wrong, so never turn it into an output-repair
             # fork or consume one of the bounded repair rounds.
@@ -2799,7 +2799,7 @@ def _record_gate_results(
             _dispatch_automatic_advance(db, attempt)
             return
         # A business FAIL is a valid Gate judgement. It is not authorization
-        # for FlowWeave to create, fork, or direct an author Conversation (FR-241).
+        # for Talos to create, fork, or direct an author Conversation (FR-241).
         # Keep the blocked Attempt until an operator explicitly acts, unless the
         # flow designer declared on the failing gate that the execution must end.
         failed_policy_ids = [
@@ -6168,7 +6168,7 @@ def export_nested_automatic_run_configs(
     parent = _run(db, parent_run_id)
     records = [nested_automatic_run(db, parent.id, record_id) for record_id in payload.record_ids]
     return {
-        "format": "flowweave.continuous-record-config",
+        "format": "talos.continuous-record-config",
         "version": 1,
         "exported_at": now().isoformat(),
         "source": {
@@ -6302,7 +6302,7 @@ def export_nested_stepwise_run_configs(
             }
         )
     return {
-        "format": "flowweave.stepwise-record-config",
+        "format": "talos.stepwise-record-config",
         "version": 1,
         "exported_at": now().isoformat(),
         "source": {"flow_definition_id": parent.flow_definition_id, "flow_run_id": parent.id},
@@ -7166,7 +7166,7 @@ def recover_runtime_tasks(db: Session) -> int:
         elif attempt.state == AttemptState.END_BLOCKED:
             # Do not retry the failed operation.  Retain only the formal
             # OpenHands event subscription, which can later prove a native
-            # continuation independently of why FlowWeave blocked the node.
+            # continuation independently of why Talos blocked the node.
             task_type = "WAIT_RUNTIME_WAKEUP"
             payload = {"wakeup_no": 1}
         elif attempt.runtime_phase == "CANCELLING":
@@ -7742,7 +7742,7 @@ def _runtime_request(db: Session, attempt: NodeAttempt) -> StartAttemptRequest:
 def _ensure_attempt_runtime_for_native_observation(db: Session, attempt: NodeAttempt) -> None:
     """Recreate a lost physical generation before reading a native Conversation.
 
-    A FlowWeave Attempt keeps only the OpenHands locator.  Its Runtime
+    A Talos Attempt keeps only the OpenHands locator.  Its Runtime
     generation is replaceable and may disappear while the Conversation state
     remains in the external persistent workspace.  Native-event observation
     must therefore ensure the immutable, Attempt-owned Runtime first; the
@@ -8469,7 +8469,7 @@ def process_poll_runtime(
             or current.state_version != expected_version
         ):
             return
-        # ``END_BLOCKED`` is only FlowWeave's projection of the prior
+        # ``END_BLOCKED`` is only Talos's projection of the prior
         # operation. A formal completion event that is now the active native
         # terminal event proves a later completed turn, even if OpenHands is
         # already ``finished`` when the worker observes it. Project it through
@@ -8605,7 +8605,7 @@ def reconcile_runtime_completion(
 ) -> dict[str, Any]:
     """Re-project one verified native completion after a historical projection loss.
 
-    The operator supplies neither an event ID nor a file path. FlowWeave
+    The operator supplies neither an event ID nor a file path. Talos
     rereads the active OpenHands branch and reuses the ordinary projection
     path, whose CandidateOutputSet and Artifact uniqueness constraints make
     this compensation idempotent.
@@ -10617,7 +10617,7 @@ def _remediate_gate_failure(
 ) -> tuple[NodeAttempt, str]:
     """Native-fork the failed execution Conversation and send one gate report.
 
-    The Attempt is the FlowWeave projection of a logical node execution; its
+    The Attempt is the Talos projection of a logical node execution; its
     Conversation can legitimately move to a new OpenHands branch.  Keeping
     the Attempt (and its gate history) is what lets the worker count repair
     rounds without inventing a new execution or copying a workspace.
@@ -10720,7 +10720,7 @@ def remediate_gate_failure(
         binding_id = str(existing.payload_json.get("binding_id") or "")
         if not binding_id:
             # Actions created before the command-result contract did not save
-            # the safe FlowWeave binding identity. Reconstruct it from the
+            # the safe Talos binding identity. Reconstruct it from the
             # Attempt's current native locator so an in-flight HTTP retry can
             # still recover the already-created conversation.
             if not current.conversation_id:

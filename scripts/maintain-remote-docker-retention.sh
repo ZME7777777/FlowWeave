@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Plan or execute the narrowly scoped FlowWeave Docker image retention policy
+# Plan or execute the narrowly scoped Talos Docker image retention policy
 # on a locally configured production host. This script intentionally never prunes
 # containers, networks, volumes, workspaces, source archives, or the broad
 # Docker image/cache inventory.
@@ -179,7 +179,7 @@ for image_id in "${!known_flowweave_ids[@]}"; do
   [[ -n ${protected[$image_id]:-} ]] && continue
 
   # Only delete historical image IDs whose complete tag set belongs
-  # to the two governed FlowWeave repositories; this protects
+  # to the two governed Talos repositories; this protects
   # an image shared with another host workload.
   mapfile -t tags < <(docker image inspect --format '{{range .RepoTags}}{{println .}}{{end}}' "$image_id")
   ((${#tags[@]})) || continue

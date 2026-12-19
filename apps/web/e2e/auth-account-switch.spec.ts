@@ -128,9 +128,9 @@ test('switching accounts immediately replaces isolated Agent session state', asy
   await expect(page.getByRole('button', { name: '收起工作区 根工作区', exact: true })).toBeVisible();
 
   await page.evaluate(() => {
-    sessionStorage.setItem('flowweave.agent.conversation-draft.v1', '{"content":"admin draft"}');
+    sessionStorage.setItem('talos.agent.conversation-draft.v1', '{"content":"admin draft"}');
     sessionStorage.setItem(
-      'flowweave:agent-session-tools:agent-workspace:shared-default-workspace',
+      'talos:agent-session-tools:agent-workspace:shared-default-workspace',
       '{"admin-only-scope":{"tabs":[{"kind":"files","id":"files"}]}}',
     );
   });
@@ -143,9 +143,9 @@ test('switching accounts immediately replaces isolated Agent session state', asy
   await expect.poll(() => conversationRequests).toEqual(['user', 'flowweave', 'user']);
   await expect(page.getByRole('button', { name: '展开工作区 根工作区', exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() => {
-    const tools = sessionStorage.getItem('flowweave:agent-session-tools:agent-workspace:shared-default-workspace');
+    const tools = sessionStorage.getItem('talos:agent-session-tools:agent-workspace:shared-default-workspace');
     return {
-      draft: sessionStorage.getItem('flowweave.agent.conversation-draft.v1'),
+      draft: sessionStorage.getItem('talos.agent.conversation-draft.v1'),
       hasAdminTools: tools?.includes('admin-only-scope') ?? false,
     };
   })).toEqual({ draft: null, hasAdminTools: false });

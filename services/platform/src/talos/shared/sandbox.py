@@ -12,7 +12,7 @@ _current_sandbox: ContextVar[SandboxPort | None] = ContextVar("flowweave_sandbox
 def get_sandbox() -> SandboxPort:
     sandbox = _current_sandbox.get()
     if sandbox is None:
-        raise RuntimeError("Sandbox is not bound to the current FlowWeave context")
+        raise RuntimeError("Sandbox is not bound to the current Talos context")
     return sandbox
 
 

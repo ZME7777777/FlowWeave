@@ -88,7 +88,7 @@ talos case resume <case-id> --expected-row-version <n>
 
 ## 复制与导入导出
 
-`case copy <case-id>` 通过服务器复制场景配置。`case export --data '{"case_ids":["<case-id>"]}'` 返回 `flowweave.case-bundle` 版本 1 文档，`case import --data-file ./.tmp/cases.json --dry-run` 审阅后创建新场景。先读取精确 Case ID，复用平台导出的结构，检查资料缺失与模板引用可见性。复制和导入会创建配置副本，完成后重新读取路径、资料及会话配置，再决定是否启动协调会话。
+`case copy <case-id>` 通过服务器复制场景配置。`case export --data '{"case_ids":["<case-id>"]}'` 返回 `talos.case-bundle` 版本 1 文档，`case import --data-file ./.tmp/cases.json --dry-run` 审阅后创建新场景。先读取精确 Case ID，复用平台导出的结构，检查资料缺失与模板引用可见性。复制和导入会创建配置副本，完成后重新读取路径、资料及会话配置，再决定是否启动协调会话。
 
 ## 删除
 

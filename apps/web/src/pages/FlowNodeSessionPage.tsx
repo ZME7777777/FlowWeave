@@ -36,7 +36,7 @@ export function FlowNodeSessionPage({
     // Node sessions are a separate route and query namespace.  Their native
     // pause/resume commands also mutate the parent Attempt/FlowRun projection,
     // including an automatic record hosted below another FlowRun.
-    const sourceRunId = window.history.state?.flowweaveFlowRun?.runId;
+    const sourceRunId = window.history.state?.talosFlowRun?.runId;
     const refreshes: Promise<unknown>[] = [
       queryClient.invalidateQueries({ queryKey: ['flow-run', flowRunId] }),
       queryClient.invalidateQueries({ queryKey: ['runs'] }),
@@ -53,8 +53,8 @@ export function FlowNodeSessionPage({
           queryFn: () => api.automaticRecords(sourceRunId),
         }),
       );
-      if (typeof window.history.state?.flowweaveFlowRun?.stepwiseRecordId === 'string') {
-        const recordId = window.history.state.flowweaveFlowRun.stepwiseRecordId as string;
+      if (typeof window.history.state?.talosFlowRun?.stepwiseRecordId === 'string') {
+        const recordId = window.history.state.talosFlowRun.stepwiseRecordId as string;
         refreshes.push(
           queryClient.fetchQuery({
             queryKey: ['flow-run-stepwise-record', sourceRunId, recordId],
@@ -66,7 +66,7 @@ export function FlowNodeSessionPage({
     await Promise.all(refreshes);
   }, [flowRunId, queryClient]);
   const returnToNodeAttempt = async () => {
-    const source = window.history.state?.flowweaveFlowRun;
+    const source = window.history.state?.talosFlowRun;
     const location = flowRunLocationFromState(window.history.state) ?? { runId: flowRunId };
     const automatic = source?.mode === 'AUTOMATIC' && typeof source.automaticRecordId === 'string';
     const stepwise = source?.mode === 'MANUAL' && typeof source.stepwiseRecordId === 'string';

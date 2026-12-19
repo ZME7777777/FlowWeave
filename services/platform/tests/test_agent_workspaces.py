@@ -68,7 +68,7 @@ from talos.modules.sandboxes.infrastructure.docker import (
 )
 from talos.modules.tasks.public import Lease
 from talos.modules.users.application.security import (
-    FLOWWEAVE_USER_ID,
+    TALOS_USER_ID,
     USER_USER_ID,
     tenant_user,
     user_runtime_project_root,
@@ -676,9 +676,9 @@ def test_case_directory_create_rollback_removes_only_uncommitted_directory(
 ):
     from talos.shared.application.transactions import run_rollback_actions
 
-    with settings_context(settings), tenant_user(FLOWWEAVE_USER_ID), db_session_factory() as db:
+    with settings_context(settings), tenant_user(TALOS_USER_ID), db_session_factory() as db:
         workspace = ensure_default_agent_workspace(db)
-        root = _agent_project_root(settings, db, workspace) / "users" / FLOWWEAVE_USER_ID
+        root = _agent_project_root(settings, db, workspace) / "users" / TALOS_USER_ID
         case_id = str(uuid4())
         work_directories.create_case_work_directory(db, workspace.id, case_id, "Case")
         target = root / ".flowweave/cases" / case_id
@@ -693,9 +693,9 @@ def test_case_directory_delete_waits_for_commit_and_preserves_other_files(
 ):
     from talos.shared.application.transactions import finish
 
-    with settings_context(settings), tenant_user(FLOWWEAVE_USER_ID), db_session_factory() as db:
+    with settings_context(settings), tenant_user(TALOS_USER_ID), db_session_factory() as db:
         workspace = ensure_default_agent_workspace(db)
-        root = _agent_project_root(settings, db, workspace) / "users" / FLOWWEAVE_USER_ID
+        root = _agent_project_root(settings, db, workspace) / "users" / TALOS_USER_ID
         case_id = str(uuid4())
         item = work_directories.create_case_work_directory(db, workspace.id, case_id, "Case")
         target = root / ".flowweave/cases" / case_id
@@ -723,9 +723,9 @@ def test_case_directory_delete_waits_for_commit_and_preserves_other_files(
 def test_case_directory_delete_rejects_symlink_ancestors(
     settings, db_session_factory, tmp_path, component
 ):
-    with settings_context(settings), tenant_user(FLOWWEAVE_USER_ID), db_session_factory() as db:
+    with settings_context(settings), tenant_user(TALOS_USER_ID), db_session_factory() as db:
         workspace = ensure_default_agent_workspace(db)
-        root = _agent_project_root(settings, db, workspace) / "users" / FLOWWEAVE_USER_ID
+        root = _agent_project_root(settings, db, workspace) / "users" / TALOS_USER_ID
         case_id = str(uuid4())
         item = work_directories.create_case_work_directory(db, workspace.id, case_id, "Case")
         relative = Path(".flowweave/cases") / case_id
@@ -748,9 +748,9 @@ def test_case_directory_delete_revalidates_path_after_database_commit(
 ):
     from talos.shared.application.transactions import finish
 
-    with settings_context(settings), tenant_user(FLOWWEAVE_USER_ID), db_session_factory() as db:
+    with settings_context(settings), tenant_user(TALOS_USER_ID), db_session_factory() as db:
         workspace = ensure_default_agent_workspace(db)
-        root = _agent_project_root(settings, db, workspace) / "users" / FLOWWEAVE_USER_ID
+        root = _agent_project_root(settings, db, workspace) / "users" / TALOS_USER_ID
         case_id = str(uuid4())
         item = work_directories.create_case_work_directory(db, workspace.id, case_id, "Case")
         target = root / ".flowweave/cases" / case_id
@@ -871,7 +871,7 @@ def test_default_agent_workspace_has_external_storage_and_no_flow_owner(
             settings.workspace_root
             / allocation.relative_root
             / "workspace/project/users"
-            / FLOWWEAVE_USER_ID
+            / TALOS_USER_ID
         )
         assert runtime_user_root.is_dir()
         assert runtime_user_root.stat().st_mode & 0o777 == 0o700
@@ -894,12 +894,12 @@ def test_existing_agent_workspace_allocation_restores_builtin_runtime_user_root(
         users_root = (
             settings.workspace_root / allocation.relative_root / "workspace/project" / "users"
         )
-        (users_root / FLOWWEAVE_USER_ID).rmdir()
+        (users_root / TALOS_USER_ID).rmdir()
         users_root.rmdir()
 
         runtime_allocation_for_agent_workspace(db, workspace.id)
 
-        restored = users_root / FLOWWEAVE_USER_ID
+        restored = users_root / TALOS_USER_ID
         assert restored.is_dir()
         assert restored.stat().st_mode & 0o777 == 0o700
 
@@ -1529,12 +1529,12 @@ def test_conversation_search_scopes_to_selected_work_directories_and_serializes_
     runtime = ScopedSearchRuntime()
     with (
         settings_context(settings),
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         db_session_factory() as db,
         runtime_context(runtime),
     ):
         item = _ready_workspace_for_conversation(db)
-        root = _agent_project_root(settings, db, item) / "users" / FLOWWEAVE_USER_ID
+        root = _agent_project_root(settings, db, item) / "users" / TALOS_USER_ID
         (root / "backend").mkdir(parents=True, exist_ok=True)
         (root / "frontend").mkdir(parents=True, exist_ok=True)
         selected = work_directories.create_work_directory(db, item.id, "后端", ("backend",))
@@ -1872,7 +1872,7 @@ def test_agent_workspace_session_configuration_is_inherited_by_bootstrap(
     runtime = CapturingRuntime()
     with (
         settings_context(settings),
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         artifact_store_context(container.artifact_store),
         db_session_factory() as db,
         runtime_context(runtime),
@@ -1881,7 +1881,7 @@ def test_agent_workspace_session_configuration_is_inherited_by_bootstrap(
         directory_id = None
         if named_directory:
             project_root = (
-                _agent_project_root(settings, db, workspace) / "users" / FLOWWEAVE_USER_ID
+                _agent_project_root(settings, db, workspace) / "users" / TALOS_USER_ID
             )
             (project_root / "backend").mkdir(parents=True, exist_ok=True)
             directory_id = work_directories.create_work_directory(
@@ -1955,7 +1955,7 @@ def test_agent_workspace_loads_capability_through_native_marketplace(
     )
     runtime = CapturingRuntime()
     with (
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         settings_context(settings),
         artifact_store_context(container.artifact_store),
         db_session_factory() as db,
@@ -2034,7 +2034,7 @@ def test_agent_workspace_registers_capabilities_as_one_ordered_batch(
     )
     runtime = CapturingRuntime()
     with (
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         settings_context(settings),
         artifact_store_context(container.artifact_store),
         db_session_factory() as db,
@@ -2146,7 +2146,7 @@ def test_agent_workspace_selected_plugin_and_mcp_are_mounted(
     runtime = CapturingRuntime()
     with (
         settings_context(settings),
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         artifact_store_context(container.artifact_store),
         db_session_factory() as db,
         runtime_context(runtime),
@@ -2662,7 +2662,7 @@ def test_deleting_sent_agent_attachment_is_rejected(settings, db_session_factory
 def test_deleting_agent_conversation_deletes_resumable_upload_state(settings, db_session_factory):
     with (
         settings_context(settings),
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         db_session_factory() as db,
         runtime_context(MockRuntime()),
     ):
@@ -3246,7 +3246,7 @@ def test_sidebar_conversation_inherits_source_configuration_and_appends_context(
     )
     with (
         settings_context(settings),
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         artifact_store_context(container.artifact_store),
         db_session_factory() as db,
         runtime_context(runtime),
@@ -3761,7 +3761,7 @@ def test_agent_workspace_bootstrap_explicit_failure_cleans_up_hidden_conversatio
     runtime = FailingBootstrapRuntime()
     with (
         settings_context(settings),
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         db_session_factory() as db,
         runtime_context(runtime),
     ):
@@ -3867,7 +3867,7 @@ def test_agent_workspace_bootstrap_cancel_until_first_message_is_dispatched(
     key = "draft-cancel"
     with (
         settings_context(settings),
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         db_session_factory() as db,
         runtime_context(runtime),
     ):
@@ -3940,7 +3940,7 @@ def test_agent_workspace_bootstrap_rejects_reuse_of_deleted_draft_id(
     )
     with (
         settings_context(settings),
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         db_session_factory() as db,
         runtime_context(MockRuntime()),
     ):
@@ -3999,7 +3999,7 @@ def test_agent_workspace_bootstrap_explicit_openhands_500_is_not_ambiguous(
     )
     runtime = RejectedBootstrapRuntime()
     with (
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         settings_context(settings),
         db_session_factory() as db,
         runtime_context(runtime),
@@ -4045,7 +4045,7 @@ def test_agent_workspace_bootstrap_mcp_initialization_failure_is_not_ambiguous(
         ),
     )
     with (
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         settings_context(settings),
         db_session_factory() as db,
         runtime_context(FailingMcpInitializationRuntime()),
@@ -4095,7 +4095,7 @@ def test_agent_workspace_bootstrap_ambiguous_delivery_never_resends(
     )
     runtime = AmbiguousBootstrapRuntime()
     with (
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         settings_context(settings),
         db_session_factory() as db,
         runtime_context(runtime),
@@ -4175,7 +4175,7 @@ def test_agent_workspace_bootstrap_reconciles_ambiguous_delivery_by_native_event
     )
     runtime = ReconciledBootstrapRuntime()
     with (
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         settings_context(settings),
         db_session_factory() as db,
         runtime_context(runtime),
@@ -4361,7 +4361,7 @@ def test_agent_workspace_management_lists_selected_conversations_and_skips_runni
     runtime = RunningSecondConversationRuntime()
     with (
         settings_context(settings),
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         db_session_factory() as db,
         runtime_context(runtime),
     ):
@@ -4429,12 +4429,12 @@ def test_agent_workspace_archives_and_restores_directories_and_conversations(
     )
     with (
         settings_context(settings),
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         db_session_factory() as db,
         runtime_context(MockRuntime()),
     ):
         workspace = _ready_workspace_for_conversation(db)
-        project_root = _agent_project_root(settings, db, workspace) / "users" / FLOWWEAVE_USER_ID
+        project_root = _agent_project_root(settings, db, workspace) / "users" / TALOS_USER_ID
         project_root.mkdir(mode=0o700, exist_ok=True)
         (project_root / "archive-target").mkdir()
         directory = work_directories.create_work_directory(
@@ -4595,9 +4595,9 @@ def test_agent_workspace_management_lists_case_workspaces_by_case_name(
 ):
     from talos.modules.cases.infrastructure.models import Case
 
-    with settings_context(settings), tenant_user(FLOWWEAVE_USER_ID), db_session_factory() as db:
+    with settings_context(settings), tenant_user(TALOS_USER_ID), db_session_factory() as db:
         workspace = _ready_workspace_for_conversation(db)
-        project_root = _agent_project_root(settings, db, workspace) / "users" / FLOWWEAVE_USER_ID
+        project_root = _agent_project_root(settings, db, workspace) / "users" / TALOS_USER_ID
         project_root.mkdir(mode=0o700, exist_ok=True)
         case_path = project_root / ".flowweave" / "cases" / "case-management"
         case_path.mkdir(parents=True)
@@ -4647,12 +4647,12 @@ def test_agent_workspace_management_scopes_to_the_selected_work_directory(
     )
     with (
         settings_context(settings),
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         db_session_factory() as db,
         runtime_context(MockRuntime()),
     ):
         workspace = _ready_workspace_for_conversation(db)
-        project_root = _agent_project_root(settings, db, workspace) / "users" / FLOWWEAVE_USER_ID
+        project_root = _agent_project_root(settings, db, workspace) / "users" / TALOS_USER_ID
         project_root.mkdir(mode=0o700, exist_ok=True)
         (project_root / "backend").mkdir()
         directory = work_directories.create_work_directory(db, workspace.id, "后端", ("backend",))
@@ -5438,7 +5438,7 @@ def test_agent_workspace_activity_marks_background_unread_only_after_formal_fina
     runtime = ActivityRuntime()
     with (
         settings_context(settings),
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         db_session_factory() as db,
         runtime_context(runtime),
     ):
@@ -6448,12 +6448,12 @@ def test_agent_workspace_forks_at_native_event(settings, db_session_factory, mon
     runtime = ForkRuntime()
     with (
         settings_context(settings),
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         db_session_factory() as db,
         runtime_context(runtime),
     ):
         workspace = _ready_workspace_for_conversation(db)
-        project_root = _agent_project_root(settings, db, workspace) / "users" / FLOWWEAVE_USER_ID
+        project_root = _agent_project_root(settings, db, workspace) / "users" / TALOS_USER_ID
         (project_root / "backend").mkdir(parents=True)
         directory = work_directories.create_work_directory(
             db, workspace.id, "后端服务", ("backend",)
@@ -6465,7 +6465,7 @@ def test_agent_workspace_forks_at_native_event(settings, db_session_factory, mon
         assert source_binding is not None
         source_binding.work_directory_version_id = directory["current_version"]["id"]
         source_binding.working_directory = (
-            f"/runtime/workspace/project/users/{FLOWWEAVE_USER_ID}/backend"
+            f"/runtime/workspace/project/users/{TALOS_USER_ID}/backend"
         )
         source_binding.streaming_callback_ready = False
         db.flush()

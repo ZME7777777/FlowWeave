@@ -15,8 +15,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from urllib.request import Request, urlopen
 
-CONFIG_ENV = "FLOWWEAVE_CONFIG_PATH"
-DEFAULT_CONFIG_PATH = Path.home() / ".config" / "flowweave" / "config.toml"
+CONFIG_ENV = "TALOS_CONFIG_PATH"
+DEFAULT_CONFIG_PATH = Path.home() / ".config" / "talos" / "config.toml"
 API_PREFIX = "/api/v1"
 
 RESOURCE_PATHS = {
@@ -42,7 +42,7 @@ class Config:
 
 
 def config_path() -> Path:
-    value = os.environ.get(CONFIG_ENV)
+    value = os.environ.get(CONFIG_ENV) or os.environ.get("FLOWWEAVE_CONFIG_PATH")
     return Path(value).expanduser() if value else DEFAULT_CONFIG_PATH
 
 

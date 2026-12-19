@@ -1,6 +1,6 @@
 """Per-model wire protocol resolution for API-key providers.
 
-One API-key provider owns one base URL and one key.  FlowWeave decides which
+One API-key provider owns one base URL and one key.  Talos decides which
 protocol, endpoint and authentication header each model uses, so users never
 have to split a gateway into one configuration per protocol.
 """

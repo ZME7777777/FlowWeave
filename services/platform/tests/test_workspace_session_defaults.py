@@ -22,7 +22,7 @@ from talos.modules.catalog.infrastructure.models import (
 )
 from talos.modules.credentials.application.service import save_credential
 from talos.modules.users.application.security import (
-    FLOWWEAVE_USER_ID,
+    TALOS_USER_ID,
     USER_USER_ID,
     tenant_user,
 )
@@ -59,7 +59,7 @@ def test_workspace_preset_upgrade_migration_updates_editable_directory_only(
     config = Config(str(Path(__file__).parents[1] / "alembic.ini"))
     config.attributes["database_url"] = settings.database_url
     command.downgrade(config, "0191_case_cancel_stepwise_attempt")
-    with settings_context(settings), tenant_user(FLOWWEAVE_USER_ID), db_session_factory() as db:
+    with settings_context(settings), tenant_user(TALOS_USER_ID), db_session_factory() as db:
         workspace = AgentWorkspace(scope_key="legacy-preset-upgrade")
         package = CapabilityPackage(
             capability_type="SKILL",
@@ -101,7 +101,7 @@ def test_workspace_preset_upgrade_migration_updates_editable_directory_only(
 
     command.upgrade(config, "head")
 
-    with settings_context(settings), tenant_user(FLOWWEAVE_USER_ID), db_session_factory() as db:
+    with settings_context(settings), tenant_user(TALOS_USER_ID), db_session_factory() as db:
         migrated = db.get(AgentWorkDirectory, directory.id)
         frozen = db.scalar(
             text(
@@ -119,7 +119,7 @@ def test_workspace_preset_upgrade_migration_updates_editable_directory_only(
 
 
 def test_shared_workspace_defaults_are_user_isolated(settings, db_session_factory):
-    with settings_context(settings), tenant_user(FLOWWEAVE_USER_ID), db_session_factory() as db:
+    with settings_context(settings), tenant_user(TALOS_USER_ID), db_session_factory() as db:
         workspace = AgentWorkspace(scope_key="session-defaults")
         db.add(workspace)
         db.flush()
@@ -159,7 +159,7 @@ def test_shared_workspace_defaults_are_user_isolated(settings, db_session_factor
         assert conversations._workspace_credential_defaults(db, workspace.id) == (other,)
         db.commit()
 
-    with settings_context(settings), tenant_user(FLOWWEAVE_USER_ID), db_session_factory() as db:
+    with settings_context(settings), tenant_user(TALOS_USER_ID), db_session_factory() as db:
         assert (
             conversations.workspace_session_configuration(db, workspace.id)["credential_ids"] == []
         )
@@ -186,7 +186,7 @@ def test_credential_defaults_upgrade_preserves_explicit_selections(settings, db_
                     "(id, owner_user_id, workspace_id, credential_ids_json, updated_at) "
                     "VALUES (:id, :owner, :id, CAST(:values AS json), now())"
                 ),
-                {"id": f"config-{index}", "owner": FLOWWEAVE_USER_ID, "values": values},
+                {"id": f"config-{index}", "owner": TALOS_USER_ID, "values": values},
             )
             connection.execute(
                 text(
@@ -197,7 +197,7 @@ def test_credential_defaults_upgrade_preserves_explicit_selections(settings, db_
                     "VALUES (:id, :owner, 'shared', :id, CAST(:values AS json), '[]', "
                     "1, 1, now(), now())"
                 ),
-                {"id": f"directory-{index}", "owner": FLOWWEAVE_USER_ID, "values": values},
+                {"id": f"directory-{index}", "owner": TALOS_USER_ID, "values": values},
             )
     command.upgrade(config, "head")
     command.upgrade(config, "head")
@@ -236,7 +236,7 @@ def test_workspace_defaults_postgres_rls_enforces_reads_and_writes(db_session_fa
                 {"table": table},
             ).one()
         )
-        for index, user in enumerate((FLOWWEAVE_USER_ID, USER_USER_ID)):
+        for index, user in enumerate((TALOS_USER_ID, USER_USER_ID)):
             connection.execute(
                 text(
                     f"INSERT INTO {table} "
@@ -268,7 +268,7 @@ def test_workspace_defaults_postgres_rls_enforces_reads_and_writes(db_session_fa
                         "(id, owner_user_id, workspace_id, credential_ids_json, updated_at) "
                         "VALUES ('forged', :owner, 'other', '[]', now())"
                     ),
-                    {"owner": FLOWWEAVE_USER_ID},
+                    {"owner": TALOS_USER_ID},
                 )
         # Roll back this test's role, grants and rows together.
         connection.rollback()
@@ -290,7 +290,7 @@ def test_workspace_defaults_migration_refuses_to_discard_saved_configuration(
                 "(id, owner_user_id, workspace_id, credential_ids_json, updated_at) "
                 "VALUES ('keep', :owner, 'shared', '[]', now())"
             ),
-            {"owner": FLOWWEAVE_USER_ID},
+            {"owner": TALOS_USER_ID},
         )
     with pytest.raises(RuntimeError, match="Cannot discard persisted"):
         command.downgrade(config, "0173_agent_workspace_session_configuration")
@@ -302,7 +302,7 @@ def test_workspace_defaults_migration_refuses_to_discard_saved_configuration(
 
 
 def test_named_workspace_defaults_are_separate_and_reject_other_users(settings, db_session_factory):
-    with settings_context(settings), tenant_user(FLOWWEAVE_USER_ID), db_session_factory() as db:
+    with settings_context(settings), tenant_user(TALOS_USER_ID), db_session_factory() as db:
         workspace = AgentWorkspace(scope_key="directory-session-defaults")
         db.add(workspace)
         db.flush()
@@ -365,7 +365,7 @@ def test_merge_defaults_upgrade_preserves_deployed_user_configuration(settings, 
                 "(id, owner_user_id, workspace_id, credential_ids_json, updated_at) "
                 "VALUES ('existing-default', :owner, 'shared', '[\"credential\"]', now())"
             ),
-            {"owner": FLOWWEAVE_USER_ID},
+            {"owner": TALOS_USER_ID},
         )
         connection.execute(
             text(
@@ -374,7 +374,7 @@ def test_merge_defaults_upgrade_preserves_deployed_user_configuration(settings, 
                 "created_at, updated_at) VALUES "
                 "('existing-directory', :owner, 'shared', 'existing', 1, 1, now(), now())"
             ),
-            {"owner": FLOWWEAVE_USER_ID},
+            {"owner": TALOS_USER_ID},
         )
     command.upgrade(config, "head")
     with engine.connect() as connection:

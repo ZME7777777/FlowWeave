@@ -1,6 +1,6 @@
 # 部署与运维
 
-本指南定义 Windows 个人主机上的 FlowWeave 开发部署。该 Windows 主机是当前唯一部署目标；Docker Engine、Git 工作树、镜像构建和 Compose 都运行在该主机的 WSL 中。开发电脑只负责提交和推送；Windows 仅提供 SSH 与 WSL 宿主能力，不维护部署源码工作树。
+本指南定义 Windows 个人主机上的 Talos 开发部署。该 Windows 主机是当前唯一部署目标；Docker Engine、Git 工作树、镜像构建和 Compose 都运行在该主机的 WSL 中。开发电脑只负责提交和推送；Windows 仅提供 SSH 与 WSL 宿主能力，不维护部署源码工作树。
 
 已恢复的开发栈使用 WSL 中受保护的 Compose 配置目录。该目录包含 `docker-compose.yaml` 和 `.env`，并持有现有 PostgreSQL、Artifact 与工作区数据。它不在 Git 工作树中，不得复制、提交、打印或用 `infra/compose.yaml` 覆盖。
 
@@ -18,9 +18,9 @@
 
 不在 Windows 主机上的操作者不能假设自己有 `wsl` 命令，也不能从仓库推断 Windows 地址、SSH 身份或工作树路径。每台可发起部署的开发机必须有 Git 忽略的 `.local/windows-wsl-control.env`；从 `deploy/windows-wsl-control.env.example` 创建它，并仅在本机填写以下非密钥定位信息：
 
-- `FLOWWEAVE_WINDOWS_SSH_TARGET`：受管 Windows 主机的 SSH 目标。
-- `FLOWWEAVE_WSL_REPO_PATH`：WSL Linux 文件系统中的独立工作树绝对路径，必须不在 `/mnt` 下。
-- `FLOWWEAVE_WSL_DEPLOY_CONFIG`：工作树内的 WSL 部署配置相对路径。
+- `TALOS_WINDOWS_SSH_TARGET`：受管 Windows 主机的 SSH 目标。
+- `TALOS_WSL_REPO_PATH`：WSL Linux 文件系统中的独立工作树绝对路径，必须不在 `/mnt` 下。
+- `TALOS_WSL_DEPLOY_CONFIG`：工作树内的 WSL 部署配置相对路径。
 
 在任何拉取、构建、迁移或重启前，先在发起部署的电脑执行：
 
@@ -36,7 +36,7 @@ scripts/verify-windows-wsl-deploy.sh --config .local/windows-wsl-control.env
 2. 在 Windows 的 **WSL** 中使用 WSL Git 快进更新 Linux 文件系统中的工作树。若当前会话运行在另一台电脑，先根据上节的控制配置通过 SSH 进入 Windows，再调用 `wsl.exe` 执行同一命令。若 Git 配置了代理，先确保该代理可用；不要为了部署永久改写系统代理配置。
 
    ```bash
-   cd <WSL Linux 文件系统中的 FlowWeave 工作树>
+   cd <WSL Linux 文件系统中的 Talos 工作树>
    git status --short --branch
    git fetch origin
    git pull --ff-only origin <branch>
@@ -48,8 +48,8 @@ scripts/verify-windows-wsl-deploy.sh --config .local/windows-wsl-control.env
    从非 Windows 电脑发起时，使用 `wsl.exe -u root -e bash` 进入 WSL 的 root 用户后再执行脚本。不要在无交互 SSH 会话中调用 `sudo`，否则在未配置免密 sudo 时会等待密码并超时。Windows 本机已在 root shell 中时可直接执行脚本；普通 WSL shell 中仍可使用 `sudo`。
 
    ```bash
-   cd <WSL Linux 文件系统中的 FlowWeave 工作树>
-   sudo FLOWWEAVE_REPO_ROOT="$PWD" scripts/deploy-wsl-web.sh \
+   cd <WSL Linux 文件系统中的 Talos 工作树>
+   sudo TALOS_REPO_ROOT="$PWD" scripts/deploy-wsl-web.sh \
      --config .local/windows-wsl-deploy.env
    ```
 
@@ -57,26 +57,26 @@ scripts/verify-windows-wsl-deploy.sh --config .local/windows-wsl-control.env
 
 ### WSL 部署配置故障排查
 
-`.local/windows-wsl-deploy.env` 位于 **WSL 独立工作树**，不在发起部署的开发电脑上。`FLOWWEAVE_WSL_CONFIG_DIR` 必须是 WSL 中受保护 Compose 目录的绝对路径，并且该目录必须同时包含 `docker-compose.yaml` 和 `.env`。它不能指向 Git 工作树、`infra/compose.yaml` 或 Windows 挂载路径。
+`.local/windows-wsl-deploy.env` 位于 **WSL 独立工作树**，不在发起部署的开发电脑上。`TALOS_WSL_CONFIG_DIR` 必须是 WSL 中受保护 Compose 目录的绝对路径，并且该目录必须同时包含 `docker-compose.yaml` 和 `.env`。它不能指向 Git 工作树、`infra/compose.yaml` 或 Windows 挂载路径。
 
 若部署脚本报告 “Protected Compose configuration is incomplete”，先在 WSL 中只检查配置的目录和文件存在性，不输出 `.env` 内容：
 
 ```bash
-cd <WSL Linux 文件系统中的 FlowWeave 工作树>
+cd <WSL Linux 文件系统中的 Talos 工作树>
 set -a
 source .local/windows-wsl-deploy.env
 set +a
-test -d "$FLOWWEAVE_WSL_CONFIG_DIR"
-test -f "$FLOWWEAVE_WSL_CONFIG_DIR/docker-compose.yaml"
-test -f "$FLOWWEAVE_WSL_CONFIG_DIR/.env"
+test -d "$TALOS_WSL_CONFIG_DIR"
+test -f "$TALOS_WSL_CONFIG_DIR/docker-compose.yaml"
+test -f "$TALOS_WSL_CONFIG_DIR/.env"
 ```
 
-路径失效时，只更新该 Git 忽略配置中的 `FLOWWEAVE_WSL_CONFIG_DIR`，并保留配置副本以便回退。修正后重新执行前置预检；不得以复制、打印或覆盖受保护 `.env` 的方式排障。
+路径失效时，只更新该 Git 忽略配置中的 `TALOS_WSL_CONFIG_DIR`，并保留配置副本以便回退。修正后重新执行前置预检；不得以复制、打印或覆盖受保护 `.env` 的方式排障。
 
 ### 从 Windows 挂载工作树迁移
 
 不得移动、重置或复用旧的 Windows 工作树。先在 WSL Linux 文件系统创建新的独立克隆，例如
-`/home/<wsl-user>/WorkSpace/FlowWeave`，并在其中设置 `core.autocrlf=false`、`core.eol=lf`。仅复制旧
+`/home/<wsl-user>/WorkSpace/Talos`，并在其中设置 `core.autocrlf=false`、`core.eol=lf`。仅复制旧
 工作树中 Git 忽略的 `.local/windows-wsl-deploy.env` 到新工作树；受保护 Compose 配置目录、其 `.env`、
 数据库、Artifact volume 与宿主机工作区全部保持原位。新的工作树预检、构建和部署成功后，旧 Windows
 工作树只保留为回退参考，不再作为部署输入。
@@ -115,12 +115,12 @@ Environment 发布在导出配置容器前核对 Provider 资产及实际 builde
 Session 的发布入口恢复同一版本，已生成且身份匹配的最终镜像可重新验证并复用。已发布版本与
 既有 FlowRun 始终按自身冻结的 manifest 验证，不随当前 source lock 重解释或改写。
 
-每次推进或发布 FlowWeave 受治理的 OpenHands baseline，都必须将独立 Agent Workspace Runtime
+每次推进或发布 Talos 受治理的 OpenHands baseline，都必须将独立 Agent Workspace Runtime
 同步到本次 source lock；不能以 SDK 已提交、镜像已构建或平台服务已更新代替运行容器升级。
 这项要求覆盖已有会话使用的活跃 generation，不能只验证新建会话。浮动 baseline HEAD
 尚未进入本次 source lock 的后续开发不自动成为发布输入。
 
-1. 固定当前 FlowWeave 工作树版本，核对 `infra/openhands/source.lock.json`、SDK 不可变源码归档、
+1. 固定当前 Talos 工作树版本，核对 `infra/openhands/source.lock.json`、SDK 不可变源码归档、
    四包版本、Dockerfile 和 provenance 一致；确认没有不允许中断的活跃会话。
 2. 从同一 commit 的最小构建输入构建 `linux/amd64` Runtime 镜像，执行
    `infra/openhands/contract_check.py`，核对实际镜像 digest、源码 commit、归档 SHA-256 和所需
@@ -292,7 +292,7 @@ Windows 开发主机不使用远端容量维护脚本或 Linux `systemd` 定时�
 新建环境会锁定新镜像；已有环境及已发布版本继续使用各自冻结的镜像。关闭终端视图不会更换镜像。
 
 镜像构建只全局安装 [Meegle npm 包](https://github.com/larksuite/meegle-cli/tree/v1.0.28)，不运行
-会安装 Agent Skill、配置站点并发起登录的向导。需要在 FlowWeave Agent 中使用官方 Skill 时，
+会安装 Agent Skill、配置站点并发起登录的向导。需要在 Talos Agent 中使用官方 Skill 时，
 可另行导入对应版本的 [meegle Skill](https://github.com/larksuite/meegle-cli/tree/v1.0.28/skills/meegle)
 并按会话选择。预装后，在实际使用 CLI 的终端内执行：
 

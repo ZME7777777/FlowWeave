@@ -36,7 +36,7 @@ class GateResult:
     # the public gate-result contract remains the Agent's decision only.
     sidecar_available: bool = False
     # Captured from the retained native Conversation immediately after the
-    # review turn.  FlowWeave persists this projection with the GateEvaluation;
+    # review turn.  Talos persists this projection with the GateEvaluation;
     # it is not a second usage source and is never exposed in the gate payload.
     sidecar_usage: tuple[RuntimeUsageSnapshot, ...] = ()
 

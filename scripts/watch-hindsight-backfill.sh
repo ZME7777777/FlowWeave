@@ -63,22 +63,20 @@ done
 
 read_config_value() {
   local key="$1"
-  awk -F= -v key="$key" '
-    $1 == key {
-      value = substr($0, length(key) + 2)
-      sub(/\r$/, "", value)
-      print value
-      exit
-    }
+  local legacy_key="${1/TALOS_/FLOWWEAVE_}"
+  awk -F= -v key="$key" -v legacy="$legacy_key" '
+    $1 == key { value = substr($0, length(key) + 2); sub(/\r$/, "", value); found = 1 }
+    $1 == legacy { fallback = substr($0, length(legacy) + 2); sub(/\r$/, "", fallback) }
+    END { if (found) print value; else print fallback }
   ' "$config_file"
 }
 
-ssh_target="$(read_config_value FLOWWEAVE_WINDOWS_SSH_TARGET)"
-wsl_repo_path="$(read_config_value FLOWWEAVE_WSL_REPO_PATH)"
-wsl_deploy_config="$(read_config_value FLOWWEAVE_WSL_DEPLOY_CONFIG)"
+ssh_target="$(read_config_value TALOS_WINDOWS_SSH_TARGET)"
+wsl_repo_path="$(read_config_value TALOS_WSL_REPO_PATH)"
+wsl_deploy_config="$(read_config_value TALOS_WSL_DEPLOY_CONFIG)"
 
 [[ "$ssh_target" =~ ^[A-Za-z0-9_.@:-]+$ ]] || {
-  echo "FLOWWEAVE_WINDOWS_SSH_TARGET is invalid" >&2
+  echo "TALOS_WINDOWS_SSH_TARGET is invalid" >&2
   exit 1
 }
 [[ "$wsl_repo_path" == /* && "$wsl_deploy_config" != /* && "$wsl_deploy_config" != *".."* ]] || {
@@ -95,12 +93,11 @@ repo_root="$1"
 deploy_config="$2"
 cd "$repo_root"
 
-config_dir="$(awk -F= '$1 == "FLOWWEAVE_WSL_CONFIG_DIR" {
-  value = substr($0, length($1) + 2)
-  sub(/\r$/, "", value)
-  print value
-  exit
-}' "$deploy_config")"
+config_dir="$(awk -F= '
+  $1 == "TALOS_WSL_CONFIG_DIR" { value = substr($0, length($1) + 2); sub(/\r$/, "", value); found = 1 }
+  $1 == "FLOWWEAVE_WSL_CONFIG_DIR" { fallback = substr($0, length($1) + 2); sub(/\r$/, "", fallback) }
+  END { if (found) print value; else print fallback }
+' "$deploy_config")"
 compose_file="$config_dir/docker-compose.yaml"
 env_file="$config_dir/.env"
 

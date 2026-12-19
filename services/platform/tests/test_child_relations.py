@@ -38,7 +38,7 @@ from talos.modules.agent_sessions.infrastructure.models import (
 )
 from talos.modules.agent_workspaces.infrastructure.models import AgentWorkspace
 from talos.modules.users.application.security import (
-    FLOWWEAVE_USER_ID,
+    TALOS_USER_ID,
     tenant_bypass,
     tenant_user,
 )
@@ -49,7 +49,7 @@ from talos.shared.models import FlowRun
 
 @pytest.fixture(params=["AGENT_WORKSPACE", "FLOW_NODE"])
 def graph(request, db_session_factory):
-    with tenant_user(FLOWWEAVE_USER_ID), db_session_factory() as db:
+    with tenant_user(TALOS_USER_ID), db_session_factory() as db:
         workspace = AgentWorkspace(scope_key=str(uuid4()))
         db.add(workspace)
         db.flush()
@@ -87,7 +87,7 @@ def graph(request, db_session_factory):
 
         def relation(parent=parent, child=child, **changes):
             values = dict(
-                owner_user_id=FLOWWEAVE_USER_ID,
+                owner_user_id=TALOS_USER_ID,
                 host_kind=kind,
                 host_id=host_id,
                 conversation_scope_id=scope,
@@ -423,7 +423,7 @@ def test_postgresql_rls_hides_child_relations_and_rejects_foreign_writes(graph):
             conn.execute(text(f'SET LOCAL ROLE "{role}"'))
             conn.execute(
                 text("SELECT set_config('flowweave.user_id', :owner, true)"),
-                {"owner": FLOWWEAVE_USER_ID},
+                {"owner": TALOS_USER_ID},
             )
             assert conn.execute(
                 text("SELECT id FROM agent_child_conversations")
@@ -485,7 +485,7 @@ def test_concurrent_relations_cannot_create_a_grandchild(graph, db_session_facto
     start = Barrier(2)
 
     def insert(payload):
-        with tenant_user(FLOWWEAVE_USER_ID), db_session_factory() as db:
+        with tenant_user(TALOS_USER_ID), db_session_factory() as db:
             db.add(AgentChildConversation(**payload))
             start.wait(timeout=5)
             try:

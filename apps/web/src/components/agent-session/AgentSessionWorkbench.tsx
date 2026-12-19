@@ -35,7 +35,7 @@ import { agentWorkspaceSessionHost, type AgentSessionHost } from './session-host
 import { clearSidebarDraft, SidebarConversationPane, type SidebarConversationDraft } from './SidebarConversationPane';
 import { clearConversationSnapshots, getAgentSessionCacheIdentity, readConversationContextSnapshot, writeConversationContextSnapshot } from './conversation-cache';
 import { ConversationSurface, ConversationReferencePreview, OpenQuestionContext, ConversationTaskPlan, goalRoundDurations, type ConversationHistoryPrepend, type ConversationReference, type ConversationScrollSnapshot, type ConversationSearchLocation, type ModelRetryStatus } from '../ConversationSurface';
-import { isOpenHandsAgentReply, isOpenHandsConversationInterrupt, isOpenHandsConversationTerminalError, isOpenHandsEmptyResponseRecovery, orderOpenHandsConversationEvents, projectFlowWeaveMessageContext, projectHistoricalAgentReplies, userMessagePreviewContent } from '../conversationEvents';
+import { isOpenHandsAgentReply, isOpenHandsConversationInterrupt, isOpenHandsConversationTerminalError, isOpenHandsEmptyResponseRecovery, orderOpenHandsConversationEvents, projectTalosMessageContext, projectHistoricalAgentReplies, userMessagePreviewContent } from '../conversationEvents';
 import { workspaceMarkdownFileHref, workspaceMarkdownLinkPath, workspaceMarkdownImagePath, workspaceFileApiPath } from './workspace-file-links';
 import { ConversationDeletionPanel } from './ConversationDeletionPanel';
 import { ChildConversationPane } from './ChildConversationPane';
@@ -59,8 +59,8 @@ import '../../pages/agent-workbench-layout.css';
 
 const ACTIVE_EVENT_RECOVERY_INTERVAL_MS = 4_000;
 const ACTIVE_EVENT_LATEST_RECHECK_INTERVAL_MS = 30_000;
-const FLOWWEAVE_RECONNECT_MAX_ATTEMPTS = 3;
-const FLOWWEAVE_RECONNECT_OBSERVATION_MS = 5_000;
+const TALOS_RECONNECT_MAX_ATTEMPTS = 3;
+const TALOS_RECONNECT_OBSERVATION_MS = 5_000;
 const INPUT_READINESS_MIN_REQUEST_INTERVAL_MS = 2_000;
 const PAUSE_CONFIRMATION_RETRY_INTERVAL_MS = 500;
 const SUBMISSION_EVENT_CONFIRMATION_TIMEOUT_MS = 60_000;
@@ -74,7 +74,7 @@ const MAX_UNAVAILABLE_HYDRATION_RETRIES = 2;
 const BACKGROUND_HYDRATION_PREFETCH_DELAY_MS = 250;
 const BACKGROUND_HYDRATION_PREFETCH_LIMIT = 1;
 const EMPTY_TASK_CONTROL: RuntimeTaskControlSnapshot[] = [];
-const DISMISSED_QUESTIONS_KEY = 'flowweave.dismissedQuestions';
+const DISMISSED_QUESTIONS_KEY = 'talos.dismissedQuestions';
 let dismissedQuestionIds: string[] = [];
 try { dismissedQuestionIds = JSON.parse(localStorage.getItem(DISMISSED_QUESTIONS_KEY) ?? '[]') as string[]; } catch { dismissedQuestionIds = []; }
 const dismissedQuestionListeners = new Set<() => void>();
@@ -116,7 +116,7 @@ const HISTORY_RETRY_BASE_DELAY_MS = 1_500;
 const CONTEXT_REFRESH_MIN_INTERVAL_MS = 60_000;
 const WORKSPACE_PATH_COPIED_DURATION_MS = 1_500;
 const ESC_PAUSE_CONFIRMATION_DURATION_MS = 1_500;
-const SESSION_PERFORMANCE_MARK_PREFIX = 'flowweave.agent-session.';
+const SESSION_PERFORMANCE_MARK_PREFIX = 'talos.agent-session.';
 // These are the frozen OpenHands/LiteLLM request settings applied by the
 // Runtime payload. They govern each model request made while a Task runs;
 // they are not a wall-clock deadline for the whole child task.
@@ -125,7 +125,7 @@ const MODEL_REQUEST_MAX_RETRIES = 3;
 type StreamStatus = 'connecting' | 'live' | 'recovering' | 'disabled';
 type TurnState = 'idle' | 'running' | 'pausing' | 'paused' | 'resuming' | 'reconnecting';
 type ComposerControlMode = 'idle' | 'running' | 'pausing' | 'paused' | 'resuming' | 'reconnecting' | 'rewriting' | 'reconciling' | 'read-only' | 'condensing';
-type FlowWeaveReconnect = {
+type TalosReconnect = {
   bindingId: string;
   errorEventId: string;
   attempt: number;
@@ -1493,7 +1493,7 @@ function writeConversationDraft(storageKey: string, recovery: ConversationDraftR
 }
 
 function conversationComposerDraftStorageKey(hostId: string, workspaceId: string, bindingId: string): string {
-  return `flowweave:agent-conversation-composer-draft:v2:${hostId}:${workspaceId}:${bindingId}`;
+  return `talos:agent-conversation-composer-draft:v2:${hostId}:${workspaceId}:${bindingId}`;
 }
 
 function clearConversationComposerDraft(hostId: string, workspaceId: string, bindingId: string): void {
@@ -1501,7 +1501,7 @@ function clearConversationComposerDraft(hostId: string, workspaceId: string, bin
 }
 
 function conversationDraftStorageKey(hostId: string, workspaceId: string, workDirectoryId?: string): string {
-  return `flowweave:agent-conversation-draft:v2:${hostId}:${workspaceId}:${workDirectoryId ?? 'root'}`;
+  return `talos:agent-conversation-draft:v2:${hostId}:${workspaceId}:${workDirectoryId ?? 'root'}`;
 }
 
 function readConversationComposerDraft(storageKey: string): ComposerDraftRecovery {
@@ -1720,7 +1720,7 @@ function conversationMarkdownFilename(conversation: AgentConversation): string {
 
 function conversationMarkdownDocument(conversation: AgentConversation, events: OpenHandsConversationEvent[]): string {
   const messages = orderOpenHandsConversationEvents(events)
-    .map(projectFlowWeaveMessageContext)
+    .map(projectTalosMessageContext)
     .flatMap(event => {
       if (event.event_type !== 'MESSAGE' || typeof event.payload.content !== 'string') return [];
       const source = String(event.payload.source ?? '').toLowerCase();
@@ -2138,7 +2138,7 @@ function WorkspaceTerminal({ workspaceId, terminalInstanceId, bindingId, workDir
         if (socket === current) socket = null;
         if (disposed || event.code === 1000) return;
         if (event.code === 4401) {
-          window.dispatchEvent(new Event('flowweave:auth-required'));
+          window.dispatchEvent(new Event('talos:auth-required'));
           return;
         }
         if (event.code === 4409 || attempts >= reconnectDelays.length) { setState('unavailable'); setDetail(event.reason || '终端暂时不可用'); return; }
@@ -4058,12 +4058,12 @@ function WorkspaceDrawer({
   const clampPanelWidth = useCallback((value: number) => clampWorkspaceToolWidth(value, availableToolWidth()), [availableToolWidth]);
   const [scopeStates, setScopeStates] = useState<Record<string, WorkspaceToolScopeState>>(() => readWorkspaceToolState(toolsStorageKey));
   const [panelWidth, setPanelWidth] = useState(() => {
-    const stored = Number(localStorage.getItem('flowweave:workspace-tool-width'));
+    const stored = Number(localStorage.getItem('talos:workspace-tool-width'));
     return clampWorkspaceToolWidth(Number.isFinite(stored) ? stored : 400);
   });
   const fileTreeMinimumWidth = 180;
   const [fileTreeWidth, setFileTreeWidth] = useState(() => {
-    const stored = Number(localStorage.getItem('flowweave:workspace-file-tree-width'));
+    const stored = Number(localStorage.getItem('talos:workspace-file-tree-width'));
     return Math.min(520, Math.max(fileTreeMinimumWidth, Number.isFinite(stored) ? stored : 300));
   });
   const [fileTreeCollapsed, setFileTreeCollapsed] = useState(false);
@@ -4080,7 +4080,7 @@ function WorkspaceDrawer({
   });
   const [fullScreen, setFullScreen] = useState(false);
   const [fullScreenView, setFullScreenView] = useState<'conversation' | 'tool'>('conversation');
-  const [environmentPreferredOpen, setEnvironmentPreferredOpen] = useState(() => localStorage.getItem('flowweave:environment-card-open') !== 'false');
+  const [environmentPreferredOpen, setEnvironmentPreferredOpen] = useState(() => localStorage.getItem('talos:environment-card-open') !== 'false');
   const [environmentToolOverride, setEnvironmentToolOverride] = useState<{ scopeKey: string; open: boolean }>();
   const resizeCollapsed = useRef(false);
   const drawerFullScreen = fullScreen;
@@ -4097,7 +4097,7 @@ function WorkspaceDrawer({
       return;
     }
     setEnvironmentPreferredOpen(next);
-    localStorage.setItem('flowweave:environment-card-open', String(next));
+    localStorage.setItem('talos:environment-card-open', String(next));
   };
   const workspaceResizeCleanup = useRef<(() => void) | undefined>(undefined);
   useEffect(() => () => workspaceResizeCleanup.current?.(), [open, fullScreen, scopeKey]);
@@ -4206,10 +4206,10 @@ function WorkspaceDrawer({
     });
   }, [migrateFromScopeKey, scopeKey]);
   useEffect(() => {
-    localStorage.setItem('flowweave:workspace-tool-width', String(panelWidth));
+    localStorage.setItem('talos:workspace-tool-width', String(panelWidth));
   }, [panelWidth]);
   useEffect(() => {
-    localStorage.setItem('flowweave:workspace-file-tree-width', String(fileTreeWidth));
+    localStorage.setItem('talos:workspace-file-tree-width', String(fileTreeWidth));
   }, [fileTreeWidth]);
   useEffect(() => {
     const clamp = () => setPanelWidth(current => clampPanelWidth(current));
@@ -5350,7 +5350,7 @@ function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSourc
   const [escPauseConfirmation, setEscPauseConfirmation] = useState(false);
   const escPauseConfirmationTimer = useRef<number | undefined>(undefined);
   const confirmPauseOnEscapeRef = useRef<((event: KeyboardEvent) => void) | undefined>(undefined);
-  const [flowWeaveReconnect, setFlowWeaveReconnect] = useState<FlowWeaveReconnect>();
+  const [talosReconnect, setTalosReconnect] = useState<TalosReconnect>();
   const [suppressedRecoveryErrorIds, setSuppressedRecoveryErrorIds] = useState<Set<string>>(() => new Set());
   const [exhaustedRecoveryErrorIds, setExhaustedRecoveryErrorIds] = useState<Set<string>>(() => new Set());
   const [turnState, setTurnState] = useState<TurnState>('idle');
@@ -5439,7 +5439,7 @@ function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSourc
   const [sourceLocationRequest, setSourceLocationRequest] = useState<MarkdownFileRequest>();
   const [sidebarQuestions, setSidebarQuestions] = useState<Record<string, { requestKey: string; sourceBindingId: string; sidebarBindingId?: string; reference?: AgentConversationReference; draft?: SidebarConversationDraft }>>({});
   const [conversationRailWidth, setConversationRailWidth] = useState(() => {
-    const stored = Number(localStorage.getItem('flowweave:conversation-rail-width'));
+    const stored = Number(localStorage.getItem('talos:conversation-rail-width'));
     return clampConversationRailWidth(Number.isFinite(stored) ? stored : 240);
   });
   const [operationError, setOperationError] = useState<Error>();
@@ -5572,7 +5572,7 @@ function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSourc
     if (workspacePathCopyTimer.current !== undefined) window.clearTimeout(workspacePathCopyTimer.current);
   }, []);
   useEffect(() => {
-    localStorage.setItem('flowweave:conversation-rail-width', String(conversationRailWidth));
+    localStorage.setItem('talos:conversation-rail-width', String(conversationRailWidth));
   }, [conversationRailWidth]);
   useEffect(() => {
     const clamp = () => setConversationRailWidth(current => clampConversationRailWidth(current));
@@ -5816,7 +5816,7 @@ function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSourc
     await acknowledgeChild({ parentId, childId });
   }, [acknowledgeChild, childReadKey, queryClient]);
   const pinnedOrderStorageKey = workspace && sidebarUserId
-    ? `flowweave:pinned-conversation-order:v1:${encodeURIComponent(sidebarUserId)}:${encodeURIComponent(host.id)}:${encodeURIComponent(workspace.id)}`
+    ? `talos:pinned-conversation-order:v1:${encodeURIComponent(sidebarUserId)}:${encodeURIComponent(host.id)}:${encodeURIComponent(workspace.id)}`
     : undefined;
   const pinnedOrder = useMemo(() => pinnedOrderState.key === pinnedOrderStorageKey
     ? pinnedOrderState.ids
@@ -5827,7 +5827,7 @@ function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSourc
     try { localStorage.setItem(pinnedOrderStorageKey, JSON.stringify(ids)); } catch { /* browser preference only */ }
   }, [pinnedOrderStorageKey]);
   const sidebarCollapseStorageKey = workspace && sidebarUserId
-    ? `flowweave:sidebar-collapse:v1:${encodeURIComponent(sidebarUserId)}:${encodeURIComponent(host.id)}:${encodeURIComponent(workspace.id)}`
+    ? `talos:sidebar-collapse:v1:${encodeURIComponent(sidebarUserId)}:${encodeURIComponent(host.id)}:${encodeURIComponent(workspace.id)}`
     : undefined;
   const sidebarCollapse = useMemo(() => sidebarCollapseState.key === sidebarCollapseStorageKey
     ? sidebarCollapseState.value
@@ -5849,7 +5849,7 @@ function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSourc
     if (!sidebarCollapseStorageKey || sidebarCollapseState.key !== sidebarCollapseStorageKey) return;
     try { localStorage.setItem(sidebarCollapseStorageKey, JSON.stringify(sidebarCollapseState.value)); } catch { /* browser preference only */ }
   }, [sidebarCollapseState, sidebarCollapseStorageKey]);
-  const sidebarScrollStorageKey = workspace ? `flowweave:sidebar-scroll:${host.id}:${workspace.id}` : undefined;
+  const sidebarScrollStorageKey = workspace ? `talos:sidebar-scroll:${host.id}:${workspace.id}` : undefined;
   const sidebarListRef = useRef<HTMLDivElement>(null);
   const sidebarScrollbarTimer = useRef<number | undefined>(undefined);
   const showSidebarScrollbar = (element: HTMLDivElement) => {
@@ -5886,7 +5886,7 @@ function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSourc
       setSidebarScrollTop(undefined);
     }
   }, [sidebarScrollStorageKey]);
-  const workDirectoryOrderStorageKey = workspace ? `flowweave:work-directory-order:${host.id}:${workspace.id}` : undefined;
+  const workDirectoryOrderStorageKey = workspace ? `talos:work-directory-order:${host.id}:${workspace.id}` : undefined;
   useEffect(() => {
     if (!workDirectoryOrderStorageKey) {
       setWorkDirectoryOrder([]);
@@ -6530,7 +6530,7 @@ function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSourc
         onNavigate(conversationPath(sourceBindingId));
         return;
       }
-      window.dispatchEvent(new CustomEvent('flowweave:locate-conversation-annotation', { detail: annotation }));
+      window.dispatchEvent(new CustomEvent('talos:locate-conversation-annotation', { detail: annotation }));
       return;
     }
     const file = annotationFileSelection(annotation);
@@ -6542,13 +6542,13 @@ function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSourc
   }, [conversationPath, onNavigate, selected?.id, setDrawerOpen]);
   useEffect(() => {
     const listener = (event: Event) => void createAnnotation('CONVERSATION_TEXT', (event as CustomEvent<Record<string, unknown>>).detail);
-    window.addEventListener('flowweave:create-conversation-annotation', listener);
-    return () => window.removeEventListener('flowweave:create-conversation-annotation', listener);
+    window.addEventListener('talos:create-conversation-annotation', listener);
+    return () => window.removeEventListener('talos:create-conversation-annotation', listener);
   }, [createAnnotation]);
   useEffect(() => {
     const listener = (event: Event) => void createAnnotation('WORKSPACE_FILE_RANGE', (event as CustomEvent<Record<string, unknown>>).detail);
-    window.addEventListener('flowweave:create-file-annotation', listener);
-    return () => window.removeEventListener('flowweave:create-file-annotation', listener);
+    window.addEventListener('talos:create-file-annotation', listener);
+    return () => window.removeEventListener('talos:create-file-annotation', listener);
   }, [createAnnotation]);
   useEffect(() => {
     if (selected?.id) markSessionPerformance('selected');
@@ -7923,12 +7923,12 @@ function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSourc
   // "Remove goal" only hides a finished/paused goal's status in this browser so a new
   // one can be set; OpenHands keeps its own goal events, so remember which one is hidden.
   const [dismissedGoalEvents, setDismissedGoalEvents] = useState<Record<string, string>>(() => {
-    try { return JSON.parse(localStorage.getItem('flowweave.dismissedGoals') ?? '{}') as Record<string, string>; } catch { return {}; }
+    try { return JSON.parse(localStorage.getItem('talos.dismissedGoals') ?? '{}') as Record<string, string>; } catch { return {}; }
   });
   const dismissGoal = useCallback((bindingId: string, eventId: string) => {
     setDismissedGoalEvents(current => {
       const next = { ...current, [bindingId]: eventId };
-      try { localStorage.setItem('flowweave.dismissedGoals', JSON.stringify(next)); } catch { /* per-viewer convenience only */ }
+      try { localStorage.setItem('talos.dismissedGoals', JSON.stringify(next)); } catch { /* per-viewer convenience only */ }
       return next;
     });
   }, []);
@@ -8024,7 +8024,7 @@ function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSourc
   // failure/restart. Historical activity is not evidence that it still runs.
   // Preserve only the current POST-to-formal-event handoff and ignore a failed
   // readiness snapshot that predates this browser's new submission.
-  const reconnectingCurrentConversation = flowWeaveReconnect?.bindingId === selected?.id;
+  const reconnectingCurrentConversation = talosReconnect?.bindingId === selected?.id;
   const readinessObservedAfterSubmission = !foregroundTurnPending || (readinessSynchronization.current.scope === selected?.id
     && (readinessSynchronization.current.lastObservedRequestAt ?? 0) > currentForegroundTurn!.submittedAt);
   const nativeFailureSettled = !reconnectingCurrentConversation && nativeTurnFailed && !foregroundDeliveryPending
@@ -9063,7 +9063,7 @@ function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSourc
       bootstrapTransitionScope.current = undefined;
       return;
     }
-    setEditing(false); setQueuedMessageMenuId(undefined); pendingLiveEvents.current = []; if (liveEventsFrame.current !== undefined) window.cancelAnimationFrame(liveEventsFrame.current); liveEventsFrame.current = undefined; setScopedLiveEvents(current => current.filter(item => item.scope === composerScope)); setLocalMessageProjectionRevision(current => current + 1); setSuppressedRecoveryErrorIds(new Set()); setExhaustedRecoveryErrorIds(new Set()); setFlowWeaveReconnect(undefined); setActiveTurnEventId(undefined); setForegroundTurn(undefined); setExpiredTerminalSyncTurnKey(undefined); setRequestStartedAt(undefined); setConfirmationReason(''); setTurnState('idle'); queuedMessagesRef.current = []; setQueuedMessages([]); setPendingRewrite(undefined);
+    setEditing(false); setQueuedMessageMenuId(undefined); pendingLiveEvents.current = []; if (liveEventsFrame.current !== undefined) window.cancelAnimationFrame(liveEventsFrame.current); liveEventsFrame.current = undefined; setScopedLiveEvents(current => current.filter(item => item.scope === composerScope)); setLocalMessageProjectionRevision(current => current + 1); setSuppressedRecoveryErrorIds(new Set()); setExhaustedRecoveryErrorIds(new Set()); setTalosReconnect(undefined); setActiveTurnEventId(undefined); setForegroundTurn(undefined); setExpiredTerminalSyncTurnKey(undefined); setRequestStartedAt(undefined); setConfirmationReason(''); setTurnState('idle'); queuedMessagesRef.current = []; setQueuedMessages([]); setPendingRewrite(undefined);
     if (recoveredComposer && composerScope) {
       composerDraftsByScope.current.set(composerScope, recoveredComposer);
       replaceComposerDraft(recoveredComposer.content, composerScope);
@@ -10481,9 +10481,9 @@ function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSourc
   const requestInterrupt = useCallback(() => {
     if (!workspace || !selected || cancellingSubmission?.bindingId === selected.id
       || interrupt.isPending && interrupt.variables?.bindingId === selected.id) return;
-    const reconnect = flowWeaveReconnect?.bindingId === selected.id ? flowWeaveReconnect : undefined;
+    const reconnect = talosReconnect?.bindingId === selected.id ? talosReconnect : undefined;
     if (reconnect) {
-      setFlowWeaveReconnect(undefined);
+      setTalosReconnect(undefined);
       setSuppressedRecoveryErrorIds(current => {
         const next = new Set(current);
         next.delete(reconnect.errorEventId);
@@ -10498,7 +10498,7 @@ function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSourc
     }
     // Accepted native messages use the existing formal interrupt action.
     interrupt.mutate({ workspaceId: workspace.id, bindingId: selected.id });
-  }, [cancelSubmission, cancellingSubmission?.bindingId, flowWeaveReconnect, interrupt, selected, workspace]);
+  }, [cancelSubmission, cancellingSubmission?.bindingId, talosReconnect, interrupt, selected, workspace]);
   const resume = useMutation({
     mutationFn: (request: { workspaceId: string; bindingId: string }) => api.resumeConversation(request.workspaceId, request.bindingId),
     onMutate: request => {
@@ -10542,12 +10542,12 @@ function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSourc
   useEffect(() => {
     if (!selected || !latestRecoverableGatewayError
       || exhaustedRecoveryErrorIds.has(latestRecoverableGatewayError.id)) return;
-    if (flowWeaveReconnect?.bindingId === selected.id) {
+    if (talosReconnect?.bindingId === selected.id) {
       setSuppressedRecoveryErrorIds(current => new Set([...current, latestRecoverableGatewayError.id]));
       return;
     }
     setSuppressedRecoveryErrorIds(current => new Set([...current, latestRecoverableGatewayError.id]));
-    setFlowWeaveReconnect({
+    setTalosReconnect({
       bindingId: selected.id,
       errorEventId: latestRecoverableGatewayError.id,
       attempt: 1,
@@ -10555,35 +10555,35 @@ function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSourc
       resumeIssued: false,
     });
     setTurnState('reconnecting');
-  }, [currentFormalEvents, exhaustedRecoveryErrorIds, flowWeaveReconnect, latestRecoverableGatewayError, selected]);
+  }, [currentFormalEvents, exhaustedRecoveryErrorIds, talosReconnect, latestRecoverableGatewayError, selected]);
   useEffect(() => {
-    if (!workspace || !selected || !flowWeaveReconnect
-      || flowWeaveReconnect.bindingId !== selected.id) return;
+    if (!workspace || !selected || !talosReconnect
+      || talosReconnect.bindingId !== selected.id) return;
     const progressed = currentFormalEvents.some(event => (
-      !flowWeaveReconnect.baselineEventIds.has(event.id)
+      !talosReconnect.baselineEventIds.has(event.id)
       && !isOpenHandsConversationTerminalError(event)
     ));
     if (progressed) {
-      setFlowWeaveReconnect(undefined);
+      setTalosReconnect(undefined);
       setTurnState('running');
       reconcileConversationProjection('flowweave_reconnect_progress');
       return;
     }
-    if (!flowWeaveReconnect.resumeIssued) {
-      if (flowWeaveReconnect.attempt >= FLOWWEAVE_RECONNECT_MAX_ATTEMPTS) {
+    if (!talosReconnect.resumeIssued) {
+      if (talosReconnect.attempt >= TALOS_RECONNECT_MAX_ATTEMPTS) {
         setSuppressedRecoveryErrorIds(current => {
           const next = new Set(current);
-          next.delete(flowWeaveReconnect.errorEventId);
+          next.delete(talosReconnect.errorEventId);
           return next;
         });
-        setExhaustedRecoveryErrorIds(current => new Set([...current, flowWeaveReconnect.errorEventId]));
-        setFlowWeaveReconnect(undefined);
+        setExhaustedRecoveryErrorIds(current => new Set([...current, talosReconnect.errorEventId]));
+        setTalosReconnect(undefined);
         setTurnState('idle');
         return;
       }
-      setFlowWeaveReconnect(current => current
+      setTalosReconnect(current => current
         && current.bindingId === selected.id
-        && current.errorEventId === flowWeaveReconnect.errorEventId
+        && current.errorEventId === talosReconnect.errorEventId
         ? { ...current, resumeIssued: true }
         : current);
       void api.resumeConversation(workspace.id, selected.id)
@@ -10592,14 +10592,14 @@ function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSourc
       return;
     }
     const timer = window.setTimeout(() => {
-      setFlowWeaveReconnect(current => current
+      setTalosReconnect(current => current
         && current.bindingId === selected.id
-        && current.errorEventId === flowWeaveReconnect.errorEventId
+        && current.errorEventId === talosReconnect.errorEventId
         ? { ...current, attempt: current.attempt + 1, resumeIssued: false }
         : current);
-    }, FLOWWEAVE_RECONNECT_OBSERVATION_MS);
+    }, TALOS_RECONNECT_OBSERVATION_MS);
     return () => window.clearTimeout(timer);
-  }, [api, currentFormalEvents, flowWeaveReconnect, reconcileConversationProjection, selected, workspace]);
+  }, [api, currentFormalEvents, talosReconnect, reconcileConversationProjection, selected, workspace]);
 
   const decideConfirmation = useMutation({
     mutationFn: (accept: boolean) => api.decideConfirmation(workspace!.id, selected!.id, pendingConfirmation!.pending_actions_digest!, accept, confirmationReason.trim()),
@@ -11237,7 +11237,7 @@ function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSourc
     ? (conversationDraft && !newConversationModelName ? '请选择模型' : undefined)
     : bootstrapRecovery
       ? '正在安全核对首条消息'
-      : conversationDraft && !newConversationModelName ? '请选择模型' : persistModel.isPending ? '正在保存模型设置' : pendingConfirmation ? '等待工具确认' : finalReplyAwaitingNativeCompletion ? '回复已生成，正在收尾' : composerControlMode === 'reconnecting' ? `正在尝试重连（${flowWeaveReconnect?.attempt ?? 1}/${FLOWWEAVE_RECONNECT_MAX_ATTEMPTS}）` : streamStatus === 'recovering' ? '连接恢复中' : composerControlMode === 'rewriting' ? '正在重新思考' : composerControlMode === 'reconciling' ? '正在同步 Agent 状态' : composerControlMode === 'read-only' ? '当前会话不可编辑' : composerControlMode === 'condensing' ? '正在压缩上下文' : composerControlMode === 'pausing' ? '正在暂停' : composerControlMode === 'paused' ? '已暂停' : composerControlMode === 'resuming' ? '正在继续' : undefined;
+      : conversationDraft && !newConversationModelName ? '请选择模型' : persistModel.isPending ? '正在保存模型设置' : pendingConfirmation ? '等待工具确认' : finalReplyAwaitingNativeCompletion ? '回复已生成，正在收尾' : composerControlMode === 'reconnecting' ? `正在尝试重连（${talosReconnect?.attempt ?? 1}/${TALOS_RECONNECT_MAX_ATTEMPTS}）` : streamStatus === 'recovering' ? '连接恢复中' : composerControlMode === 'rewriting' ? '正在重新思考' : composerControlMode === 'reconciling' ? '正在同步 Agent 状态' : composerControlMode === 'read-only' ? '当前会话不可编辑' : composerControlMode === 'condensing' ? '正在压缩上下文' : composerControlMode === 'pausing' ? '正在暂停' : composerControlMode === 'paused' ? '已暂停' : composerControlMode === 'resuming' ? '正在继续' : undefined;
   const runComposerAction = () => {
     if (composerControl.action === 'send') {
       if (goalModeEnabled) startGoalFromComposer(composerDraftRef.current);
@@ -11990,8 +11990,8 @@ function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSourc
         isPaused={conversationActivity.state === 'paused'}
         isFailed={nativeFailureSettled}
         pausing={conversationActivity.state === 'pausing'}
-        reconnectingAttempt={reconnectingCurrentConversation ? flowWeaveReconnect?.attempt : undefined}
-        reconnectingMaxAttempts={FLOWWEAVE_RECONNECT_MAX_ATTEMPTS}
+        reconnectingAttempt={reconnectingCurrentConversation ? talosReconnect?.attempt : undefined}
+        reconnectingMaxAttempts={TALOS_RECONNECT_MAX_ATTEMPTS}
         emptyResponseRecoveryActive={emptyResponseRecoveryActive}
         modelRetryStatus={modelRetryStatus}
         historyPending={Boolean(selected && historyLoadingBindingId === selected.id)}

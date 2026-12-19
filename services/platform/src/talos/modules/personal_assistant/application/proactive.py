@@ -520,7 +520,7 @@ def deliver_proposal(db: Session, proposal_id: str) -> None:
         if item.get("binding_id")
     )
     prompt = (
-        "这是 FlowWeave 个人助手的后台关注请求。"
+        "这是 Talos 个人助手的后台关注请求。"
         + proposal.content
         + "只在确有价值时给出简洁、可执行的中文提醒；没有值得提醒的内容时明确说明无需打扰。"
     )

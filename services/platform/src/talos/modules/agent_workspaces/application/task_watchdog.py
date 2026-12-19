@@ -1,7 +1,7 @@
-"""Compatibility boundary for retired FlowWeave Task recovery automation.
+"""Compatibility boundary for retired Talos Task recovery automation.
 
 OpenHands owns Task/child-Agent execution, including model request timeouts and
-retries. FlowWeave only reads its formal events; it must not manufacture
+retries. Talos only reads its formal events; it must not manufacture
 timeouts, interrupts, Runtime replacement, or parent Conversation continuation
 from those observations.
 """

@@ -10,7 +10,7 @@ import { ConversationTextReveal } from './ConversationTextReveal';
 import { useEscapeClose } from './useEscapeClose';
 import { subagentAvatarSlotForEvent, subagentAvatarSlots, type SubagentAvatarSlot } from '../utils/subagentAvatar';
 import { workspaceFileChanges, workspaceRelativePath, type WorkspaceFileChange } from './agent-session/fileChanges';
-import { isFlowWeaveInternalProtocolMessage, isFlowWeaveMessageContext, isOpenHandsAgentReply, isOpenHandsConversationTerminalError, isOpenHandsEmptyResponseRecovery, orderOpenHandsConversationEvents, parseOpenHandsEventTime, projectFlowWeaveMessageContext } from './conversationEvents';
+import { isTalosInternalProtocolMessage, isTalosMessageContext, isOpenHandsAgentReply, isOpenHandsConversationTerminalError, isOpenHandsEmptyResponseRecovery, orderOpenHandsConversationEvents, parseOpenHandsEventTime, projectTalosMessageContext } from './conversationEvents';
 import { conversationSearchPattern } from './conversationSearch';
 import { ConversationTurnWindow } from './ConversationTurnWindow';
 import { useConversationTurnWindow, type ConversationTurnLayouts } from './useConversationTurnWindow';
@@ -646,14 +646,14 @@ function itemsFor(event: OpenHandsConversationEvent, taskRetryError = false): It
     const isUser = source === 'user' || source === 'human';
     const displayContent = typeof event.payload.display_content === 'string'
       ? event.payload.display_content
-      : isFlowWeaveMessageContext(content) ? '' : content;
+      : isTalosMessageContext(content) ? '' : content;
 
     // V6 platform facts: system context with compact notification card
     if (isUser && event.payload.platform_facts && Array.isArray(event.payload.platform_facts)) {
       return [{ event, kind: 'platform-facts', title: '平台事实通知', content: displayContent }];
     }
 
-    if (isUser && isFlowWeaveInternalProtocolMessage(content)) return [];
+    if (isUser && isTalosInternalProtocolMessage(content)) return [];
     // The Goal loop's own follow-up after a failed audit is loop control input,
     // not something the person typed: keep it inside the running turn.
     const goalFollowup = event.payload.goal_followup;
@@ -724,7 +724,7 @@ function userAncestorId(
     if (
       current.event_type === 'MESSAGE'
       && (source === 'user' || source === 'human')
-      && !isFlowWeaveInternalProtocolMessage(content)
+      && !isTalosInternalProtocolMessage(content)
       // A Goal-loop follow-up is control input inside the running turn, not a boundary.
       && !current.payload.goal_followup
     ) {
@@ -2569,7 +2569,7 @@ export const ConversationSurface = memo(function ConversationSurface({ events, i
   // it as a formal process boundary, but itemsFor() suppresses its redundant
   // error row from the transcript.
   const visibleEvents = useMemo(
-    () => events.map(projectFlowWeaveMessageContext),
+    () => events.map(projectTalosMessageContext),
     [events],
   );
   const turns = useMemo(() => turnsFor(visibleEvents), [visibleEvents]);
@@ -2913,8 +2913,8 @@ export const ConversationSurface = memo(function ConversationSurface({ events, i
       const annotation = (event as CustomEvent<AgentConversationAnnotation>).detail;
       if (annotation?.anchor_kind === 'CONVERSATION_TEXT') locateTextAnnotation(annotation);
     };
-    window.addEventListener('flowweave:locate-conversation-annotation', locate);
-    return () => window.removeEventListener('flowweave:locate-conversation-annotation', locate);
+    window.addEventListener('talos:locate-conversation-annotation', locate);
+    return () => window.removeEventListener('talos:locate-conversation-annotation', locate);
   }, [locateTextAnnotation]);
   const scrollToUserMessage = useCallback((eventId: string, behavior: ScrollBehavior = 'smooth') => {
     locateUserMessage(eventId, behavior);

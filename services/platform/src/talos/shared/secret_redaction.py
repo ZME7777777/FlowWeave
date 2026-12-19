@@ -1,4 +1,4 @@
-"""Redact credentials at FlowWeave Runtime and observability boundaries."""
+"""Redact credentials at Talos Runtime and observability boundaries."""
 
 from __future__ import annotations
 

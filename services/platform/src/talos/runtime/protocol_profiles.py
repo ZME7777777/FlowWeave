@@ -67,7 +67,7 @@ class FlowRunRuntimeAdapter(Protocol):
 
 
 class OpenHandsV1FlowRunRuntimeAdapter:
-    """The current FlowWeave/OpenHands contract family.
+    """The current Talos/OpenHands contract family.
 
     V1 deliberately delegates to the existing RuntimePort unchanged. Future
     baselines add another compiled adapter here instead of changing V1 calls.

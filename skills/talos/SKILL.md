@@ -35,12 +35,12 @@ Agent Workspace 是另一条“交互式 Agent 工作台”路径：它有自己
 ## 从新环境开始
 
 先安装 CLI 和 Skills、写入平台地址，再登录平台用户。`@talos-ai/cli` 是尚待发布的新包名，
-先确认 registry 可见性；Skills 的安装来源在仓库实际改名前仍使用现有仓库。
+先确认 registry 可见性；GitHub 来源已为 `ZME7777777/talos`，安装前确认目标分支已有对应新版本。
 已有 CLI 配置可用 `talos config migrate` 迁移基础 URL，再重新登录。模型供应商 OAuth 仅用于模型授权，不等于 CLI 用户登录。
 
 ```bash
 npm install -g @talos-ai/cli
-npx skills add ZME7777777/FlowWeave -g -y
+npx skills add ZME7777777/talos -g -y
 talos config init --base-url https://host.example/flowweave
 talos auth login
 talos health --ready

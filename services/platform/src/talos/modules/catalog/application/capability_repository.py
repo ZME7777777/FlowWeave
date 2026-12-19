@@ -128,7 +128,7 @@ def ensure_context_policy(db: Session) -> PublishedCapability:
             id=package_id,
             capability_type="CONTEXT_POLICY",
             capability_key=key,
-            display_name="FlowWeave Default Context",
+            display_name="Talos Default Context",
             description=str(config.get("description") or ""),
         )
         db.add(package)
@@ -236,7 +236,7 @@ def ensure_default_memory_policy(db: Session) -> PublishedCapability:
         capability_type="MEMORY_POLICY",
         key=DEFAULT_MEMORY_POLICY_KEY,
         config=DEFAULT_MEMORY_POLICY_CONFIG,
-        display_name="FlowWeave Memory Disabled",
+        display_name="Talos Memory Disabled",
     )
 
 
@@ -246,7 +246,7 @@ def ensure_default_critic_policy(db: Session) -> PublishedCapability:
         capability_type="CRITIC_POLICY",
         key=DEFAULT_CRITIC_POLICY_KEY,
         config=DEFAULT_CRITIC_POLICY_CONFIG,
-        display_name="FlowWeave Critic Disabled",
+        display_name="Talos Critic Disabled",
     )
 
 

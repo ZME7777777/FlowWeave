@@ -1,7 +1,7 @@
 """Durable, user-isolated Hindsight synchronization state.
 
 The state records only formal OpenHands identities and a content digest.  It
-never copies a conversation body into FlowWeave's database.
+never copies a conversation body into Talos's database.
 """
 
 from __future__ import annotations

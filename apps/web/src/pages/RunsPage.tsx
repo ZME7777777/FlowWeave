@@ -331,10 +331,10 @@ export function RunsPage() {
   const importRecords = async (config: RecordConfigDocument) => {
     if (!selectedRunId || !importKind) return;
     if (importKind === 'MANUAL') {
-      if (config.format !== 'flowweave.stepwise-record-config') throw new Error('这不是逐步运行配置文件。');
+      if (config.format !== 'talos.stepwise-record-config' && config.format !== 'flowweave.stepwise-record-config') throw new Error('这不是逐步运行配置文件。');
       await api.importStepwiseRecordConfigs(selectedRunId, config as StepwiseRecordConfigDocument);
     } else {
-      if (config.format !== 'flowweave.continuous-record-config') throw new Error('这不是连续运行配置文件。');
+      if (config.format !== 'talos.continuous-record-config' && config.format !== 'flowweave.continuous-record-config') throw new Error('这不是连续运行配置文件。');
       await api.importAutomaticRecordConfigs(selectedRunId, config as AutomaticRecordConfigDocument);
     }
     await refreshRecords();

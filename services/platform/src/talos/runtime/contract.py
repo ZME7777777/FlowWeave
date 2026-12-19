@@ -18,7 +18,7 @@ OPENHANDS_PACKAGE_VERSIONS: tuple[tuple[str, str], ...] = (
     ("openhands-workspace", OPENHANDS_VERSION),
 )
 
-# Only public HTTP operations used by FlowWeave's production RuntimePort are
+# Only public HTTP operations used by Talos's production RuntimePort are
 # frozen here.  Unsupported product surfaces do not become requirements merely
 # because the target Agent Server happens to expose them.
 REQUIRED_HTTP_OPERATIONS: tuple[tuple[str, str], ...] = tuple(
@@ -84,7 +84,7 @@ REQUIRED_START_FIELDS: tuple[str, ...] = tuple(
     )
 )
 
-# Runtime status is an OpenHands-owned availability fact. FlowWeave uses it
+# Runtime status is an OpenHands-owned availability fact. Talos uses it
 # only to gate writes and defer to its existing generation recovery, never to
 # create or manage an upstream per-conversation Docker runtime.
 REQUIRED_SERVER_CAPABILITIES: tuple[str, ...] = ("conversation_runtime_routes_v1",)

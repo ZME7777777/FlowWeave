@@ -119,7 +119,7 @@ from talos.modules.personal_assistant.infrastructure.models import PersonalAssis
 from talos.modules.sandboxes.public import ManagedSandbox
 from talos.modules.tasks.public import enqueue
 from talos.modules.users.application.security import (
-    FLOWWEAVE_USER_ID,
+    TALOS_USER_ID,
     current_principal,
     current_user_id,
     user_runtime_project_root,
@@ -284,7 +284,7 @@ def _binding(
     query = select(AgentConversationBinding).where(
         AgentConversationBinding.id == binding_id,
         AgentConversationBinding.workspace_id == workspace_id,
-        AgentConversationBinding.owner_user_id == current_user_id(default=FLOWWEAVE_USER_ID),
+        AgentConversationBinding.owner_user_id == current_user_id(default=TALOS_USER_ID),
         AgentConversationBinding.host_kind == "AGENT_WORKSPACE",
         AgentConversationBinding.host_id == workspace_id,
         ordinary_conversation_clause(),
@@ -3169,7 +3169,7 @@ def delete_conversation(
         # generation.  Once OpenHands authoritatively reports that the native
         # Conversation is absent, there is nothing left to delete upstream.
         # Treat that explicit 404 as an idempotent delete, then remove the
-        # FlowWeave locator and its private records below.  Other Runtime
+        # Talos locator and its private records below.  Other Runtime
         # failures remain fail-closed so a still-existing Conversation is not
         # hidden from the user.
         if exc.code != "RUNTIME_CONVERSATION_MISSING":
@@ -3375,7 +3375,7 @@ def _project_conversation_events(
     # A native Task blocks its parent and has no wall-clock timeout. Register
     # one durable watchdog from formal event identities while this normal REST
     # recovery read already owns a transaction. No Conversation state is
-    # copied into FlowWeave.
+    # copied into Talos.
     from talos.modules.agent_workspaces.application.task_watchdog import (
         observe_task_watchdogs,
         task_control_projection,
@@ -3925,7 +3925,7 @@ def message(
     workspace = _workspace(db, workspace_id)
     # A native OpenHands send may wait for the current Agent step.  Never
     # retain a binding row lock across that I/O: a second user event is a
-    # formal OpenHands append, not a FlowWeave-owned turn transition.  Local
+    # formal OpenHands append, not a Talos-owned turn transition.  Local
     # attachment/activity projection happens only after the native result.
     binding = _binding(db, workspace_id, binding_id)
     handle = _handle(db, workspace, binding)
@@ -4549,7 +4549,7 @@ def _resolve_message_references(
 def _referenceable_event_text(event: RuntimeEvent | None) -> str | None:
     """Return only user-visible explanatory text from an authorized event.
 
-    A FlowWeave conversation reference is prompt context, not an OpenHands event
+    A Talos conversation reference is prompt context, not an OpenHands event
     relation.  Accept regular messages, native ThinkAction projections and a
     Tool Action's explanatory thought.  Never promote tool arguments, results,
     command output or arbitrary event payload fields into implicit context.
@@ -5346,7 +5346,7 @@ def read_prepared_conversation_hydration(
     prepared: PreparedConversationHydration,
     cursor: str | None = None,
 ) -> tuple[RuntimeEventBatch, dict[str, int | float | str | bool | None], dict[str, bool | str]]:
-    """Read formal OpenHands state without a FlowWeave DB session."""
+    """Read formal OpenHands state without a Talos DB session."""
 
     runtime = get_runtime()
     try:

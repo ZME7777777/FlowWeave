@@ -1106,7 +1106,7 @@ async def delete_agent_work_directory(
     container: ContainerDep,
     delete_files: bool = True,
 ) -> Response:
-    """Delete a work directory; ``delete_files=false`` only removes it from FlowWeave."""
+    """Delete a work directory; ``delete_files=false`` only removes it from Talos."""
 
     await run_blocking_auxiliary(
         container,

@@ -9,9 +9,9 @@ talos auth login
 talos health --ready
 ```
 
-配置只保存基础 URL 到 `~/.config/talos/config.json`（可由 `FLOWWEAVE_CONFIG_PATH` 覆盖）。登录会话单独保存到同目录的 `auth.json`（可由 `FLOWWEAVE_AUTH_PATH` 覆盖），文件权限为 `0600`，并且只会发送给登录时的同一平台地址。使用 `talos auth status` 检查当前身份，使用 `talos auth logout` 撤销服务端会话并删除本地文件。默认登录会隐藏密码输入；非交互环境使用 `--password-stdin`，不要把密码写进命令参数、脚本或日志。
+配置只保存基础 URL 到 `~/.config/talos/config.json`（优先使用 `TALOS_CONFIG_PATH`，兼容旧变量）。登录会话单独保存到同目录的 `auth.json`（优先使用 `TALOS_AUTH_PATH`，兼容旧变量），文件权限为 `0600`，并且只会发送给登录时的同一平台地址。使用 `talos auth status` 检查当前身份，使用 `talos auth logout` 撤销服务端会话并删除本地文件。默认登录会隐藏密码输入；非交互环境使用 `--password-stdin`，不要把密码写进命令参数、脚本或日志。
 
-仓库开发环境还存在旧的 Python 同名入口，使用 `config.toml` 和 `resource` 命令。面向平台用户及 skills 的客户端为本 npm 包，`talos --help` 应包含 `auth`。若 PATH 命中了 Python 入口，需切换到 npm 安装入口。本文新增快捷命令随 CLI 发行版本提供，较旧安装可先通过已登录 Node.js 客户端的通用 `api`／`upload`／`ws` 调用对应公开契约。
+仓库 Python 开发入口使用 `talos-dev`、`config.toml` 和 `resource` 命令。面向平台用户及 skills 的客户端为本 npm 包，`talos --help` 应包含 `auth`。若 PATH 命中了 Python 入口，需切换到 npm 安装入口。本文新增快捷命令随 CLI 发行版本提供，较旧安装可先通过已登录 Node.js 客户端的通用 `api`／`upload`／`ws` 调用对应公开契约。
 
 页面域命令包括 `node`、`node-directory`、`capability`、`event-trigger`、`environment`、`credential`、`flow`、`run`、`schedule`、`case`、`model` 和 `agent`。它们分别覆盖节点资产、能力仓库、运行事件触发器、终端环境、网站认证条目、流程编排、FlowRun、FlowRun 周期调度、大模型配置与 Agent 工作台的常用原子操作。`credential` 管理网站凭据，不等于 `auth` 用户登录；Agent 会话定时任务通过 `agent schedules` 与 `agent schedule-*` 管理，不能与顶层 `schedule` 混用。每个命令的 JSON 请求体与在线 OpenAPI 一致；运行 `talos <域> --help` 查看映射。
 
@@ -42,7 +42,7 @@ Agent 自动化使用 `agent schedules <workspace-id>`、`agent schedule-create`
 安装页面域 skill：
 
 ```bash
-npx skills add ZME7777777/FlowWeave -g -y
+npx skills add ZME7777777/talos -g -y
 ```
 
 `@talos-ai/cli` 是拟发布的新包名，尚未确认 scope 权限或完成发布；现有 npm 包不会自动改名。仓库尚未发布该 npm 包前，进入 `packages/cli` 后运行 `npm pack` 生成 tarball，并以 `npm install -g ./talos-ai-cli-*.tgz` 安装。发布到 npm registry 需要拥有 `@talos-ai` scope 的发布权限；本仓库不会自动发布。
@@ -103,7 +103,7 @@ talos auth status
 需要显式 `--force` 才能覆盖。默认命令不会自动发现或修改其他已安装客户端的配置。
 服务端会话 Cookie 和公开 API 仍遵循当前在线契约；更换 CLI 名称无需先部署 API。
 
-Skills 当前仍从真实仓库安装：`npx skills add ZME7777777/FlowWeave -g -y`，技能名已改为
-`talos` 和 `talos-*`。待 GitHub 仓库实际更名后，再切换安装来源到 `ZME7777777/talos`。
+Skills 从已改名的真实仓库安装：`npx skills add ZME7777777/talos -g -y`，技能名已改为
+`talos` 和 `talos-*`。安装前确认远端目标分支已包含 Talos Skills；本地未推送提交不会自动出现在远端。
 已冻结的能力版本继续保留原名称和 digest；新 Skills 通过新版本导入／注册。
 完整迁移顺序见 [改名清单](../../docs/talos-rename.md)。

@@ -10,12 +10,12 @@ from dataclasses import dataclass
 
 _PASSWORD_ITERATIONS = 600_000
 _current_principal: ContextVar[Principal | None] = ContextVar(
-    "flowweave_current_principal", default=None
+    "talos_current_principal", default=None
 )
-_tenant_bypass: ContextVar[bool] = ContextVar("flowweave_tenant_bypass", default=False)
-_tenant_user_id: ContextVar[str | None] = ContextVar("flowweave_tenant_user_id", default=None)
+_tenant_bypass: ContextVar[bool] = ContextVar("talos_tenant_bypass", default=False)
+_tenant_user_id: ContextVar[str | None] = ContextVar("talos_tenant_user_id", default=None)
 
-FLOWWEAVE_USER_ID = "6311561c-06e4-41ad-8afe-aac35cfa83ec"
+TALOS_USER_ID = "6311561c-06e4-41ad-8afe-aac35cfa83ec"
 USER_USER_ID = "00000000-0000-0000-0000-000000000002"
 _RUNTIME_WORKSPACE_ROOT = "/runtime/workspace"
 
@@ -100,7 +100,7 @@ def user_runtime_project_root(workspace_id: str | None = None) -> str:
     """
 
     del workspace_id
-    return f"{_RUNTIME_WORKSPACE_ROOT}/project/users/{current_user_id(default=FLOWWEAVE_USER_ID)}"
+    return f"{_RUNTIME_WORKSPACE_ROOT}/project/users/{current_user_id(default=TALOS_USER_ID)}"
 
 
 @contextmanager
@@ -134,7 +134,7 @@ def tenant_bypass() -> Iterator[None]:
 
 __all__ = (
     "Principal",
-    "FLOWWEAVE_USER_ID",
+    "TALOS_USER_ID",
     "USER_USER_ID",
     "agent_workspace_runtime_root",
     "bind_principal",

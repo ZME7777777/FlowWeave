@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "FlowWeave Platform API",
+    "title": "Talos Platform API",
     "version": "1.0.0"
   },
   "paths": {
@@ -19279,8 +19279,11 @@
         "properties": {
           "format": {
             "type": "string",
-            "const": "flowweave.continuous-record-config",
-            "title": "Format"
+            "title": "Format",
+            "enum": [
+              "talos.continuous-record-config",
+              "flowweave.continuous-record-config"
+            ]
           },
           "version": {
             "type": "integer",
@@ -23276,8 +23279,11 @@
         "properties": {
           "format": {
             "type": "string",
-            "const": "flowweave.stepwise-record-config",
-            "title": "Format"
+            "title": "Format",
+            "enum": [
+              "talos.stepwise-record-config",
+              "flowweave.stepwise-record-config"
+            ]
           },
           "version": {
             "type": "integer",

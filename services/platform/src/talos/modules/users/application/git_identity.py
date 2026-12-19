@@ -6,12 +6,12 @@ import re
 
 from sqlalchemy.orm import Session
 
-from talos.modules.users.application.security import FLOWWEAVE_USER_ID, current_user_id
+from talos.modules.users.application.security import TALOS_USER_ID, current_user_id
 from talos.modules.users.infrastructure.models import User
 
 
 def profile_identity(db: Session) -> tuple[str, str] | None:
-    user = db.get(User, current_user_id(default=FLOWWEAVE_USER_ID))
+    user = db.get(User, current_user_id(default=TALOS_USER_ID))
     if user is None or not isinstance(user.display_name, str) or not isinstance(user.email, str):
         return None
     name, email = user.display_name.strip(), user.email.strip()

@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from talos.bootstrap.container import Container
 from talos.modules.users.application import service
 from talos.modules.users.application.ldap import LdapDirectory, LdapDirectorySnapshot
-from talos.modules.users.application.security import FLOWWEAVE_USER_ID, current_principal
+from talos.modules.users.application.security import TALOS_USER_ID, current_principal
 from talos.shared.errors import DomainError
 from talos.shared.http import Db, get_container, run_sync
 
@@ -96,7 +96,7 @@ async def login(
                 session, normalized_username, payload.password
             ),
         )
-        if local_admin != FLOWWEAVE_USER_ID:
+        if local_admin != TALOS_USER_ID:
             identity = await asyncio.to_thread(
                 _ldap_directory(container).authenticate, payload.username, payload.password
             )

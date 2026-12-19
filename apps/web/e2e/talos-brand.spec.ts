@@ -34,3 +34,28 @@ test('Talos branding covers login, navigation, favicon and logout without changi
   await page.getByRole('menuitem', { name: '退出登录' }).click();
   await expect(page.getByRole('heading', { name: '登录 Talos' })).toBeVisible();
 });
+
+
+test('Talos preserves legacy device preferences, scoped drafts and history without overwriting current state', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => {
+    localStorage.setItem('flowweave.preferences.fixture', 'legacy preference');
+    localStorage.setItem('talos.preferences.fixture', 'current preference');
+    sessionStorage.setItem('flowweave:agent-sidebar-draft:v1:w:b', JSON.stringify({ text: 'flowweave is user content', scope: 'w:b' }));
+    sessionStorage.setItem('flowweave.context-tabs.v2:fixture', JSON.stringify([{ state: { flowweaveFlowRun: { runId: 'run-1' } } }]));
+    history.replaceState({ flowweaveFlowRun: { runId: 'run-1' } }, '', location.href);
+  });
+  await page.evaluate(async () => { const migration = await import('/src/legacyBrandMigration.ts'); migration.migrateLegacyBrandState(); });
+  const snapshot = await page.evaluate(() => ({
+    current: localStorage.getItem('talos.preferences.fixture'),
+    old: localStorage.getItem('flowweave.preferences.fixture'),
+    draft: JSON.parse(sessionStorage.getItem('talos:agent-sidebar-draft:v1:w:b') ?? 'null'),
+    tabs: JSON.parse(sessionStorage.getItem('talos.context-tabs.v2:fixture') ?? 'null'),
+    state: history.state,
+  }));
+  expect(snapshot.current).toBe('current preference');
+  expect(snapshot.old).toBeNull();
+  expect(snapshot.draft).toEqual({ text: 'flowweave is user content', scope: 'w:b' });
+  expect(snapshot.tabs[0].state.talosFlowRun.runId).toBe('run-1');
+  expect(snapshot.state.talosFlowRun.runId).toBe('run-1');
+});

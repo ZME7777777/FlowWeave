@@ -16,7 +16,7 @@ const tabWidth = (label: string) => {
 };
 const TAB_GAP = 2;
 const OVERFLOW_WIDTH = 28;
-const preferenceKey = (userId: string) => `flowweave.topbar.fixed-collapsed.v1:${userId}`;
+const preferenceKey = (userId: string) => `talos.topbar.fixed-collapsed.v1:${userId}`;
 
 function TabMenu({ label, items, children, hover = false, overflow = false, className = '', onSelect }: {
   label: string; items: Tab[]; children: ReactNode; hover?: boolean; overflow?: boolean; className?: string;

@@ -136,7 +136,7 @@ _EVENT_HISTORY_PAGE_SIZE = 100
 # An interactive reconciliation may cross pages after a native fork or
 # navigate, but it must never turn a normal state read into a scan of an
 # unbounded EventLog. Eight native pages retain 800 formal events, including
-# the existing legacy-fork recovery window, while keeping one FlowWeave request
+# the existing legacy-fork recovery window, while keeping one Talos request
 # within its shared interactive read deadline. Older history remains available
 # through the explicit page endpoint and durable session replay.
 _EVENT_HISTORY_MAX_PAGES = 8
@@ -1539,7 +1539,7 @@ class OpenHandsRuntime:
         model = provider.model
         if provider.api_protocol == "ANTHROPIC":
             return model if model.startswith("anthropic/") else f"anthropic/{model}"
-        # FlowWeave model IDs may themselves contain slashes (for example,
+        # Talos model IDs may themselves contain slashes (for example,
         # a gateway's provider/model name). Always make LiteLLM's transport
         # provider explicit, while preserving the complete upstream ID after
         # the OpenAI-compatible provider prefix.
@@ -1553,7 +1553,7 @@ class OpenHandsRuntime:
         fallback_profile_names: tuple[str, ...] = (),
     ) -> dict[str, Any]:
         model = self._model_name(provider)
-        # FlowWeave stores ``None`` as the product-level "default" choice.
+        # Talos stores ``None`` as the product-level "default" choice.
         # OpenHands 1.47 defines that default as ``high``, while its persisted
         # ConversationState uses ``exclude_none=True``.  Sending a literal null
         # would therefore survive only in memory: reload drops the field and
@@ -1626,14 +1626,14 @@ class OpenHandsRuntime:
             # leave a prior Responses binding to SDK inference when switching
             # this Conversation back to Chat Completions.
             llm["api_mode"] = "chat"
-        # Vision is a global per-model-name FlowWeave fact. Proxy aliases often
+        # Vision is a global per-model-name Talos fact. Proxy aliases often
         # hide the model from LiteLLM's catalog, so never leave it to inference.
         overrides = cast(dict[str, Any], llm.setdefault("capability_overrides", {}))
         overrides["supports_vision"] = provider.supports_vision
         if fallback_profile_names:
             # OpenHands owns execution of this formal fallback strategy. The
             # profile names identify Runtime-local, encrypted-at-rest records
-            # created below from the already-frozen FlowWeave session policy.
+            # created below from the already-frozen Talos session policy.
             llm["fallback_strategy"] = {"fallback_llms": list(fallback_profile_names)}
         return llm
 
@@ -1930,7 +1930,7 @@ class OpenHandsRuntime:
 
         ``workspace_root`` is Runtime parser state, not part of the node
         contract.  In particular, an execution Agent must not learn where
-        FlowWeave persists an Attempt or where its output will later flow.
+        Talos persists an Attempt or where its output will later flow.
         """
 
         visible_keys = ("field_key", "artifact_type", "display_name", "description")
@@ -2380,14 +2380,14 @@ class OpenHandsRuntime:
             )
         # Conversation secrets are a native OpenHands request field.  Keep
         # these values out of Runtime manifests, image configuration, and the
-        # persisted FlowWeave conversation locator.
+        # persisted Talos conversation locator.
         if request.conversation_secrets:
             # ``StartConversationRequest.secrets`` is a mapping to OpenHands
             # ``SecretSource`` instances, not raw strings.  A raw credential
             # reaches the SDK's discriminated-union validator as ``str`` and
             # makes it attempt ``pop("kind")`` on that string.  Materialize
             # the formal StaticSecret wire form at this boundary; values remain
-            # request-only and are never persisted in FlowWeave state.
+            # request-only and are never persisted in Talos state.
             payload["secrets"] = {
                 name: {"kind": "StaticSecret", "value": value}
                 for name, value in request.conversation_secrets.items()
@@ -2408,10 +2408,10 @@ class OpenHandsRuntime:
             # The frozen OpenHands auto-title path is not enabled for
             # every governed provider protocol. Keep title metadata isolated
             # from the Conversation/Event lifecycle and generate it once in a
-            # FlowWeave worker with the binding's frozen provider selection.
+            # Talos worker with the binding's frozen provider selection.
             payload["autotitle"] = False
         if spec.agent_profile is not None:
-            # The immutable FlowWeave Profile has already been materialized in
+            # The immutable Talos Profile has already been materialized in
             # the explicit Agent payload above.  Never send agent_profile_id:
             # OpenHands would resolve it from its mutable server-side stores.
             payload["observability_metadata"] = {
@@ -3285,9 +3285,9 @@ class OpenHandsRuntime:
         return self._conversation_runtime_info(data)
 
     def reprovision_conversation_runtime(self, handle: RuntimeHandle) -> RuntimeConversationRuntime:
-        """Expose the formal route without making FlowWeave own its lifecycle.
+        """Expose the formal route without making Talos own its lifecycle.
 
-        FlowWeave deliberately does not invoke this as a recovery strategy:
+        Talos deliberately does not invoke this as a recovery strategy:
         the Runtime Provider owns generation replacement, and invoking the
         upstream Docker-specific action would violate that boundary.
         """
@@ -3902,7 +3902,7 @@ class OpenHandsRuntime:
             }
             if kind == "ActionEvent" and event_name == "TaskAction":
                 # A native Task prompt may contain credentials or private input.
-                # OpenHands owns that execution payload; FlowWeave persists only
+                # OpenHands owns that execution payload; Talos persists only
                 # the governed lifecycle projection and stable event identities.
                 private_detail_fields.add("prompt")
             payload["event_name"] = event_name
@@ -4268,7 +4268,7 @@ class OpenHandsRuntime:
         iterator.  A timestamp-forward request anchored at the last projected
         event can therefore include a newer event from a detached branch after
         a native navigate or fork/recovery.  Walk backwards from the formal
-        HEAD instead.  Pagination remains an OpenHands read concern: FlowWeave
+        HEAD instead.  Pagination remains an OpenHands read concern: Talos
         retains no sequence or event-log cursor and uses only official event
         identities for the transient reconciliation.
         """
@@ -5416,7 +5416,7 @@ class OpenHandsRuntime:
     def search_message_events(
         self, handle: RuntimeHandle, query: str
     ) -> RuntimeMessageSearchResult:
-        """Search one native EventLog without creating a FlowWeave transcript copy.
+        """Search one native EventLog without creating a Talos transcript copy.
 
         The fixed Agent Server owns filtering and pagination. This is a
         Worker-only historical operation; interactive reads retain their
@@ -6660,7 +6660,7 @@ class OpenHandsRuntime:
                 {"field": "total_tokens"},
             )
 
-        # The first FlowWeave 1.47 fork exposed only ``total_tokens`` from
+        # The first Talos 1.47 fork exposed only ``total_tokens`` from
         # this endpoint. Existing generations may therefore support the
         # endpoint without yet exposing the current View event count.
         # Preserve their exact token projection, but keep event usage unknown
@@ -6878,7 +6878,7 @@ class OpenHandsRuntime:
         """Read one native execution-state snapshot for input and UI recovery.
 
         This is deliberately a transient OpenHands read rather than a
-        FlowWeave conversation state projection.  Interrupt is asynchronous,
+        Talos conversation state projection.  Interrupt is asynchronous,
         so an accepted interrupt request alone must not unlock a second send.
         """
 
@@ -6997,7 +6997,7 @@ class OpenHandsRuntime:
         session_api_key = self._session_key_for_handle(handle)
         state = self._conversation_state(handle)
         status = str(state.get("execution_status") or "").lower()
-        # A FlowWeave recovery may continue the same formal Conversation after
+        # A Talos recovery may continue the same formal Conversation after
         # OpenHands ended a transient model call in ``error``. Never restart a
         # finished turn: that could execute it twice. Running states remain
         # owned by the normal event-reconciliation path.

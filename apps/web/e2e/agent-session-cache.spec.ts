@@ -1672,7 +1672,7 @@ test('A recovered gateway error does not split the process into two blocks', asy
   const events = [
     { id: 'user-1', event_type: 'MESSAGE', payload: { source: 'user', parent_id: '__root__', content: '继续', timestamp: now } },
     action('act-1', 'user-1', '检查凭据配置'), result('obs-1', 'act-1'),
-    // A transient gateway failure that FlowWeave recovers from by resuming.
+    // A transient gateway failure that Talos recovers from by resuming.
     { id: 'gateway-error', event_type: 'ERROR', payload: { source: 'environment', source_type: 'ConversationErrorEvent', parent_id: 'obs-1', content: 'BadGatewayError', error_code: 'BadGatewayError', classification: { kind: 'transient', retryable: true }, timestamp: now } },
     // After the resume the new action is parented on the error event.
     action('act-2', 'gateway-error', '重新读取仓库配置'), result('obs-2', 'act-2'),
@@ -3228,7 +3228,7 @@ test('Empty Agent workspace creates a recoverable draft while editing a new sess
   const composer = page.getByLabel('发送 Agent 消息');
   await expect(composer).toBeEditable();
   await composer.fill('空工作区中的未发送草稿');
-  const storageValue = await page.evaluate(() => Object.entries(localStorage).find(([key]) => key.startsWith('flowweave:agent-conversation-draft:v2:agent-workspace:empty-draft-workspace:root'))?.[1] ?? '');
+  const storageValue = await page.evaluate(() => Object.entries(localStorage).find(([key]) => key.startsWith('talos:agent-conversation-draft:v2:agent-workspace:empty-draft-workspace:root'))?.[1] ?? '');
   expect(storageValue).toContain('空工作区中的未发送草稿');
 
   await page.reload();
@@ -3419,7 +3419,7 @@ test('New conversation draft remains isolated and can be resumed after switching
     title: '竞态会话 B',
   };
   await page.evaluate(reference => {
-    const key = Object.keys(localStorage).find(item => item.startsWith('flowweave:agent-conversation-draft:v2:agent-workspace:draft-race-workspace:root'));
+    const key = Object.keys(localStorage).find(item => item.startsWith('talos:agent-conversation-draft:v2:agent-workspace:draft-race-workspace:root'));
     if (!key) throw new Error('Expected new-conversation draft recovery');
     const recovery = JSON.parse(localStorage.getItem(key) ?? '{}');
     recovery.references = [reference];
@@ -3490,7 +3490,7 @@ test('First message removes the matching recoverable draft from the conversation
   await login(page);
   const draftId = '10000000-0000-4000-8000-000000000099';
   await page.evaluate(({ key, value }) => localStorage.setItem(key, JSON.stringify(value)), {
-    key: `flowweave:agent-conversation-draft:v2:agent-workspace:${workspace.id}:root`,
+    key: `talos:agent-conversation-draft:v2:agent-workspace:${workspace.id}:root`,
     value: {
       draft: { id: draftId, displayName: '根工作区', capabilityVersionIds: [] },
       content: '发送这个草稿', attachments: [], references: [], workspaceReferences: [], annotations: [],

@@ -11,8 +11,8 @@ root. It builds the current Git worktree's Web image, keeps one timestamped
 rollback tag, and recreates only the Web Compose service. The config file is
 Git-ignored and must define:
 
-  FLOWWEAVE_WSL_CONFIG_DIR
-  FLOWWEAVE_WSL_WEB_IMAGE
+  TALOS_WSL_CONFIG_DIR
+  TALOS_WSL_WEB_IMAGE
 EOF
 }
 
@@ -43,17 +43,18 @@ done
 
 read_config_value() {
   local key="$1"
-  awk -F= -v key="$key" '$1 == key { value = substr($0, length(key) + 2); sub(/\r$/, "", value); print value; exit }' "$config_file"
+  local legacy_key="${1/TALOS_/FLOWWEAVE_}"
+  awk -F= -v key="$key" -v legacy="$legacy_key" '$1 == key { value = substr($0, length(key) + 2); sub(/\r$/, "", value); found = 1 } $1 == legacy { fallback = substr($0, length(legacy) + 2); sub(/\r$/, "", fallback) } END { if (found) print value; else print fallback }' "$config_file"
 }
 
-runtime_config_dir="$(read_config_value FLOWWEAVE_WSL_CONFIG_DIR)"
-web_image="$(read_config_value FLOWWEAVE_WSL_WEB_IMAGE)"
-[[ "$runtime_config_dir" == /* ]] || { echo "FLOWWEAVE_WSL_CONFIG_DIR must be absolute" >&2; exit 1; }
-[[ -n "$web_image" ]] || { echo "FLOWWEAVE_WSL_WEB_IMAGE is required" >&2; exit 1; }
+runtime_config_dir="$(read_config_value TALOS_WSL_CONFIG_DIR)"
+web_image="$(read_config_value TALOS_WSL_WEB_IMAGE)"
+[[ "$runtime_config_dir" == /* ]] || { echo "TALOS_WSL_CONFIG_DIR must be absolute" >&2; exit 1; }
+[[ -n "$web_image" ]] || { echo "TALOS_WSL_WEB_IMAGE is required" >&2; exit 1; }
 [[ $EUID -eq 0 ]] || { echo "Run this script as root inside WSL" >&2; exit 1; }
 
-repo_root="${FLOWWEAVE_REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)}"
-[[ -d "$repo_root/apps/web" ]] || { echo "FlowWeave source root is invalid" >&2; exit 1; }
+repo_root="${TALOS_REPO_ROOT:-${FLOWWEAVE_REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)}}"
+[[ -d "$repo_root/apps/web" ]] || { echo "Talos source root is invalid" >&2; exit 1; }
 compose_file="$runtime_config_dir/docker-compose.yaml"
 runtime_env_file="$runtime_config_dir/.env"
 [[ -f "$compose_file" && -f "$runtime_env_file" ]] || {
@@ -88,6 +89,6 @@ web_container_id="$(docker compose --env-file "$runtime_env_file" -f "$compose_f
   echo "Web container is not running" >&2
   exit 1
 }
-docker exec "$web_container_id" test -s /usr/share/nginx/html/flowweave-mark.svg
+docker exec "$web_container_id" test -s /usr/share/nginx/html/talos-mark.svg
 
 printf 'Web deployment completed. Roll back with image tag: %s\n' "$rollback_tag"

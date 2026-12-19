@@ -33,7 +33,7 @@ def condensation_task_failure_reason(error: str | None) -> str | None:
     """Return the safe, stable reason persisted for a failed condensation task.
 
     Background-task errors must never expose Runtime response bodies, provider
-    details, URLs, or credentials.  Only explicit FlowWeave error codes are
+    details, URLs, or credentials.  Only explicit Talos error codes are
     projected to the browser.
     """
 

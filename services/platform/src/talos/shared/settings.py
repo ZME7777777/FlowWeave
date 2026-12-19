@@ -21,7 +21,7 @@ def get_settings() -> Settings:
 
     settings = _current_settings.get()
     if settings is None:
-        raise RuntimeError("Settings are not bound to the current FlowWeave context")
+        raise RuntimeError("Settings are not bound to the current Talos context")
     return settings
 
 

@@ -1,8 +1,8 @@
-"""Fixed model metadata that FlowWeave must expose before the first request.
+"""Fixed model metadata that Talos must expose before the first request.
 
 The values below are read from the LiteLLM catalog bundled in the pinned
 OpenHands Runtime image.  They are intentionally limited to the Codex
-OAuth models that FlowWeave exposes through that image; other providers keep
+OAuth models that Talos exposes through that image; other providers keep
 an unknown window until OpenHands reports one formally.
 """
 

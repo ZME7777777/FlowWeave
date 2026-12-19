@@ -17,7 +17,7 @@ from talos.modules.agent_sessions.infrastructure.models import (
     AgentChildConversation,
     AgentConversationBinding,
 )
-from talos.modules.users.application.security import FLOWWEAVE_USER_ID, current_user_id
+from talos.modules.users.application.security import TALOS_USER_ID, current_user_id
 from talos.modules.users.application.service import agent_session_principal
 from talos.runtime.base import RuntimeConversationActivity
 from talos.runtime.dependencies import get_runtime
@@ -46,7 +46,7 @@ def parent(db: Session, parent_id: str) -> AgentConversationBinding:
 def _children(
     db: Session, parents: Sequence[AgentConversationBinding], *, lock: bool = False
 ) -> list[tuple[AgentConversationBinding, AgentConversationBinding]]:
-    owner = current_user_id(default=FLOWWEAVE_USER_ID)
+    owner = current_user_id(default=TALOS_USER_ID)
     by_id = {item.id: item for item in parents if item.owner_user_id == owner}
     if not by_id:
         return []
@@ -201,7 +201,7 @@ def reconcile(
             .where(
                 BackgroundTask.aggregate_id.in_(child_ids),
                 BackgroundTask.task_type == "CONDENSE_AGENT_CONVERSATION",
-                BackgroundTask.owner_user_id == current_user_id(default=FLOWWEAVE_USER_ID),
+                BackgroundTask.owner_user_id == current_user_id(default=TALOS_USER_ID),
             )
             .order_by(BackgroundTask.created_at.desc(), BackgroundTask.id.desc())
         ):

@@ -896,7 +896,7 @@ async def node_session_candidate_output_file(
     )
     # The candidate is Agent-controlled content.  Keep it inline for preview,
     # but sandbox it so a generated HTML/SVG file cannot execute in the
-    # FlowWeave origin before the platform has accepted it as an Artifact.
+    # Talos origin before the platform has accepted it as an Artifact.
     return Response(
         content=content,
         media_type=content_type,

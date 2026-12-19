@@ -14,7 +14,7 @@ _current: ContextVar[PluginResolverPort | None] = ContextVar(
 def get_plugin_resolver() -> PluginResolverPort:
     resolver = _current.get()
     if resolver is None:
-        raise RuntimeError("Plugin resolver is not bound to the current FlowWeave context")
+        raise RuntimeError("Plugin resolver is not bound to the current Talos context")
     return resolver
 
 

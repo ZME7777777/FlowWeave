@@ -1,4 +1,4 @@
-"""One-shot, FlowWeave-only titles for lazy Agent Conversation bootstrap."""
+"""One-shot, Talos-only titles for lazy Agent Conversation bootstrap."""
 
 from __future__ import annotations
 

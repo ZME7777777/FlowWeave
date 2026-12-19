@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from talos.modules.users.application.ldap import LdapDirectorySnapshot, LdapIdentity
 from talos.modules.users.application.security import (
-    FLOWWEAVE_USER_ID,
+    TALOS_USER_ID,
     USER_USER_ID,
     Principal,
     digest_session_token,
@@ -39,14 +39,16 @@ def ensure_builtin_users(db: Session, *, admin_password: str, user_password: str
     """Idempotently provision the two deployment-owned login principals."""
 
     configured = (
-        (FLOWWEAVE_USER_ID, "flowweave", "SUPER_ADMIN", admin_password),
+        (TALOS_USER_ID, "talos", "SUPER_ADMIN", admin_password),
         (USER_USER_ID, "user", "USER", user_password),
     )
     for user_id, username, role, password in configured:
         if not password:
             continue
-        existing = db.get(User, user_id)
+        existing = db.get(User, user_id, with_for_update=True)
         if existing is None:
+            if db.scalar(select(User.id).where(User.username == username)) is not None:
+                raise RuntimeError(f"Built-in username is already in use: {username}")
             db.add(
                 User(
                     id=user_id,
@@ -56,9 +58,20 @@ def ensure_builtin_users(db: Session, *, admin_password: str, user_password: str
                 )
             )
             continue
+        if user_id == TALOS_USER_ID and (
+            existing.auth_source != "LOCAL" or existing.role != "SUPER_ADMIN"
+        ):
+            raise RuntimeError("Built-in administrator identity drift")
+        renamed = False
+        if user_id == TALOS_USER_ID and existing.username == "flowweave":
+            conflict = db.scalar(select(User).where(User.username == username, User.id != user_id))
+            if conflict is not None:
+                raise RuntimeError("Talos administrator username is already in use")
+            existing.username = username
+            renamed = True
         if existing.username != username or existing.role != role:
             raise RuntimeError(f"Built-in user identity drift: {username}")
-        if not verify_password(password, existing.password_hash):
+        if renamed or not verify_password(password, existing.password_hash):
             existing.password_hash = hash_password(password)
             existing.updated_at = datetime.now(UTC)
             db.execute(delete(UserSession).where(UserSession.user_id == existing.id))

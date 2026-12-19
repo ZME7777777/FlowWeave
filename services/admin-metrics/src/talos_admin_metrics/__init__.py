@@ -1,1 +1,1 @@
-"""Bounded, isolated sampling for FlowWeave administrator metrics."""
+"""Bounded, isolated sampling for Talos administrator metrics."""

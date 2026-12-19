@@ -63,7 +63,7 @@ async def discover_codex_model_profiles(
         "Accept": "application/json",
         "Authorization": f"Bearer {access_token}",
         "Originator": "codex_cli_rs",
-        "User-Agent": f"codex_cli_rs/{CODEX_CLIENT_VERSION} (FlowWeave)",
+        "User-Agent": f"codex_cli_rs/{CODEX_CLIENT_VERSION} (Talos)",
     }
     if account_id:
         headers["ChatGPT-Account-ID"] = account_id

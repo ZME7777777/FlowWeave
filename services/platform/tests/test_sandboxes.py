@@ -1136,23 +1136,23 @@ def test_runtime_network_contract_requires_declared_mode(
 
 def test_runtime_network_plan_requires_distinct_control_and_runtime_ranges() -> None:
     Settings(
-        flowweave_control_network_subnet="10.250.0.0/24",
-        flowweave_docker_control_network_subnet="10.250.1.0/24",
-        flowweave_runtime_network_pool="10.251.0.0/16",
-        flowweave_runtime_network_prefix=28,
+        talos_control_network_subnet="10.250.0.0/24",
+        talos_docker_control_network_subnet="10.250.1.0/24",
+        talos_runtime_network_pool="10.251.0.0/16",
+        talos_runtime_network_prefix=28,
     )
 
     with pytest.raises(ValueError, match="must not overlap"):
         Settings(
-            flowweave_control_network_subnet="10.250.0.0/24",
-            flowweave_docker_control_network_subnet="10.250.1.0/24",
-            flowweave_runtime_network_pool="10.250.0.0/16",
+            talos_control_network_subnet="10.250.0.0/24",
+            talos_docker_control_network_subnet="10.250.1.0/24",
+            talos_runtime_network_pool="10.250.0.0/16",
         )
 
     with pytest.raises(ValueError, match="must be more specific"):
         Settings(
-            flowweave_runtime_network_pool="10.251.0.0/16",
-            flowweave_runtime_network_prefix=16,
+            talos_runtime_network_pool="10.251.0.0/16",
+            talos_runtime_network_prefix=16,
         )
 
 

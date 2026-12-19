@@ -14,7 +14,7 @@ _current: ContextVar[DependencyBuilderPort | None] = ContextVar(
 def get_dependency_builder() -> DependencyBuilderPort:
     builder = _current.get()
     if builder is None:
-        raise RuntimeError("Dependency builder is not bound to this FlowWeave context")
+        raise RuntimeError("Dependency builder is not bound to this Talos context")
     return builder
 
 

@@ -11,7 +11,7 @@ from talos.modules.agent_sessions.infrastructure.models import (
     AgentChildConversation,
     AgentConversationBinding,
 )
-from talos.modules.users.application.security import FLOWWEAVE_USER_ID, current_user_id
+from talos.modules.users.application.security import TALOS_USER_ID, current_user_id
 from talos.shared.errors import DomainError
 
 
@@ -33,7 +33,7 @@ def require_direct_child(
 ) -> tuple[AgentChildConversation, AgentConversationBinding, AgentConversationBinding]:
     """Host permissions must be checked before supplying this resolved context."""
 
-    owner = current_user_id(default=FLOWWEAVE_USER_ID)
+    owner = current_user_id(default=TALOS_USER_ID)
     relation = db.scalar(
         select(AgentChildConversation).where(
             AgentChildConversation.owner_user_id == owner,
@@ -110,11 +110,11 @@ def require_ordinary_binding(
     db: Session, binding: AgentConversationBinding, *, parent_redirect: bool = False
 ) -> None:
     """Keep all generic reads and writes outside the dedicated child surface."""
-    if binding.owner_user_id != current_user_id(default=FLOWWEAVE_USER_ID):
+    if binding.owner_user_id != current_user_id(default=TALOS_USER_ID):
         raise _not_found()
     relation = db.scalar(
         select(AgentChildConversation).where(
-            AgentChildConversation.owner_user_id == current_user_id(default=FLOWWEAVE_USER_ID),
+            AgentChildConversation.owner_user_id == current_user_id(default=TALOS_USER_ID),
             AgentChildConversation.child_binding_id == binding.id,
         )
     )
@@ -150,7 +150,7 @@ def guard_main_route(
     conversation_scope_id: str | None = None,
 ) -> AgentConversationBinding:
     query = select(AgentConversationBinding).where(
-        AgentConversationBinding.owner_user_id == current_user_id(default=FLOWWEAVE_USER_ID),
+        AgentConversationBinding.owner_user_id == current_user_id(default=TALOS_USER_ID),
         AgentConversationBinding.host_kind == host_kind,
         AgentConversationBinding.host_id == host_id,
         AgentConversationBinding.id == binding_id,

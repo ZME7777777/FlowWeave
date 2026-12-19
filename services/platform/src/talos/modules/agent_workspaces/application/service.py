@@ -22,7 +22,7 @@ from talos.modules.agent_workspaces.infrastructure.models import (
 from talos.modules.environments.public import resolve_setup_image
 from talos.modules.sandboxes.public import DockerSandboxProvider, ManagedSandbox, backend_name
 from talos.modules.tasks.public import enqueue
-from talos.modules.users.application.security import FLOWWEAVE_USER_ID
+from talos.modules.users.application.security import TALOS_USER_ID
 from talos.runtime.base import RuntimeConversationIdentity
 from talos.shared.credentials_crypto import decrypt_secret, encrypt_secret
 from talos.shared.database import uid
@@ -201,7 +201,7 @@ def _ensure_builtin_runtime_user_root(
     try:
         users_root = root / "workspace" / "project" / "users"
         _ensure_directory(users_root)
-        _ensure_directory(users_root / FLOWWEAVE_USER_ID)
+        _ensure_directory(users_root / TALOS_USER_ID)
     except OSError as exc:
         raise DomainError(
             "AGENT_WORKSPACE_ALLOCATION_CONFLICT",
@@ -744,7 +744,7 @@ def process_agent_workspace_runtime(db: Session, workspace_id: str) -> None:
             spec_json={
                 "port": 8000,
                 "agent_workspace_id": workspace.id,
-                "agent_user_id": FLOWWEAVE_USER_ID,
+                "agent_user_id": TALOS_USER_ID,
                 "project_record_id": workspace.id,
                 "runtime_allocation_id": allocation.id,
                 "runtime_allocation_relative": allocation.relative_root,

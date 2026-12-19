@@ -80,7 +80,7 @@ export function MermaidDiagram({ source }: { source: string }) {
     container.setAttribute('aria-hidden', 'true');
     container.dataset.mermaidRenderContainer = '';
     Object.assign(container.style, { position: 'fixed', left: '0', top: '0', width: '1200px', height: '0', overflow: 'hidden', visibility: 'hidden', pointerEvents: 'none' });
-    const renderId = `flowweave-mermaid-${diagramId}-${++mermaidRenderSequence}`;
+    const renderId = `talos-mermaid-${diagramId}-${++mermaidRenderSequence}`;
     document.body.append(container);
     setRendering(true);
     setError('');

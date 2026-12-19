@@ -241,7 +241,7 @@ def _docker_command_failed(detail: str) -> DomainError:
 def _normalize_imported_debian_sources(reference: str, *, timeout: int) -> str:
     """Normalize platform-owned runtime state in a temporary base image.
 
-    Older FlowWeave Runtime seeds rewrote Debian APT sources to the TUNA
+    Older Talos Runtime seeds rewrote Debian APT sources to the TUNA
     mirror.  That mirror now returns HTTP 403 from the production builder.
     This is intentionally limited to that exact, platform-injected endpoint;
     it runs only in a temporary container created from the imported image, so
@@ -825,7 +825,7 @@ def reap_managed_terminal_sessions(
     """Reap idle marked tmux sessions from owned Agent Runtime containers.
 
     The timestamps live in tmux user options, so a Runtime Provider restart does
-    not reset the TTL. Only FlowWeave-named sessions inside containers matching
+    not reset the TTL. Only Talos-named sessions inside containers matching
     the active manager scope and `agent-runtime` kind are eligible.
     """
 
@@ -1299,13 +1299,13 @@ def _build_openhands_runtime(
         "include_versioned_tag": False,
         "git_sha": OPENHANDS_SOURCE_COMMIT,
         "git_ref": OPENHANDS_SOURCE_COMMIT,
-        # FlowWeave's fixed Runtime seed is intentionally ACP-free. Preserve
+        # Talos's fixed Runtime seed is intentionally ACP-free. Preserve
         # that product boundary when invoking OpenHands' formal dynamic build
         # API instead of accepting its broader standalone-image default. An
         # empty value also makes the upstream acp-providers stage exit before
         # it performs an unrelated Debian APT transaction.
         "install_acp_providers": "",
-        # This value is computed from FlowWeave's frozen allowlist, never
+        # This value is computed from Talos's frozen allowlist, never
         # copied from a caller-provided Docker build arg.
         "install_capabilities": install_capabilities,
     }
@@ -1500,7 +1500,7 @@ def _probe_runtime_image(
                     "HOME=/tmp",
                     probe_name,
                     "/agent-server/.venv/bin/python",
-                    # The FlowWeave probe was copied from the fixed controller.
+                    # The Talos probe was copied from the fixed controller.
                     # Do not execute a same-named file from the published image
                     # or from OpenHands' source directory: the former may be a
                     # historical probe and the latter would put its ``openai``
@@ -1870,7 +1870,7 @@ def publish_container(
     )
     _stamp_fixed_runtime_provenance(
         # Stamp on the labeled governance image, not the formal OpenHands
-        # output. The latter intentionally has no FlowWeave ownership labels.
+        # output. The latter intentionally has no Talos ownership labels.
         reference,
         reference,
         timeout=settings.terminal_environment_publish_timeout_seconds,

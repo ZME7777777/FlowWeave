@@ -1,4 +1,4 @@
-# FlowWeave versioned contracts
+# Talos versioned contracts
 
 All cross-process JSON structures use JSON Schema 2020-12 and an explicit `schema_version` where applicable.
 

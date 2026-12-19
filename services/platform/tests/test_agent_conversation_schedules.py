@@ -21,7 +21,7 @@ from talos.modules.credentials.application.service import save_credential
 from talos.modules.model_providers.infrastructure.models import ModelProvider, ProviderModel
 from talos.modules.tasks.application import handlers
 from talos.modules.tasks.infrastructure.models import BackgroundTask
-from talos.modules.users.application.security import FLOWWEAVE_USER_ID, tenant_user
+from talos.modules.users.application.security import TALOS_USER_ID, tenant_user
 from talos.shared.database import now
 from talos.shared.errors import DomainError
 from talos.shared.models import TaskState
@@ -31,7 +31,7 @@ from talos.shared.settings import settings_context
 
 @pytest.fixture(autouse=True)
 def schedule_context(settings, db_session_factory):
-    with settings_context(settings), tenant_user(FLOWWEAVE_USER_ID):
+    with settings_context(settings), tenant_user(TALOS_USER_ID):
         with db_session_factory() as db:
             db.add(
                 ModelProvider(
@@ -495,7 +495,7 @@ def test_terminal_schedule_delivery_failure_marks_occurrence_failed(settings, db
         db.add(occurrence)
         db.flush()
         task = BackgroundTask(
-            owner_user_id=FLOWWEAVE_USER_ID,
+            owner_user_id=TALOS_USER_ID,
             task_type="DELIVER_AGENT_CONVERSATION_SCHEDULE",
             aggregate_type="AGENT_CONVERSATION_SCHEDULE_OCCURRENCE",
             aggregate_id=occurrence.id,
@@ -538,7 +538,7 @@ def test_exhausted_pending_schedule_occurrence_without_conversation_can_be_delet
         db.add(occurrence)
         db.flush()
         task = BackgroundTask(
-            owner_user_id=FLOWWEAVE_USER_ID,
+            owner_user_id=TALOS_USER_ID,
             task_type="DELIVER_AGENT_CONVERSATION_SCHEDULE",
             aggregate_type="AGENT_CONVERSATION_SCHEDULE_OCCURRENCE",
             aggregate_id=occurrence.id,

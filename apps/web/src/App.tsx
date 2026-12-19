@@ -64,7 +64,7 @@ const superAdminSettingsNav = [
   { view: 'ldap-users' as const, label: '用户管理', description: '管理 LDAP 授权和平台账户资料', icon: UsersRound },
 ];
 
-const LAST_STANDALONE_AGENT_PATH_KEY = 'flowweave.agent.last-standalone-path.v1';
+const LAST_STANDALONE_AGENT_PATH_KEY = 'talos.agent.last-standalone-path.v1';
 
 function isStandaloneAgentPath(path: string): boolean {
   try {
@@ -86,9 +86,9 @@ function readLastStandaloneAgentPath(): string {
 }
 
 function clearAgentIdentityStorage() {
-  const isAgentStorage = (key: string) => key.startsWith('flowweave.agent.')
-    || key.startsWith('flowweave:agent-session-tools:agent-workspace:')
-    || key.startsWith('flowweave:agent-conversation-');
+  const isAgentStorage = (key: string) => key.startsWith('talos.agent.')
+    || key.startsWith('talos:agent-session-tools:agent-workspace:')
+    || key.startsWith('talos:agent-conversation-');
   for (const key of Object.keys(sessionStorage)) {
     if (isAgentStorage(key)) sessionStorage.removeItem(key);
   }
@@ -226,10 +226,10 @@ export function App() {
       if (active) void replaceIdentity(null);
     });
     const requireLogin = () => { void replaceIdentity(null); };
-    window.addEventListener('flowweave:auth-required', requireLogin);
+    window.addEventListener('talos:auth-required', requireLogin);
     return () => {
       active = false;
-      window.removeEventListener('flowweave:auth-required', requireLogin);
+      window.removeEventListener('talos:auth-required', requireLogin);
     };
   }, [replaceIdentity, restoreContextTabs]);
   const toggleFullscreenFromTopbar = (event: ReactMouseEvent<HTMLElement>) => {
@@ -268,7 +268,7 @@ export function App() {
   }, []);
   useEffect(() => {
     const update = (event: PopStateEvent) => {
-      const flowRun = event.state?.flowweaveFlowRun;
+      const flowRun = event.state?.talosFlowRun;
       if (flowRun && typeof flowRun.runId === 'string') {
         useWorkbenchStore.setState({
           view: 'workbench',
@@ -287,7 +287,7 @@ export function App() {
         const path = withoutDeploymentBase(window.location.pathname);
         if (path === '/') {
           useWorkbenchStore.setState({
-            view: event.state?.flowweaveReturn?.view === 'cases' ? 'cases' : 'runs', selectedRunId: undefined, selectedNodeRunId: undefined, selectedAttemptId: undefined,
+            view: event.state?.talosReturn?.view === 'cases' ? 'cases' : 'runs', selectedRunId: undefined, selectedNodeRunId: undefined, selectedAttemptId: undefined,
             selectedWorkbenchMode: undefined, selectedAutomaticRecordId: undefined, selectedStepwiseRecordId: undefined,
           });
         }
@@ -305,11 +305,11 @@ export function App() {
     // Conversations may push their own binding URL. Keep the source Workbench
     // selection on those entries so an explicit return works after switching
     // between conversations, not only from the initial session route.
-    const source = nodeSessionRoute ? window.history.state?.flowweaveFlowRun : undefined;
-    const state: Record<string, unknown> = source ? { flowweaveFlowRun: source } : {};
+    const source = nodeSessionRoute ? window.history.state?.talosFlowRun : undefined;
+    const state: Record<string, unknown> = source ? { talosFlowRun: source } : {};
     const flowRunReturn = options?.flowRunReturn ? { path: `${routePathname}${window.location.search}${window.location.hash}`, view }
-      : window.history.state?.flowweavePendingReturn;
-    if (flowRunReturn) state.flowweaveReturn = flowRunReturn;
+      : window.history.state?.talosPendingReturn;
+    if (flowRunReturn) state.talosReturn = flowRunReturn;
     if (replace) window.history.replaceState(state, '', deployedPath);
     else window.history.pushState(state, '', deployedPath);
     setRouteVersion(value => value + 1);
@@ -321,7 +321,7 @@ export function App() {
     const location = route ? !route.recordId && saved?.runId === route.runId ? saved : route : saved ?? { runId: activeFlowRunTabId };
     if (flowRunRouteId) {
       const flowRunRoute = location;
-      const source = window.history.state?.flowweaveFlowRun;
+      const source = window.history.state?.talosFlowRun;
       const savedLocation = flowRunLocationFromState(window.history.state);
       const matchingHistory = savedLocation && flowRunTabId(savedLocation) === activeFlowRunTabId;
       // The URL is authoritative, including when another record of this same
@@ -355,7 +355,7 @@ export function App() {
     if (flowRunRouteId || nodeSessionRoute || view !== 'workbench' || !selectedRunId) return;
     const selection = useWorkbenchStore.getState();
     const state = {
-      flowweaveFlowRun: {
+      talosFlowRun: {
         runId: selectedRunId,
         nodeRunId: selection.selectedNodeRunId,
         attemptId: selection.selectedAttemptId,

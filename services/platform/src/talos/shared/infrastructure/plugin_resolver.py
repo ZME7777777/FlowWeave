@@ -87,7 +87,7 @@ def validate_direct_plugin_resolution(
 
     A Marketplace entry may formally resolve to a separate immutable Plugin
     source. A directly governed Git source cannot: its source, full commit,
-    and repo_path are all part of the FlowWeave frozen selection.
+    and repo_path are all part of the Talos frozen selection.
     """
 
     requested = validate_plugin_git_source(request, allowed_hosts)
@@ -550,7 +550,7 @@ def build_plugin_resolver(settings: Settings) -> PluginResolverPort:
             timeout_seconds=settings.plugin_resolver_timeout_seconds,
             cleanup_grace_seconds=settings.sandbox_orphan_grace_seconds,
             storage_size=settings.sandbox_storage_size,
-            network_pool=settings.flowweave_runtime_network_pool,
-            network_prefix=settings.flowweave_runtime_network_prefix,
+            network_pool=settings.talos_runtime_network_pool,
+            network_prefix=settings.talos_runtime_network_prefix,
         )
     raise ValueError("Unsupported Plugin resolver backend")

@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Create the non-admin FlowWeave SSH account on macOS. Run with sudo.
+# Create the non-admin Talos SSH account on macOS. Run with sudo.
 # The caller supplies a public key. Private keys must remain on their
 # respective client devices and are never read by this script.
 set -euo pipefail
@@ -34,7 +34,7 @@ fi
 /usr/sbin/dseditgroup -o edit -a "$ACCOUNT" -t user com.apple.access_ssh
 
 cat >"$SSHD_DROPIN" <<EOF
-# Managed by FlowWeave's macOS SSH setup. Restrict the dedicated account to keys.
+# Managed by Talos's macOS SSH setup. Restrict the dedicated account to keys.
 Match User $ACCOUNT
     AuthenticationMethods publickey
     PasswordAuthentication no

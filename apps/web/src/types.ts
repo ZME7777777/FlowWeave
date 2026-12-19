@@ -564,7 +564,7 @@ export interface AutomaticRecordConfig {
   node_plans: Record<string, AutomaticNodePlan>;
 }
 export interface AutomaticRecordConfigDocument {
-  format: 'flowweave.continuous-record-config'; version: 1;
+  format: 'talos.continuous-record-config' | 'flowweave.continuous-record-config'; version: 1;
   exported_at?: string; source?: { flow_definition_id?: string; flow_run_id?: string };
   records: AutomaticRecordConfig[];
 }
@@ -580,7 +580,7 @@ export interface StepwiseRecordConfig {
   initial_configuration: StepwiseInitialConfiguration;
 }
 export interface StepwiseRecordConfigDocument {
-  format: 'flowweave.stepwise-record-config'; version: 1;
+  format: 'talos.stepwise-record-config' | 'flowweave.stepwise-record-config'; version: 1;
   exported_at?: string; source?: { flow_definition_id?: string; flow_run_id?: string };
   records: StepwiseRecordConfig[];
 }

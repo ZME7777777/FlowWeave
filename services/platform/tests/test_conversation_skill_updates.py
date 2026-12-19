@@ -11,7 +11,7 @@ from talos.modules.agent_sessions.infrastructure.models import (
     AgentConversationBinding,
     AgentConversationCapability,
 )
-from talos.modules.users.application.security import FLOWWEAVE_USER_ID, tenant_user
+from talos.modules.users.application.security import TALOS_USER_ID, tenant_user
 from talos.runtime.base import RuntimeProvider
 from talos.runtime.dependencies import runtime_context
 from talos.runtime.mock import MockRuntime
@@ -72,7 +72,7 @@ def test_registered_skill_updates_keep_current_projection_and_immutable_history(
     )
     runtime = Runtime()
     with (
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         settings_context(settings),
         artifact_store_context(container.artifact_store),
         db_session_factory() as db,

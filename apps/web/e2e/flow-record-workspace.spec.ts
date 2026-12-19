@@ -683,7 +683,7 @@ for (const kind of ['MANUAL', 'AUTOMATIC'] as const) {
     await importDialog.getByRole('button', { name: '确认导入', exact: true }).click();
     await expect(importDialog).toContainText('这不是');
     expect(submitted).toBeUndefined();
-    const config = { format: kind === 'MANUAL' ? 'flowweave.stepwise-record-config' : 'flowweave.continuous-record-config', version: 1, records: [{ name: '导入验收', start_node_key: 'first', ...(kind === 'AUTOMATIC' ? { node_plans: {} } : { initial_configuration: { startup_prompt: '验收提示词', agent_preset: {}, gates: [], input_urls: {} } }) }] };
+    const config = { format: kind === 'MANUAL' ? 'talos.stepwise-record-config' : 'talos.continuous-record-config', version: 1, records: [{ name: '导入验收', start_node_key: 'first', ...(kind === 'AUTOMATIC' ? { node_plans: {} } : { initial_configuration: { startup_prompt: '验收提示词', agent_preset: {}, gates: [], input_urls: {} } }) }] };
     await paste.fill(JSON.stringify(config));
     await importDialog.getByRole('button', { name: '确认导入', exact: true }).click();
     await expect.poll(() => submitted).toEqual(config);

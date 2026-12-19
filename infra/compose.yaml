@@ -1,12 +1,12 @@
 name: flowweave
 x-network-plan: &network-plan
-  # These CIDRs are FlowWeave-owned only. Each deployment environment must set
+  # These CIDRs are Talos-owned only. Each deployment environment must set
   # them in its private environment file after checking routed networks.
-  # Dynamic Runtime allocation adopts FLOWWEAVE_RUNTIME_NETWORK_POOL in FR-368.
-  FLOWWEAVE_CONTROL_NETWORK_SUBNET: ${FLOWWEAVE_CONTROL_NETWORK_SUBNET:?set a non-overlapping FlowWeave control subnet}
-  FLOWWEAVE_DOCKER_CONTROL_NETWORK_SUBNET: ${FLOWWEAVE_DOCKER_CONTROL_NETWORK_SUBNET:?set a non-overlapping FlowWeave Docker-control subnet}
-  FLOWWEAVE_RUNTIME_NETWORK_POOL: ${FLOWWEAVE_RUNTIME_NETWORK_POOL:?set a non-overlapping FlowWeave Runtime pool}
-  FLOWWEAVE_RUNTIME_NETWORK_PREFIX: ${FLOWWEAVE_RUNTIME_NETWORK_PREFIX:?set a FlowWeave Runtime subnet prefix}
+  # Dynamic Runtime allocation adopts TALOS_RUNTIME_NETWORK_POOL in FR-368.
+  TALOS_CONTROL_NETWORK_SUBNET: ${TALOS_CONTROL_NETWORK_SUBNET:-${FLOWWEAVE_CONTROL_NETWORK_SUBNET:?set a non-overlapping Talos control subnet}}
+  TALOS_DOCKER_CONTROL_NETWORK_SUBNET: ${TALOS_DOCKER_CONTROL_NETWORK_SUBNET:-${FLOWWEAVE_DOCKER_CONTROL_NETWORK_SUBNET:?set a non-overlapping Talos Docker-control subnet}}
+  TALOS_RUNTIME_NETWORK_POOL: ${TALOS_RUNTIME_NETWORK_POOL:-${FLOWWEAVE_RUNTIME_NETWORK_POOL:?set a non-overlapping Talos Runtime pool}}
+  TALOS_RUNTIME_NETWORK_PREFIX: ${TALOS_RUNTIME_NETWORK_PREFIX:-${FLOWWEAVE_RUNTIME_NETWORK_PREFIX:?set a Talos Runtime subnet prefix}}
 x-platform-env: &platform-env
   <<: *network-plan
   DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-flowweave}:${POSTGRES_PASSWORD:-flowweave_dev}@postgres:5432/${POSTGRES_DB:-flowweave}
@@ -30,13 +30,13 @@ x-platform-env: &platform-env
   AGENT_WORKSPACE_RUNTIME_MEMORY: ${AGENT_WORKSPACE_RUNTIME_MEMORY:-4g}
   AGENT_WORKSPACE_RUNTIME_CPUS: ${AGENT_WORKSPACE_RUNTIME_CPUS:-3.0}
   OPENHANDS_WORKSPACE_ROOT: /workspaces
-  RUNTIME_HOST_WORKSPACE_ROOT: ${FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT:?set FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT to an absolute workspace path}
+  RUNTIME_HOST_WORKSPACE_ROOT: ${TALOS_RUNTIME_HOST_WORKSPACE_ROOT:-${FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT:?set FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT to an absolute workspace path}}
   IDE_SSH_HOST: ${IDE_SSH_HOST:-}
   IDE_SSH_USER: ${IDE_SSH_USER:-}
   IDE_SSH_PORT: ${IDE_SSH_PORT:-22}
   CREDENTIALS_MASTER_KEY: ${CREDENTIALS_MASTER_KEY:-}
-  FLOWWEAVE_ADMIN_PASSWORD: ${FLOWWEAVE_ADMIN_PASSWORD:-}
-  FLOWWEAVE_USER_PASSWORD: ${FLOWWEAVE_USER_PASSWORD:-}
+  TALOS_ADMIN_PASSWORD: ${TALOS_ADMIN_PASSWORD:-${FLOWWEAVE_ADMIN_PASSWORD:-}}
+  TALOS_USER_PASSWORD: ${TALOS_USER_PASSWORD:-${FLOWWEAVE_USER_PASSWORD:-}}
   AUTH_PROVIDER: ${AUTH_PROVIDER:-local}
   LDAP_URL: ${LDAP_URL:-}
   LDAP_BASE_DN: ${LDAP_BASE_DN:-}
@@ -107,7 +107,7 @@ services:
     volumes:
       - artifacts:/data/artifacts
       - type: bind
-        source: ${FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT:?set FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT to an absolute workspace path}
+        source: ${TALOS_RUNTIME_HOST_WORKSPACE_ROOT:-${FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT:?set FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT to an absolute workspace path}}
         target: /data/workspaces
     restart: "no"
 
@@ -119,7 +119,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-flowweave}
       POSTGRES_USER: ${POSTGRES_USER:-flowweave}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-flowweave_dev}
-    ports: ["${FLOWWEAVE_BIND_ADDRESS:-127.0.0.1}:${POSTGRES_PORT:-55432}:5432"]
+    ports: ["${TALOS_BIND_ADDRESS:-${FLOWWEAVE_BIND_ADDRESS:-127.0.0.1}}:${POSTGRES_PORT:-55432}:5432"]
     volumes: ["postgres-data:/var/lib/postgresql/data"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
@@ -157,7 +157,7 @@ services:
       OPENHANDS_SESSION_API_KEY: ${OPENHANDS_SESSION_API_KEY:-flowweave-internal}
       OPENHANDS_WORKSPACE_ROOT: /workspaces
       FLOW_RUN_RUNTIME_VALIDATION_ROOT: /runtime-storage
-      RUNTIME_HOST_WORKSPACE_ROOT: ${FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT:?set FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT to an absolute workspace path}
+      RUNTIME_HOST_WORKSPACE_ROOT: ${TALOS_RUNTIME_HOST_WORKSPACE_ROOT:-${FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT:?set FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT to an absolute workspace path}}
       # Optional host Maven root. When set, it must include Repository and
       # conf/settings.xml and is re-mounted read-only into dynamic Runtimes.
       MAVEN_SHARED_HOST_ROOT: ${MAVEN_SHARED_HOST_ROOT:-}
@@ -198,7 +198,7 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - type: bind
-        source: ${FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT:?set FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT to an absolute workspace path}
+        source: ${TALOS_RUNTIME_HOST_WORKSPACE_ROOT:-${FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT:?set FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT to an absolute workspace path}}
         target: /runtime-storage
         read_only: true
       # Keep this path identical inside the Provider so it validates the
@@ -252,11 +252,11 @@ services:
       flowweave.runtime-client: "true"
       flowweave.runtime-client-role: "api"
       flowweave.manager-scope: "${SANDBOX_MANAGER_SCOPE:-flowweave-local}"
-    ports: ["${FLOWWEAVE_BIND_ADDRESS:-127.0.0.1}:8080:8080"]
+    ports: ["${TALOS_BIND_ADDRESS:-${FLOWWEAVE_BIND_ADDRESS:-127.0.0.1}}:8080:8080"]
     volumes:
       - artifacts:/data/artifacts
       - type: bind
-        source: ${FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT:?set FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT to an absolute workspace path}
+        source: ${TALOS_RUNTIME_HOST_WORKSPACE_ROOT:-${FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT:?set FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT to an absolute workspace path}}
         target: /data/workspaces
     depends_on:
       migration: { condition: service_completed_successfully }
@@ -301,7 +301,7 @@ services:
     volumes:
       - artifacts:/data/artifacts
       - type: bind
-        source: ${FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT:?set FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT to an absolute workspace path}
+        source: ${TALOS_RUNTIME_HOST_WORKSPACE_ROOT:-${FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT:?set FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT to an absolute workspace path}}
         target: /data/workspaces
     depends_on:
       migration: { condition: service_completed_successfully }
@@ -354,7 +354,7 @@ services:
     volumes:
       - artifacts:/data/artifacts
       - type: bind
-        source: ${FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT:?set FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT to an absolute workspace path}
+        source: ${TALOS_RUNTIME_HOST_WORKSPACE_ROOT:-${FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT:?set FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT to an absolute workspace path}}
         target: /data/workspaces
     depends_on:
       migration: { condition: service_completed_successfully }
@@ -499,7 +499,7 @@ services:
     cpus: "0.5"
     mem_limit: 256m
     pids_limit: 64
-    ports: ["${FLOWWEAVE_BIND_ADDRESS:-127.0.0.1}:5173:80"]
+    ports: ["${TALOS_BIND_ADDRESS:-${FLOWWEAVE_BIND_ADDRESS:-127.0.0.1}}:5173:80"]
     depends_on:
       api: { condition: service_healthy }
       admin-api: { condition: service_healthy }
@@ -515,10 +515,10 @@ networks:
     name: flowweave_control
     ipam:
       config:
-        - subnet: ${FLOWWEAVE_CONTROL_NETWORK_SUBNET:?set a non-overlapping FlowWeave control subnet}
+        - subnet: ${TALOS_CONTROL_NETWORK_SUBNET:-${FLOWWEAVE_CONTROL_NETWORK_SUBNET:?set a non-overlapping Talos control subnet}}
   docker-control:
     name: flowweave_docker_control
     internal: true
     ipam:
       config:
-        - subnet: ${FLOWWEAVE_DOCKER_CONTROL_NETWORK_SUBNET:?set a non-overlapping FlowWeave Docker-control subnet}
+        - subnet: ${TALOS_DOCKER_CONTROL_NETWORK_SUBNET:-${FLOWWEAVE_DOCKER_CONTROL_NETWORK_SUBNET:?set a non-overlapping Talos Docker-control subnet}}

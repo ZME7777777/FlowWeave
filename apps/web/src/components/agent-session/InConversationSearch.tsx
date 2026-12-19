@@ -2,7 +2,7 @@ import { ArrowDown, ArrowUp, LoaderCircle, Search, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { OpenHandsConversationEvent } from '../../types';
 import { conversationSearchPattern, conversationSearchText } from '../conversationSearch';
-import { isFlowWeaveInternalProtocolMessage, isOpenHandsAgentReply } from '../conversationEvents';
+import { isTalosInternalProtocolMessage, isOpenHandsAgentReply } from '../conversationEvents';
 
 interface SearchHit {
   eventId: string;
@@ -17,7 +17,7 @@ function searchableContent(event: OpenHandsConversationEvent): SearchHit | undef
     : event.payload.content;
   if (typeof content !== 'string' || !content.trim()) return undefined;
   if (event.event_type === 'MESSAGE' && (source === 'user' || source === 'human')) {
-    return isFlowWeaveInternalProtocolMessage(content) ? undefined : { eventId: event.id, content };
+    return isTalosInternalProtocolMessage(content) ? undefined : { eventId: event.id, content };
   }
   return event.event_type === 'COMPLETED' || isOpenHandsAgentReply(event)
     ? { eventId: event.id, content }

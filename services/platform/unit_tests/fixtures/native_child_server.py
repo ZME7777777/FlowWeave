@@ -1,8 +1,8 @@
-"""Isolated native server for the opt-in FlowWeave transport test.
+"""Isolated native server for the opt-in Talos transport test.
 
 Run with the four noneditable packages installed from source.lock.json. Only
 LLM completion is controlled unless FLOWWEAVE_NATIVE_REAL_MODEL=1; native tools,
-provenance, routes and persistence are real. No FlowWeave authorization service
+provenance, routes and persistence are real. No Talos authorization service
 is installed in this fixture.
 """
 

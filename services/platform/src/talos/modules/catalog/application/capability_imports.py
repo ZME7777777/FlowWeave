@@ -1539,7 +1539,7 @@ def _validate_hook_matcher(value: str) -> str:
 
     OpenHands treats regex metacharacters as a full-match regex.  The form
     intentionally exposes that exact contract, including ``*`` as the global
-    matcher, rather than inventing a FlowWeave-only glob language.
+    matcher, rather than inventing a Talos-only glob language.
     """
 
     matcher = value.strip() or "*"

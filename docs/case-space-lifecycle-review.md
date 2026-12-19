@@ -36,7 +36,7 @@ Case主工作区，并交付协调暂停／恢复、失败动作重试和打开�
 职责分配：
 
 - 场景 Agent 负责业务判断、资料选择、节点配置、质量复核、重跑与下一步决策。
-- FlowWeave 负责提供可调用的业务工具、校验技术前置条件和权限、持久投递事件、治理资料引用、
+- Talos 负责提供可调用的业务工具、校验技术前置条件和权限、持久投递事件、治理资料引用、
   执行已获授权的动作和记录审计；不能用固定阶段顺序替代 Agent 的业务判断。
 - OpenHands 正式类型、API、工具和事件生命周期承载 Agent 推理与会话执行。
 - 既有 FlowRun 服务负责实际节点执行、快照、门禁、产物和正式验收；不另建流程执行器。
@@ -192,7 +192,7 @@ FAILED 状态；`execute_case_control_plan` 取得返回值后直接把计划设
 
 ## 6. Agent 操作流程的能力范围
 
-这些工具通过 OpenHands 正式 Tool／MCP／Plugin 接入，并调用既有 FlowWeave 业务服务。
+这些工具通过 OpenHands 正式 Tool／MCP／Plugin 接入，并调用既有 Talos 业务服务。
 下表是目标工具职责，不是已经发布的工具名或新私有协议。
 
 | 能力组 | Agent 应可完成的操作 | 平台必须保证 |
@@ -303,7 +303,7 @@ Worker启动与维护只恢复05A已经冻结接收身份的PENDING／HELD来源
 原生注册核对、readiness、追加和run均在提交数据库事务后执行。既有自动接受／阶段推进仍待
 CASE-06／07收敛：阶段或执行已变化的迟到来源会降为审计，尚不宣称完整自主协调链路交付。
 
-## 8. 跨容器资料回流与标准 FlowWeave URL
+## 8. 跨容器资料回流与标准 Talos URL
 
 每个正式节点输出自动成为场景可发现的资料引用，无需用户手动下载再上传，也不依赖
 FlowRun 与场景 Agent 在同一容器或共享同一工作目录。Agent 回复中提及但尚未登记为
@@ -378,17 +378,17 @@ FlowRun 与场景 Agent 在同一容器或共享同一工作目录。Agent 回�
 
 - `apps/web/src/pages/CasesPage.tsx`：路径配置、手动启动、启动会话、详情轮询与操作记录。
 - `apps/web/src/pages/CaseSessionPage.tsx`：协调会话宿主及 Case／binding 对应校验。
-- `services/platform/src/flowweave/modules/agent_sessions/application/schedules.py`：
+- `services/platform/src/talos/modules/agent_sessions/application/schedules.py`：
   Agent定时的新会话bootstrap与配置继承。
-- `services/platform/src/flowweave/modules/runs/presentation/router.py`：标准产物内容读取路由。
-- `services/platform/src/flowweave/modules/cases/application/service.py`：配置、作用域、
+- `services/platform/src/talos/modules/runs/presentation/router.py`：标准产物内容读取路由。
+- `services/platform/src/talos/modules/cases/application/service.py`：配置、作用域、
   模板复制、启动、观察投影、状态回写、plan／decision 与重试。
-- `services/platform/src/flowweave/modules/cases/infrastructure/models.py`、
-  `services/platform/src/flowweave/shared/schemas.py`：阶段、执行绑定及动作契约。
-- `services/platform/src/flowweave/modules/tasks/application/handlers.py`：Worker 实际消费者。
-- `services/platform/src/flowweave/modules/orchestration/application/service.py`：正式事件、
+- `services/platform/src/talos/modules/cases/infrastructure/models.py`、
+  `services/platform/src/talos/shared/schemas.py`：阶段、执行绑定及动作契约。
+- `services/platform/src/talos/modules/tasks/application/handlers.py`：Worker 实际消费者。
+- `services/platform/src/talos/modules/orchestration/application/service.py`：正式事件、
   产物投影、接受节点后的局部推进、模板复制与完成语义。
-- `services/platform/src/flowweave/modules/agent_workspaces/application/work_directories.py`：
+- `services/platform/src/talos/modules/agent_workspaces/application/work_directories.py`：
   case.toml 与 memory.md 软上下文投影。
 
 初次审计的既有 Case 配置和 API 定向回归：37 项通过，1 项失败。失败的

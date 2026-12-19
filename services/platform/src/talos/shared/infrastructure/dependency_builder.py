@@ -236,7 +236,7 @@ def build_dependency_builder(settings: Settings) -> DependencyBuilderPort:
             timeout_seconds=settings.dependency_builder_timeout_seconds,
             cleanup_grace_seconds=settings.sandbox_orphan_grace_seconds,
             storage_size=settings.sandbox_storage_size,
-            network_pool=settings.flowweave_runtime_network_pool,
-            network_prefix=settings.flowweave_runtime_network_prefix,
+            network_pool=settings.talos_runtime_network_pool,
+            network_prefix=settings.talos_runtime_network_prefix,
         )
     raise ValueError("Unsupported dependency builder backend")

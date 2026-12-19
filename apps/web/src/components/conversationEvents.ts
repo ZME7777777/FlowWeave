@@ -5,7 +5,7 @@ const EMPTY_RESPONSE_CORRECTIVE_NUDGE = 'Your last response did not include a fu
 const MESSAGE_CONTEXT_MARKER = /(?:^|\n)---FLOWWEAVE_MESSAGE_CONTEXT_V([2-6]|3)---\n/;
 const INTERNAL_PROTOCOL_MARKER = /^\[FLOWWEAVE_[A-Z0-9_]+\](?:\r?\n|$)/;
 
-export function isFlowWeaveInternalProtocolMessage(value: string): boolean {
+export function isTalosInternalProtocolMessage(value: string): boolean {
   // Node startup requests can append gate/result contracts after their real
   // prompt. Only standalone protocol messages start with the marker.
   return INTERNAL_PROTOCOL_MARKER.test(value.trimStart());
@@ -16,7 +16,7 @@ const LEGACY_CASE_PROMPT = /^你是场景“([\s\S]+?)”的协调 Agent。本�
 
 const APPENDED_PROTOCOL_MARKER = /\n\s*\[FLOWWEAVE_[A-Z0-9_]+\](?:\r?\n|$)/;
 
-export function projectFlowWeaveMessageContext(event: OpenHandsConversationEvent): OpenHandsConversationEvent {
+export function projectTalosMessageContext(event: OpenHandsConversationEvent): OpenHandsConversationEvent {
   const content = event.payload.content;
   if (event.event_type !== 'MESSAGE' || typeof content !== 'string') return event;
   // Startup requests append platform gate/result contracts after the real prompt;
@@ -48,7 +48,7 @@ export function projectFlowWeaveMessageContext(event: OpenHandsConversationEvent
   const displayContent = event.payload.display_content;
   if (
     (source !== 'user' && source !== 'human')
-    || (typeof displayContent === 'string' && !isFlowWeaveMessageContext(displayContent))
+    || (typeof displayContent === 'string' && !isTalosMessageContext(displayContent))
   ) return event;
   try {
     const parsed: unknown = JSON.parse(content.slice((marker.index ?? 0) + marker[0].length));
@@ -117,15 +117,15 @@ export function userMessagePreviewContent(event: OpenHandsConversationEvent): st
   if (event.event_type !== 'MESSAGE') return undefined;
   const source = String(event.payload.source ?? '').toLowerCase();
   if (source !== 'user' && source !== 'human') return undefined;
-  const projected = projectFlowWeaveMessageContext(event);
+  const projected = projectTalosMessageContext(event);
   const content = typeof projected.payload.content === 'string' ? projected.payload.content : '';
-  if (isFlowWeaveInternalProtocolMessage(content)) return undefined;
+  if (isTalosInternalProtocolMessage(content)) return undefined;
   if (projected.payload.goal_followup) return undefined;
   if (typeof projected.payload.display_content === 'string') return projected.payload.display_content;
-  return isFlowWeaveMessageContext(content) ? '' : content;
+  return isTalosMessageContext(content) ? '' : content;
 }
 
-export function isFlowWeaveMessageContext(value: string): boolean {
+export function isTalosMessageContext(value: string): boolean {
   return value.startsWith('FlowWeave message context (JSON):') || MESSAGE_CONTEXT_MARKER.test(value);
 }
 

@@ -589,7 +589,7 @@ def create_case(db: Session, payload: CaseCreateWrite) -> dict[str, Any]:
     return _case_dict(db, item)
 
 
-_CASE_BUNDLE_FORMAT = "flowweave.case-bundle"
+_CASE_BUNDLE_FORMAT = "talos.case-bundle"
 
 
 def _stage_blueprint(stage: CaseStage) -> dict[str, Any]:

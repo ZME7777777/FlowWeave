@@ -14,7 +14,7 @@ down_revision = "0145_tenant_flow_run_numbers"
 branch_labels = None
 depends_on = None
 
-_FLOWWEAVE_USER_ID = "6311561c-06e4-41ad-8afe-aac35cfa83ec"
+_TALOS_USER_ID = "6311561c-06e4-41ad-8afe-aac35cfa83ec"
 _SPECIAL_TABLES = (
     "flow_runs",
     "run_snapshots",
@@ -98,14 +98,14 @@ def upgrade() -> None:
     op.execute(
         sa.text(
             "UPDATE flow_runs SET owner_user_id = :owner WHERE parent_flow_run_id IS NULL"
-        ).bindparams(owner=_FLOWWEAVE_USER_ID)
+        ).bindparams(owner=_TALOS_USER_ID)
     )
     op.execute(
         sa.text(
             "UPDATE run_snapshots AS snapshot SET owner_user_id = :owner "
             "FROM flow_runs AS run "
             "WHERE snapshot.flow_run_id = run.id AND run.parent_flow_run_id IS NULL"
-        ).bindparams(owner=_FLOWWEAVE_USER_ID)
+        ).bindparams(owner=_TALOS_USER_ID)
     )
     for table in ("flow_run_runtime_allocations", "flow_run_runtimes"):
         op.execute(
@@ -115,7 +115,7 @@ def upgrade() -> None:
                 "WHERE runtime.flow_run_id = run.id "
                 "AND runtime.node_attempt_id IS NULL "
                 "AND run.parent_flow_run_id IS NULL"
-            ).bindparams(owner=_FLOWWEAVE_USER_ID)
+            ).bindparams(owner=_TALOS_USER_ID)
         )
     op.execute(
         sa.text(
@@ -125,7 +125,7 @@ def upgrade() -> None:
             "AND runtime.flow_run_id = run.id "
             "AND runtime.node_attempt_id IS NULL "
             "AND run.parent_flow_run_id IS NULL"
-        ).bindparams(owner=_FLOWWEAVE_USER_ID)
+        ).bindparams(owner=_TALOS_USER_ID)
     )
     op.execute(
         sa.text(
@@ -136,7 +136,7 @@ def upgrade() -> None:
             "AND allocation.flow_run_id = run.id "
             "AND allocation.node_attempt_id IS NULL "
             "AND run.parent_flow_run_id IS NULL"
-        ).bindparams(owner=_FLOWWEAVE_USER_ID)
+        ).bindparams(owner=_TALOS_USER_ID)
     )
     op.create_index(
         "uq_flow_run_number",
@@ -155,7 +155,7 @@ def upgrade() -> None:
 
     bypass = "current_setting('flowweave.bypass', true) = 'on'"
     current = "owner_user_id = current_setting('flowweave.user_id', true)"
-    shared_owner = f"owner_user_id = '{_FLOWWEAVE_USER_ID}'"
+    shared_owner = f"owner_user_id = '{_TALOS_USER_ID}'"
     _replace_policy(
         "flow_runs",
         f"{bypass} OR {current} OR ({shared_owner} AND parent_flow_run_id IS NULL)",

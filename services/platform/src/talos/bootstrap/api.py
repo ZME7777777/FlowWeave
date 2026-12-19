@@ -96,7 +96,7 @@ from talos.modules.runs.presentation.router import router as runs_router
 from talos.modules.users.application import service as users
 from talos.modules.users.application.audit import AuditRecord
 from talos.modules.users.application.security import (
-    FLOWWEAVE_USER_ID,
+    TALOS_USER_ID,
     bind_principal,
     reset_principal,
     tenant_user,
@@ -217,7 +217,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         settings_token = bind_settings(container.settings)
         store_token = bind_artifact_store(container.artifact_store)
         try:
-            with tenant_user(FLOWWEAVE_USER_ID):
+            with tenant_user(TALOS_USER_ID):
                 async with container.database.session() as session:
                     await session.run_sync(native_tools.ensure_installed)
                     await session.run_sync(memory_integration.ensure_installed)
@@ -236,8 +236,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await session.run_sync(
                 lambda db: users.ensure_builtin_users(
                     db,
-                    admin_password=configured.flowweave_admin_password,
-                    user_password=configured.flowweave_user_password,
+                    admin_password=configured.talos_admin_password,
+                    user_password=configured.talos_user_password,
                 )
             )
             await session.commit()

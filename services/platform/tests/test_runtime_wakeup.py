@@ -314,7 +314,7 @@ def test_native_completion_after_runtime_failure_reenters_artifact_projection(mo
         ),
     )
 
-    # A historical FlowWeave projection may be absent. The formal FinishAction
+    # A historical Talos projection may be absent. The formal FinishAction
     # still authorizes one new projection; a local audit marker is only a
     # derived idempotency record, never the source of completion truth.
     monkeypatch.setattr(
@@ -1015,7 +1015,7 @@ def test_automatic_repairs_fork_from_the_latest_failed_conversation(monkeypatch)
 
 
 def test_manual_gate_remediation_returns_and_replays_the_target_binding(monkeypatch):
-    """The browser receives a stable FlowWeave binding, never an OpenHands locator."""
+    """The browser receives a stable Talos binding, never an OpenHands locator."""
 
     attempt = SimpleNamespace(
         id="attempt-1",

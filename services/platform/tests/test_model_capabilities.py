@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from talos.modules.model_providers.application import service
 from talos.modules.users.application.security import (
-    FLOWWEAVE_USER_ID,
+    TALOS_USER_ID,
     USER_USER_ID,
     tenant_user,
 )
@@ -15,7 +15,7 @@ def test_global_vision_is_deduplicated_and_used_by_each_provider(
 ):
     providers = []
     for owner, api_client, extra_model in (
-        (FLOWWEAVE_USER_ID, client, "gpt-5.6-terra"),
+        (TALOS_USER_ID, client, "gpt-5.6-terra"),
         (USER_USER_ID, user_client, "vendor/DeepSeek-R1"),
     ):
         result = api_client.post(

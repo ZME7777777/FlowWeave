@@ -641,7 +641,7 @@ export function CasesPage({ onNavigate, sessionRoute }: { onNavigate: (path: str
       const parsed = JSON.parse(await file.text());
       const imported: Array<Case & { copy_report?: { skipped: Array<{ item: string; reason: string }> } }> = [];
       const failures: string[] = [];
-      if (parsed && !Array.isArray(parsed) && parsed.format === 'flowweave.case-bundle') {
+      if (parsed && !Array.isArray(parsed) && ['talos.case-bundle', 'flowweave.case-bundle'].includes(parsed.format)) {
         // Current format: one server-side transaction per Case, same path as "复制".
         for (const entry of parsed.cases as Array<Record<string, unknown>>) {
           try {

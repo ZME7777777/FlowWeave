@@ -33,7 +33,7 @@ export interface SidebarConversationDraft {
 }
 
 function sidebarDraftStorageKey(workspaceId: string, sourceBindingId: string): string {
-  return `flowweave:agent-sidebar-draft:v1:${workspaceId}:${sourceBindingId}`;
+  return `talos:agent-sidebar-draft:v1:${workspaceId}:${sourceBindingId}`;
 }
 
 function readSidebarDraft(workspaceId: string, sourceBindingId: string): SidebarConversationDraft | undefined {

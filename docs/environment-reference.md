@@ -6,7 +6,7 @@
 
 | 变量 | 要求 |
 | --- | --- |
-| `FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT` | Docker daemon 可见的绝对目录。存放持久工作区，不能使用相对路径。 |
+| `TALOS_RUNTIME_HOST_WORKSPACE_ROOT` | Docker daemon 可见的绝对目录。存放持久工作区，不能使用相对路径。 |
 | `SANDBOX_RUNTIME_NETWORK_MODE` | `egress`（需要访问模型/MCP）或 `isolated`（仅访问显式连接的资源）。 |
 | `DOCKER_CONTROLLER_API_KEY` | 至少 32 字符，供 API 调用 Runtime Provider。 |
 | `DOCKER_CONTROLLER_WORKER_API_KEY` | 至少 32 字符，且必须与 API key 不同，供 Worker 调用 Runtime Provider。 |
@@ -18,13 +18,13 @@
 | `POSTGRES_DB` / `POSTGRES_USER` / `POSTGRES_PASSWORD` | PostgreSQL 数据库和账号。局域网共享的开发主机应替换示例密码。 |
 | `CREDENTIALS_MASTER_KEY` | 加密保存的模型服务凭据主密钥；使用真实凭据时必须设置安全随机值。 |
 | `OPENHANDS_SESSION_API_KEY` | Runtime 会话访问密钥；必须替换示例值。 |
-| `FLOWWEAVE_ADMIN_PASSWORD` / `FLOWWEAVE_USER_PASSWORD` | 本地认证账号配置。LDAP 模式仍保留 `flowweave` 超级管理员密码；普通用户由 LDAP 验证。 |
+| `TALOS_ADMIN_PASSWORD` / `TALOS_USER_PASSWORD` | 本地认证账号配置。LDAP 模式仍保留 `flowweave` 超级管理员密码；普通用户由 LDAP 验证。 |
 | `AUTH_PROVIDER` | `local`（默认）或 `ldap`。LDAP 模式下仅本地 `flowweave` 超级管理员可进入用户管理并授权目录用户。 |
 | `LDAP_URL` / `LDAP_BASE_DN` | LDAP 服务地址和搜索根，必须通过受保护的部署配置显式提供，不设私有默认值。生产应优先使用 LDAPS 或启用 StartTLS。 |
 | `LDAP_SEARCH_BIND_DN` / `LDAP_SEARCH_BIND_PASSWORD` | 只读搜索账号。LDAP 模式必填；密码只能存放在受保护的部署 Secret 中。 |
 | `LDAP_USER_SEARCH_FILTER` / `LDAP_USER_LIST_FILTER` | 登录时按 `uid` 搜索的筛选器和用户管理页目录列表筛选器；前者必须包含 `{uid}`。 |
 | `LDAP_START_TLS` / `LDAP_TLS_CA_CERT_FILE` | `ldap://` 默认启用 StartTLS；可配置受信 CA 证书文件。受管内部目录经明确授权可设置 `LDAP_START_TLS=false` 使用明文连接；`ldaps://` 始终使用并校验 TLS。 |
-| `FLOWWEAVE_BIND_ADDRESS` | Compose 暴露服务的绑定地址；默认 `127.0.0.1`。 |
+| `TALOS_BIND_ADDRESS` | Compose 暴露服务的绑定地址；默认 `127.0.0.1`。 |
 | `POSTGRES_PORT` | 宿主机 PostgreSQL 端口；默认 `55432`。 |
 
 密钥只能保存在受权限保护的 `.env` 或受管 Secret Store 中。不要写入 Docker image、Runtime Manifest、Snapshot、工作区、日志或测试夹具。
@@ -85,13 +85,13 @@ API blocking 预算小于 `5` 时没有额外预留空间，工作区仍与 hist
 
 | 变量 | 用途 |
 | --- | --- |
-| `HINDSIGHT_API_URL` | FlowWeave Worker 与经过认证的控制面 API 可访问的内部 Hindsight API 根地址。留空时不进行任何记忆同步、历史回填或记忆库检索。浏览器和 OpenHands Runtime 不得配置或访问此地址。 |
+| `HINDSIGHT_API_URL` | Talos Worker 与经过认证的控制面 API 可访问的内部 Hindsight API 根地址。留空时不进行任何记忆同步、历史回填或记忆库检索。浏览器和 OpenHands Runtime 不得配置或访问此地址。 |
 | `HINDSIGHT_API_KEY` | 可选 Hindsight Gateway 凭据，只能写入受保护 Compose `.env`。 |
 | `HINDSIGHT_SYNC_SECONDS` | Worker 扫描正式会话变更的间隔，默认 `60` 秒，范围 `10`–`3600`。 |
 | `HINDSIGHT_SYNC_BATCH_SIZE` | 每轮最多处理的会话数，默认 `5`，范围 `1`–`50`。 |
 | `HINDSIGHT_IMAGE` | Hindsight 容器镜像。部署时应在受保护 `.env` 固定为经过验证的 tag 或 digest；该服务只在 `hindsight` Compose profile 中启动。 |
 | `HINDSIGHT_API_LLM_PROVIDER` | Hindsight 用于事实抽取与归并的模型提供商。对于 OpenAI 兼容网关使用 `openai`。 |
-| `HINDSIGHT_API_LLM_BASE_URL` | OpenAI 兼容模型网关的 `/v1` 根地址。仅传给 Hindsight 容器，不传给 FlowWeave API、浏览器或 OpenHands Runtime。 |
+| `HINDSIGHT_API_LLM_BASE_URL` | OpenAI 兼容模型网关的 `/v1` 根地址。仅传给 Hindsight 容器，不传给 Talos API、浏览器或 OpenHands Runtime。 |
 | `HINDSIGHT_API_LLM_API_KEY` | Hindsight 专用模型密钥，只能写入受保护 Compose `.env`。 |
 | `HINDSIGHT_API_LLM_MODEL` | Hindsight 使用的模型 ID，例如网关要求的 `hst-llm/gpt-5.6-luna`。 |
 | `HINDSIGHT_API_EMBEDDINGS_PROVIDER` | 记忆语义检索的 embedding 提供商。首版固定为本地 `local`，不需要额外 API Key。 |
@@ -100,13 +100,13 @@ API blocking 预算小于 `5` 时没有额外预留空间，工作区仍与 hist
 | `HINDSIGHT_API_WORKER_ID` | Hindsight 稳定 Worker 身份。容器重启后保持不变，避免处理中任务遗留在旧容器 ID 下。 |
 
 配置 `HINDSIGHT_API_URL` 后，Worker 会从 OpenHands 的正式事件树读取每个未删除会话的完整活动分支，
-再通过 FlowWeave Gateway 写入对应用户独立的 Hindsight bank。仅用户的 Agent Workspace 会话属于个人记忆范围；FlowRun 节点会话是共享执行记录，绝不进入个人记忆。已归档会话同样会回填；尚在创建中的会话先
+再通过 Talos Gateway 写入对应用户独立的 Hindsight bank。仅用户的 Agent Workspace 会话属于个人记忆范围；FlowRun 节点会话是共享执行记录，绝不进入个人记忆。已归档会话同样会回填；尚在创建中的会话先
 建立空水位，首条正式消息出现后自动同步。首次启用时，未建立同步水位的现有会话自动分批回填；同一会话固定
 使用一个 Hindsight `document_id`，成功重试会替换该文档，不会累积重复记忆。
-FlowWeave 只在本地保存同步水位、正式事件身份和正文摘要，不复制会话正文。会话删除时会删除本地同步水位；
+Talos 只在本地保存同步水位、正式事件身份和正文摘要，不复制会话正文。会话删除时会删除本地同步水位；
 Hindsight 文档的保留与删除由后续记忆保留策略处理，不能通过删除本地行假装已清除外部记忆。
 
-Hindsight 容器只加入 FlowWeave 默认 Docker 网络，未发布 `8888` API 端口或 `9999` 控制面端口到宿主机。Worker 和 API 只在该内网中调用它；启用时将
+Hindsight 容器只加入 Talos 默认 Docker 网络，未发布 `8888` API 端口或 `9999` 控制面端口到宿主机。Worker 和 API 只在该内网中调用它；启用时将
 `HINDSIGHT_API_URL` 设为 `http://hindsight:8888`，并以 `docker compose --profile hindsight ... up -d hindsight`
 启动。模型网关必须支持 OpenAI Chat Completions 兼容接口与 JSON Schema 结构化输出。
 

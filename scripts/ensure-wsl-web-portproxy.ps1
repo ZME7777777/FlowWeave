@@ -27,7 +27,7 @@ if ($LASTEXITCODE -ne 0) {
   throw "Failed to configure the Windows port proxy for TCP $listenPort."
 }
 
-$ruleName = 'FlowWeave Web LAN (8088)'
+$ruleName = 'Talos Web LAN (8088)'
 $firewallRule = Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object DisplayName -eq $ruleName | Select-Object -First 1
 if ($firewallRule) {
   $firewallRule | Set-NetFirewallRule -Enabled True -Profile Any -Action Allow
@@ -35,4 +35,4 @@ if ($firewallRule) {
   New-NetFirewallRule -DisplayName $ruleName -Direction Inbound -Protocol TCP -LocalPort $listenPort -Action Allow -Profile Any | Out-Null
 }
 
-Write-Output "FlowWeave Web port proxy: ${listenAddress}:${listenPort} -> ${connectAddress}:${connectPort}"
+Write-Output "Talos Web port proxy: ${listenAddress}:${listenPort} -> ${connectAddress}:${connectPort}"

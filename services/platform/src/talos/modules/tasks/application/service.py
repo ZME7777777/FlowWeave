@@ -8,7 +8,7 @@ from sqlalchemy import exists, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from talos.modules.users.application.security import FLOWWEAVE_USER_ID, current_user_id
+from talos.modules.users.application.security import TALOS_USER_ID, current_user_id
 from talos.shared.models import BackgroundTask, TaskState
 
 
@@ -57,7 +57,7 @@ def enqueue(
     payload: dict[str, Any] | None = None,
     available_at: datetime | None = None,
 ) -> BackgroundTask:
-    owner_user_id = current_user_id(default=FLOWWEAVE_USER_ID)
+    owner_user_id = current_user_id(default=TALOS_USER_ID)
     # Do not use a read-then-insert sequence here. Recovery, API commands and
     # maintenance can concurrently deliver the same idempotency key on
     # separate PostgreSQL transactions; both readers may see no row and the

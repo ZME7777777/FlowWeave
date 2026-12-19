@@ -25,7 +25,7 @@ from talos.modules.tasks.application.service import (
     recover_expired,
     succeed,
 )
-from talos.modules.users.application.security import FLOWWEAVE_USER_ID
+from talos.modules.users.application.security import TALOS_USER_ID
 from talos.shared.models import (
     BackgroundTask,
     EnvironmentVersion,
@@ -160,7 +160,7 @@ def _exhausted_flow_run_provision_task(
         fence_token="33333333-3333-4333-8333-333333333333",
     )
     task = BackgroundTask(
-        owner_user_id=FLOWWEAVE_USER_ID,
+        owner_user_id=TALOS_USER_ID,
         task_type="PROVISION_FLOW_RUN_RUNTIME",
         aggregate_type="FLOW_RUN",
         aggregate_id=run.id,
@@ -229,7 +229,7 @@ def test_exhausted_deterministic_flow_run_provision_is_not_retried(db_session_fa
 def test_exhausted_flow_run_provision_is_not_retried_after_run_deletion(db_session_factory):
     with db_session_factory() as db:
         task = BackgroundTask(
-            owner_user_id=FLOWWEAVE_USER_ID,
+            owner_user_id=TALOS_USER_ID,
             task_type="PROVISION_FLOW_RUN_RUNTIME",
             aggregate_type="FLOW_RUN",
             aggregate_id="11111111-1111-4111-8111-111111111111",

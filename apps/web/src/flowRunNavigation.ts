@@ -23,7 +23,7 @@ export function parseFlowRunPath(path: string): FlowRunLocation | undefined {
 }
 
 export function flowRunLocationFromState(state: unknown): FlowRunLocation | undefined {
-  const source = (state as { flowweaveFlowRun?: Record<string, unknown> } | null)?.flowweaveFlowRun;
+  const source = (state as { talosFlowRun?: Record<string, unknown> } | null)?.talosFlowRun;
   if (typeof source?.runId !== 'string') return undefined;
   const recordId = source.mode === 'AUTOMATIC' ? source.automaticRecordId : source.stepwiseRecordId;
   return {

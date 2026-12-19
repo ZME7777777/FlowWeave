@@ -2269,8 +2269,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             timeout_seconds=configured.dependency_builder_timeout_seconds,
             cleanup_grace_seconds=configured.sandbox_orphan_grace_seconds,
             storage_size=configured.sandbox_storage_size,
-            network_pool=configured.flowweave_runtime_network_pool,
-            network_prefix=configured.flowweave_runtime_network_prefix,
+            network_pool=configured.talos_runtime_network_pool,
+            network_prefix=configured.talos_runtime_network_prefix,
         )
         bundle = await run_build(builder.build, payload.dependencies)
         return {
@@ -2288,8 +2288,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             timeout_seconds=configured.plugin_resolver_timeout_seconds,
             cleanup_grace_seconds=configured.sandbox_orphan_grace_seconds,
             storage_size=configured.sandbox_storage_size,
-            network_pool=configured.flowweave_runtime_network_pool,
-            network_prefix=configured.flowweave_runtime_network_prefix,
+            network_pool=configured.talos_runtime_network_pool,
+            network_prefix=configured.talos_runtime_network_prefix,
         )
         bundle = await run_build(
             resolver.resolve,
@@ -2319,8 +2319,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             timeout_seconds=configured.plugin_resolver_timeout_seconds,
             cleanup_grace_seconds=configured.sandbox_orphan_grace_seconds,
             storage_size=configured.sandbox_storage_size,
-            network_pool=configured.flowweave_runtime_network_pool,
-            network_prefix=configured.flowweave_runtime_network_prefix,
+            network_pool=configured.talos_runtime_network_pool,
+            network_prefix=configured.talos_runtime_network_prefix,
         )
         bundle = await run_build(
             resolver.resolve_marketplace_plugin,
@@ -2352,8 +2352,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             timeout_seconds=configured.plugin_resolver_timeout_seconds,
             cleanup_grace_seconds=configured.sandbox_orphan_grace_seconds,
             storage_size=configured.sandbox_storage_size,
-            network_pool=configured.flowweave_runtime_network_pool,
-            network_prefix=configured.flowweave_runtime_network_prefix,
+            network_pool=configured.talos_runtime_network_pool,
+            network_prefix=configured.talos_runtime_network_prefix,
         )
         return await run_build(
             resolver.list_marketplace,

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { randomId } from '../../api/client';
 
-const LOAD_MESSAGE = 'flowweave-browser-preview-load';
+const LOAD_MESSAGE = 'talos-browser-preview-load';
 const LOAD_TIMEOUT_MS = 25_000;
 type PreviewSnapshot = {
   source: string;

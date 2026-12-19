@@ -1,6 +1,6 @@
 """Fixed OpenHands Runtime facts shared by every Agent session.
 
-These are Runtime capabilities, not configurable FlowWeave policies.  Every
+These are Runtime capabilities, not configurable Talos policies.  Every
 conversation gets this exact tool set and OpenHands' native NeverConfirm mode.
 """
 

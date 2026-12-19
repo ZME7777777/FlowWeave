@@ -28,7 +28,7 @@ from talos.modules.agent_workspaces.infrastructure.models import (
     AgentWorkspaceRuntime,
 )
 from talos.modules.users.application.security import (
-    FLOWWEAVE_USER_ID,
+    TALOS_USER_ID,
     USER_USER_ID,
     tenant_user,
     user_runtime_project_root,
@@ -47,7 +47,7 @@ def graph(settings, db_session_factory):
     runtime = MockRuntime()
     with (
         settings_context(settings),
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         runtime_context(runtime),
         db_session_factory() as db,
     ):
@@ -342,7 +342,7 @@ def test_cleanup_worker_restores_the_job_owner_instead_of_global_bypass(graph):
         select(BackgroundTask).where(BackgroundTask.task_type == "CLEANUP_AGENT_WORK_DIRECTORY")
     )
     with tenant_user(USER_USER_ID), TaskWorker._task_tenant_context(task):
-        assert current_user_id() == FLOWWEAVE_USER_ID
+        assert current_user_id() == TALOS_USER_ID
         directory_deletion.cleanup(g.db, task.aggregate_id, task.payload_json)
 
 

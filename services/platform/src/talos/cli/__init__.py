@@ -1,1 +1,1 @@
-"""Command-line client for a FlowWeave Platform API."""
+"""Command-line client for a Talos Platform API."""

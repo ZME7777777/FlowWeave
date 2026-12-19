@@ -889,7 +889,7 @@ def delete_work_directory(
 ) -> None:
     """Delete a work directory and its conversations.
 
-    With ``delete_files=False`` only the FlowWeave records and the native
+    With ``delete_files=False`` only the Talos records and the native
     OpenHands conversations are removed; every file on disk is left in place.
     """
 

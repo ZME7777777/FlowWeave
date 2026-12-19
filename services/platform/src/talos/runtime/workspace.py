@@ -1598,7 +1598,7 @@ def _materialize_agent_workspace_capability_marketplace(
 ) -> str | None:
     """Create/update the read-only native Marketplace for one Conversation.
 
-    FlowWeave owns the immutable catalog version and its digest verification.
+    Talos owns the immutable catalog version and its digest verification.
     OpenHands owns Plugin/Skill/MCP parsing and runtime activation: every
     dynamic capability becomes a normal Marketplace Plugin entry.
     """

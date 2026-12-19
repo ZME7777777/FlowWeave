@@ -239,8 +239,8 @@ class DockerSandboxProvider:
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self.network_plan = FlowWeaveNetworkPlan(
-            settings.flowweave_runtime_network_pool,
-            settings.flowweave_runtime_network_prefix,
+            settings.talos_runtime_network_pool,
+            settings.talos_runtime_network_prefix,
         )
 
     def require_enabled(self) -> None:
@@ -458,7 +458,7 @@ class DockerSandboxProvider:
         this volume as their HOME, and this short, networkless helper bridges
         those identities without making the Runtime itself root.
 
-        Older FlowWeave releases mounted this same volume directly at
+        Older Talos releases mounted this same volume directly at
         ``/root/.lark-cli``. Their Lark files therefore live at the volume root;
         migrate that recognizable layout into ``~/.lark-cli`` before the volume
         becomes a complete HOME. Files already present in the published image's

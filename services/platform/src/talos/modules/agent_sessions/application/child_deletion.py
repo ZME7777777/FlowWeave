@@ -34,7 +34,7 @@ from talos.modules.agent_workspaces import public as workspace_host
 from talos.modules.agent_workspaces.infrastructure.models import AgentWorkspaceRuntime
 from talos.modules.sandboxes import public as sandboxes
 from talos.modules.tasks.public import Lease, enqueue, lease_is_current
-from talos.modules.users.application.security import FLOWWEAVE_USER_ID, current_user_id
+from talos.modules.users.application.security import TALOS_USER_ID, current_user_id
 from talos.runtime.base import RuntimeHandle
 from talos.runtime.dependencies import get_runtime
 from talos.shared.database import now
@@ -57,7 +57,7 @@ def _conflict() -> DomainError:
 def _task(db: Session, parent_id: str) -> BackgroundTask | None:
     return db.scalar(
         select(BackgroundTask).where(
-            BackgroundTask.owner_user_id == current_user_id(default=FLOWWEAVE_USER_ID),
+            BackgroundTask.owner_user_id == current_user_id(default=TALOS_USER_ID),
             BackgroundTask.task_type == TASK_TYPE,
             BackgroundTask.idempotency_key == f"delete-child-family:{parent_id}",
         )
@@ -125,7 +125,7 @@ def family(
 
 def request(db: Session, parent: AgentConversationBinding) -> dict[str, Any] | None:
     """Called after host authorization and stopped-parent checks, under its row lock."""
-    if parent.owner_user_id != current_user_id(default=FLOWWEAVE_USER_ID):
+    if parent.owner_user_id != current_user_id(default=TALOS_USER_ID):
         raise _conflict()
     task = _task(db, parent.id)
     members = family(db, parent)
@@ -283,7 +283,7 @@ def _job(db: Session, lease: Lease) -> BackgroundTask:
     if (
         task is None
         or task.task_type != TASK_TYPE
-        or task.owner_user_id != current_user_id(default=FLOWWEAVE_USER_ID)
+        or task.owner_user_id != current_user_id(default=TALOS_USER_ID)
         or not lease_is_current(db, lease)
     ):
         raise DomainError("AGENT_CHILD_DELETION_LEASE_LOST", "会话清理任务租约已失效", 409)

@@ -1,4 +1,4 @@
-"""FlowWeave's private gateway to the Hindsight retain API."""
+"""Talos's private gateway to the Hindsight retain API."""
 
 from __future__ import annotations
 
@@ -61,7 +61,7 @@ def retain(settings: Settings, document: HindsightDocument) -> None:
 
     item: dict[str, object] = {
         "content": document.content,
-        "context": "FlowWeave user conversation. Speaker labels identify the user and assistant.",
+        "context": "Talos user conversation. Speaker labels identify the user and assistant.",
         "document_id": document.document_id,
         "metadata": document.metadata,
         "tags": list(document.tags),

@@ -8,7 +8,7 @@
   <rect width="1600" height="1080" fill="#edf3ef"/>
   <rect width="1600" height="70" fill="#10261c"/>
   <rect x="42" y="18" width="34" height="34" rx="9" fill="#d5f64a"/><text x="59" y="42" text-anchor="middle" class="t" font-size="20" font-weight="700">F</text>
-  <text x="92" y="42" class="white" font-family="Arial" font-size="24" font-weight="700">FlowWeave</text><text x="274" y="41" fill="#b7c8bd" font-family="Arial" font-size="13">Node assets  /  Edit node asset</text>
+  <text x="92" y="42" class="white" font-family="Arial" font-size="24" font-weight="700">Talos</text><text x="274" y="41" fill="#b7c8bd" font-family="Arial" font-size="13">Node assets  /  Edit node asset</text>
   <text x="1456" y="42" fill="#d5e1da" font-family="Arial" font-size="13">flowweave</text><rect x="1416" y="21" width="28" height="28" rx="7" fill="#315640"/><text x="1430" y="40" text-anchor="middle" fill="#d5f64a" font-family="Arial" font-size="14" font-weight="700">F</text>
   <text x="48" y="112" class="green mono" font-size="11" font-weight="700">NODE ASSET</text><text x="48" y="148" class="t title">Edit node asset</text><text x="48" y="174" class="muted" font-family="Arial" font-size="13">One editing surface for basic setup, context, inputs and outputs.</text>
   <rect x="1360" y="113" width="192" height="36" rx="7" fill="#f8fcf9" stroke="#c2d7c9"/><circle cx="1381" cy="131" r="5" fill="#54a36b"/><text x="1395" y="136" class="green" font-family="Arial" font-size="12">Draft autosaved</text>

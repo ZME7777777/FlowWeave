@@ -218,7 +218,7 @@ def runtime_provider(
         headers = {
             "originator": "codex_cli_rs",
             "OpenAI-Beta": "responses=experimental",
-            "User-Agent": "FlowWeave/OpenHands",
+            "User-Agent": "Talos/OpenHands",
         }
         if credentials.account_id:
             headers["chatgpt-account-id"] = credentials.account_id

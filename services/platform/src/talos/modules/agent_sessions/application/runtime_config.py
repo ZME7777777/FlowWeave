@@ -100,7 +100,7 @@ _SHANGHAI = ZoneInfo("Asia/Shanghai")
 # Event-count pressure is a complementary native guard for many small Tool
 # events; token pressure remains governed by ``NATIVE_CONDENSER_MAX_TOKENS``.
 CONDENSER_MAX_EVENTS = 500
-# FlowWeave presents a stable product context window, independent from a
+# Talos presents a stable product context window, independent from a
 # provider's larger physical input window.  Reserve the remaining 20% for the
 # native OpenHands summarization request and its response.
 CONTEXT_WINDOW_TOKENS = 512_000

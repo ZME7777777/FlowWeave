@@ -1,6 +1,6 @@
 # 受限会话历史 MCP（FR-659–FR-663）
 
-FlowWeave 提供只读历史服务；OpenHands 使用其正式远程 MCP 机制调用服务，无须修改
+Talos 提供只读历史服务；OpenHands 使用其正式远程 MCP 机制调用服务，无须修改
 OpenHands 源码。当前已实现授权、分页和长正文读取，并验证固定 SDK 的原生加载／恢复；
 已接入拖拽整会话引用：发送时只携带服务端来源元数据，经原生 MCP 按需查询历史。
 FR-664 已完成独立真实 PostgreSQL 与实际固定 Runtime 镜像验收；FR-665 记录合并发布，
@@ -144,7 +144,7 @@ fence。每用户每分钟最多 60 次 MCP 请求；响应不缓存，审计记
 没有修改该源码、lock 或镜像。`openhands-sdk/openhands/sdk/mcp/config.py` 定义正式
 `MCPBearerAuthCredential` 和 SecretStr serializer；`openhands-agent-server/openhands/agent_server/models.py`
 中的 `UpdateConversationRequest` 只更新 title／tags，不能通过它替换 MCP 配置。
-现有 FlowWeave 能力热加载调用正式 `load_plugin`，后续应沿这条受治理链验证认证与加载。
+现有 Talos 能力热加载调用正式 `load_plugin`，后续应沿这条受治理链验证认证与加载。
 
 FR-660 在 `.tmp/` 中从固定 commit 和 frozen lock 建立隔离 SDK `1.54.0` 环境；
 探针 `infra/openhands/reference_history_check.py` 验证 vendor 归档 SHA-256、安装版本及

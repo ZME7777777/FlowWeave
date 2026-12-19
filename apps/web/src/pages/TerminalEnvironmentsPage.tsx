@@ -153,7 +153,7 @@ function TerminalPanel({ session, visible, publishError, onClose, onUnavailable,
         setConnected(false);
         if (disposed || event.code === 1000) return;
         if (event.code === 4401) {
-          window.dispatchEvent(new Event('flowweave:auth-required'));
+          window.dispatchEvent(new Event('talos:auth-required'));
           return;
         }
         if (event.code === 4404 || event.code === 4409) {

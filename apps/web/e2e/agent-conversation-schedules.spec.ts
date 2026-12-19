@@ -224,7 +224,7 @@ test('personal assistant companion is a movable page overlay', async ({ page }) 
   const after = await companion.boundingBox();
   expect(after?.x).toBeLessThan(before.x);
   expect(after?.y).toBeLessThan(before.y);
-  await expect.poll(() => page.evaluate(() => window.localStorage.getItem('flowweave.personal-assistant.avatar-position.v1'))).not.toBeNull();
+  await expect.poll(() => page.evaluate(() => window.localStorage.getItem('talos.personal-assistant.avatar-position.v1'))).not.toBeNull();
 });
 
 test('personal assistant conversations expose a confirmed delete action', async ({ page }) => {
@@ -257,7 +257,7 @@ test('sending a restored draft reads its authorized image and sends it inline', 
   const text = { filename: '说明.txt', mime_type: 'text/plain', byte_size: 4, path: '/runtime/workspace/project/.uploads/scheduled-conversation--notes.txt' };
   await page.evaluate(({ image, text }) => {
     localStorage.setItem(
-      'flowweave:agent-conversation-composer-draft:v2:agent-workspace:schedule-workspace:scheduled-conversation',
+      'talos:agent-conversation-composer-draft:v2:agent-workspace:schedule-workspace:scheduled-conversation',
       JSON.stringify({ content: '分析截图', attachments: [image, text], references: [], annotations: [] }),
     );
   }, { image, text });
@@ -374,7 +374,7 @@ test('refresh resolves an in-flight submission from the server fence instead of 
   await expect(input).toHaveValue('后续草稿');
   await expect(page.getByRole('alert').filter({ hasText: '已恢复上次未确认发送的消息' })).toHaveCount(0);
   expect(posts).toBe(1);
-  const key = 'flowweave:agent-conversation-composer-draft:v2:agent-workspace:schedule-workspace:scheduled-conversation';
+  const key = 'talos:agent-conversation-composer-draft:v2:agent-workspace:schedule-workspace:scheduled-conversation';
   const snapshot = await page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '{}'), key);
   expect(snapshot.submissions ?? []).toHaveLength(0);
 });
@@ -403,7 +403,7 @@ test('a duplicate submission already delivered is claimed instead of reported as
 test('submission recovery restores complete context and isolates another conversation', async ({ page }) => {
   await openWorkspace(page, [], true);
   await page.goto('/agent/conversations/scheduled-conversation');
-  const key = 'flowweave:agent-conversation-composer-draft:v2:agent-workspace:schedule-workspace:scheduled-conversation';
+  const key = 'talos:agent-conversation-composer-draft:v2:agent-workspace:schedule-workspace:scheduled-conversation';
   // Seed the same durable snapshot written synchronously before a POST, with
   // server-authorized file metadata instead of a browser File object.
   await page.evaluate(({ key }) => localStorage.setItem(key, JSON.stringify({
@@ -468,7 +468,7 @@ for (const running of [false, true]) {
     await input.blur();
     confirm?.();
     await expect.poll(() => page.evaluate(() => Object.entries(localStorage)
-      .filter(([key]) => key.startsWith('flowweave:agent-conversation-composer-draft:'))
+      .filter(([key]) => key.startsWith('talos:agent-conversation-composer-draft:'))
       .flatMap(([, value]) => JSON.parse(value).submissions ?? []).length)).toBe(0);
     await page.reload();
     await expect(input).toHaveValue('下一条消息的草稿');
@@ -498,7 +498,7 @@ test('submission recovery storage failure leaves the input intact and prevents d
   await page.evaluate(() => {
     const original = Storage.prototype.setItem;
     Storage.prototype.setItem = function(key, value) {
-      if (key.startsWith('flowweave:agent-conversation-composer-draft:') && JSON.parse(value).submissions?.length) {
+      if (key.startsWith('talos:agent-conversation-composer-draft:') && JSON.parse(value).submissions?.length) {
         throw new DOMException('Quota exceeded', 'QuotaExceededError');
       }
       return original.call(this, key, value);
@@ -534,7 +534,7 @@ test('first submission persists its bootstrap identity before a refresh interrup
   await input.press('Enter');
   await expect.poll(() => identities.length).toBe(1);
   await expect(input).toHaveValue('');
-  expect(await page.evaluate(() => sessionStorage.getItem('flowweave.agent.bootstrap-recovery.v1'))).not.toBeNull();
+  expect(await page.evaluate(() => sessionStorage.getItem('talos.agent.bootstrap-recovery.v1'))).not.toBeNull();
   await page.reload();
   release?.();
   await expect.poll(() => identities.length).toBe(2);
@@ -542,7 +542,7 @@ test('first submission persists its bootstrap identity before a refresh interrup
   expect(identities[1]).toBe(identities[0]);
   await expect(page).toHaveURL(new RegExp(`/agent/conversations/${identities[0]}$`));
   await expect(input).toHaveValue('');
-  expect(await page.evaluate(() => sessionStorage.getItem('flowweave.agent.bootstrap-recovery.v1'))).toBeNull();
+  expect(await page.evaluate(() => sessionStorage.getItem('talos.agent.bootstrap-recovery.v1'))).toBeNull();
 });
 
 
@@ -607,7 +607,7 @@ test('fresh navigation opens case space and creates a scenario after the branch 
     }
     return json(route, cases);
   });
-  await page.evaluate(() => localStorage.removeItem('flowweave-workbench'));
+  await page.evaluate(() => localStorage.removeItem('talos-workbench'));
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('button', { name: '场景空间', exact: true })).toHaveAttribute('class', /active/);
   await expect(page.locator('.scenario-side-head')).toContainText('场景列表');
@@ -1720,7 +1720,7 @@ test('clicking a conversation keeps the sidebar list at its current position', a
 
 test('workspace and pinned collapse preferences survive reopening with independent scopes', async ({ page }) => {
   await openWorkspace(page, [], true);
-  const preferenceKey = 'flowweave:sidebar-collapse:v1:schedule-user:agent-workspace:schedule-workspace';
+  const preferenceKey = 'talos:sidebar-collapse:v1:schedule-user:agent-workspace:schedule-workspace';
   await page.route('**/api/v1/agent-workspaces/schedule-workspace/pinned-conversations', route => json(route, [{
     id: 'pinned-conversation', display_title: '置顶的测试会话', title_state: 'MANUAL', lifecycle: 'ACTIVE', pinned: true,
     execution_status: 'idle', streaming_callback_ready: true, write_available: true, created_at: now, updated_at: now,
@@ -1749,7 +1749,7 @@ test('workspace and pinned collapse preferences survive reopening with independe
 });
 
 
-const pinnedOrderPreferenceKey = 'flowweave:pinned-conversation-order:v1:schedule-user:agent-workspace:schedule-workspace';
+const pinnedOrderPreferenceKey = 'talos:pinned-conversation-order:v1:schedule-user:agent-workspace:schedule-workspace';
 
 async function mockPinnedSidebar(page: Page) {
   await openWorkspace(page);
@@ -1921,7 +1921,7 @@ test('pinned order tolerates stale duplicate ids, corrupt storage and unavailabl
   await page.evaluate(() => {
     const original = Storage.prototype.setItem;
     Storage.prototype.setItem = function(key, value) {
-      if (key.startsWith('flowweave:pinned-conversation-order:')) throw new DOMException('Blocked', 'SecurityError');
+      if (key.startsWith('talos:pinned-conversation-order:')) throw new DOMException('Blocked', 'SecurityError');
       return original.call(this, key, value);
     };
   });
@@ -3037,7 +3037,7 @@ for (const initiallyOpen of [true, false]) {
     await page.goto('/agent/conversations/scheduled-conversation');
     const card = page.locator('.agent-workspace-summary');
     if (!initiallyOpen) await page.getByRole('button', { name: '隐藏悬浮信息卡', exact: true }).click();
-    const preference = () => page.evaluate(() => localStorage.getItem('flowweave:environment-card-open') !== 'false');
+    const preference = () => page.evaluate(() => localStorage.getItem('talos:environment-card-open') !== 'false');
     const expectRestored = async () => {
       await expect(card).toHaveAttribute('aria-hidden', String(!initiallyOpen));
       if (initiallyOpen) await expect(card).toBeVisible(); else await expect(card).toBeHidden();
@@ -3079,7 +3079,7 @@ for (const initiallyOpen of [true, false]) {
       await expect(card).toHaveAttribute('aria-hidden', String(!visible));
       if (visible) await expect(card).toBeVisible(); else await expect(card).toBeHidden();
       await expect(page.getByRole('button', { name: visible ? '隐藏悬浮信息卡' : '显示悬浮信息卡', exact: true }).first()).toHaveAttribute('aria-pressed', String(visible));
-      expect(await page.evaluate(() => localStorage.getItem('flowweave:environment-card-open') !== 'false')).toBe(initiallyOpen);
+      expect(await page.evaluate(() => localStorage.getItem('talos:environment-card-open') !== 'false')).toBe(initiallyOpen);
     };
     for (const close of ['last-tab', 'panel', 'fullscreen']) {
       await page.getByRole('button', { name: '新建工作区页签', exact: true }).first().click();
@@ -3918,7 +3918,7 @@ test('tool boundaries follow available space and small boundary movements keep t
 test('tool drag settles hidden on release and capture or focus ending', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1080 });
   await openWorkspace(page);
-  await page.evaluate(() => localStorage.setItem('flowweave:environment-card-open', 'false'));
+  await page.evaluate(() => localStorage.setItem('talos:environment-card-open', 'false'));
   await page.goto('/agent/conversations/scheduled-conversation');
   const composer = page.getByRole('textbox', { name: '发送 Agent 消息' });
   await composer.fill('松手后保持隐藏');
@@ -4293,8 +4293,8 @@ test('Runtime browser loading covers delayed module rendering and rejects unrela
   await iframe.evaluate(element=>{
     const iframe=element as HTMLIFrameElement;
     const id=iframe.srcdoc.match(/const id="([^"]+)"/)?.[1];
-    window.dispatchEvent(new MessageEvent('message',{origin:'null',source:window,data:{kind:'flowweave-browser-preview-load',id,phase:'ready'}}));
-    window.dispatchEvent(new MessageEvent('message',{origin:'null',source:iframe.contentWindow,data:{kind:'flowweave-browser-preview-load',id:'wrong-load',phase:'ready'}}));
+    window.dispatchEvent(new MessageEvent('message',{origin:'null',source:window,data:{kind:'talos-browser-preview-load',id,phase:'ready'}}));
+    window.dispatchEvent(new MessageEvent('message',{origin:'null',source:iframe.contentWindow,data:{kind:'talos-browser-preview-load',id:'wrong-load',phase:'ready'}}));
   });
   await expect(loading).toBeVisible();
   await page.screenshot({path:path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../.tmp/fr631-loading.png')});
@@ -5814,8 +5814,8 @@ test('queued message previews distinguish references from attachments', async ({
   await page.evaluate(() => {
     const queueScope = 'schedule-workspace:scheduled-conversation';
     const emptyMessage = { scope: 'scheduled-conversation', content: '', items: [], references: [], annotations: [], deliveryState: 'queued' };
-    localStorage.setItem(`flowweave.agent.queue-mode.v1:${queueScope}`, 'disabled');
-    localStorage.setItem(`flowweave.agent.message-queue.v1:${queueScope}`, JSON.stringify([
+    localStorage.setItem(`talos.agent.queue-mode.v1:${queueScope}`, 'disabled');
+    localStorage.setItem(`talos.agent.message-queue.v1:${queueScope}`, JSON.stringify([
       {
         ...emptyMessage, id: 'conversation-selection',
         annotations: [{ id: 'quote', anchor_kind: 'CONVERSATION_TEXT', anchor: { event_id: 'quoted-event', quote: '选中的会话文本' }, comment: '' }],
@@ -5846,8 +5846,8 @@ test('queued message previews distinguish references from attachments', async ({
 test('queued message action popover preserves upward placement outside dismissal and editing', async ({ page }) => {
   await openWorkspace(page);
   await page.evaluate(() => {
-    localStorage.setItem('flowweave.agent.message-queue.v1:schedule-workspace:scheduled-conversation', JSON.stringify([{ id: 'edge-message', scope: 'scheduled-conversation', content: '边界排队消息', items: [], references: [], annotations: [], deliveryState: 'queued' }]));
-    localStorage.setItem('flowweave.agent.queue-mode.v1:schedule-workspace:scheduled-conversation', 'disabled');
+    localStorage.setItem('talos.agent.message-queue.v1:schedule-workspace:scheduled-conversation', JSON.stringify([{ id: 'edge-message', scope: 'scheduled-conversation', content: '边界排队消息', items: [], references: [], annotations: [], deliveryState: 'queued' }]));
+    localStorage.setItem('talos.agent.queue-mode.v1:schedule-workspace:scheduled-conversation', 'disabled');
   });
   await page.goto('/agent/conversations/scheduled-conversation');
   const trigger = page.getByRole('button', { name: '更多排队消息操作 1', exact: true });

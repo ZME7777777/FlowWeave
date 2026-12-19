@@ -365,7 +365,7 @@ class ProviderModelWrite(ApiModel):
     model_name: str = Field(min_length=1, max_length=240)
     enabled: bool = True
     is_default: bool = False
-    # ``None`` = automatic: FlowWeave derives the protocol from the model name.
+    # ``None`` = automatic: Talos derives the protocol from the model name.
     protocol: Literal["CHAT_COMPLETIONS", "RESPONSES", "ANTHROPIC"] | None = None
 
 
@@ -804,7 +804,7 @@ class AutomaticRecordConfigWrite(ApiModel):
 class AutomaticRecordConfigImportWrite(ApiModel):
     """Versioned JSON document used to import continuous-record configuration."""
 
-    format: Literal["flowweave.continuous-record-config"]
+    format: Literal["talos.continuous-record-config", "flowweave.continuous-record-config"]
     version: Literal[1]
     exported_at: str | None = Field(default=None, max_length=64)
     source: dict[str, str] | None = None
@@ -866,7 +866,7 @@ class StepwiseRecordConfigWrite(ApiModel):
 class StepwiseRecordConfigImportWrite(ApiModel):
     """Versioned JSON document used to import stepwise configuration."""
 
-    format: Literal["flowweave.stepwise-record-config"]
+    format: Literal["talos.stepwise-record-config", "flowweave.stepwise-record-config"]
     version: Literal[1]
     exported_at: str | None = Field(default=None, max_length=64)
     source: dict[str, str] | None = None
@@ -1003,7 +1003,7 @@ class CaseBundleEntryWrite(ApiModel):
 class CaseBundleImportWrite(ApiModel):
     """Versioned document produced by ``POST /cases/export``."""
 
-    format: Literal["flowweave.case-bundle"]
+    format: Literal["talos.case-bundle", "flowweave.case-bundle"]
     version: Literal[1]
     exported_at: str | None = Field(default=None, max_length=64)
     cases: list[CaseBundleEntryWrite] = Field(min_length=1, max_length=50)
@@ -1376,7 +1376,7 @@ class CapabilityValidateWrite(ApiModel):
     hook_scripts: list[HookScriptWrite] = Field(default_factory=_empty_hook_scripts, max_length=20)
     # Hook v2 is deliberately a small product form, rather than an exposed
     # OpenHands hooks.json editor. The uploaded file is either a prompt or a
-    # shell script; FlowWeave compiles the remaining native HookConfig fields.
+    # shell script; Talos compiles the remaining native HookConfig fields.
     hook_name: str | None = Field(default=None, max_length=200)
     hook_description: str | None = Field(default=None, max_length=2000)
     hook_event: (

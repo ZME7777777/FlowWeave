@@ -11,7 +11,7 @@ from talos.modules.credentials.infrastructure.models import WebsiteCredential
 from talos.modules.runs.infrastructure.models import FlowRun
 from talos.modules.users.application.ldap import LdapIdentity
 from talos.modules.users.application.security import (
-    FLOWWEAVE_USER_ID,
+    TALOS_USER_ID,
     USER_USER_ID,
     tenant_user,
 )
@@ -29,7 +29,7 @@ def test_business_api_requires_login(anonymous_client):
 def test_login_me_and_logout(anonymous_client, settings):
     rejected = anonymous_client.post(
         "/api/v1/auth/login",
-        json={"username": "flowweave", "password": "incorrect-password"},
+        json={"username": "talos", "password": "incorrect-password"},
     )
     assert rejected.status_code == 401
     assert rejected.json()["error"]["code"] == "AUTHENTICATION_FAILED"
@@ -37,14 +37,14 @@ def test_login_me_and_logout(anonymous_client, settings):
     logged_in = anonymous_client.post(
         "/api/v1/auth/login",
         json={
-            "username": "flowweave",
-            "password": settings.flowweave_admin_password,
+            "username": "talos",
+            "password": settings.talos_admin_password,
         },
     )
     assert logged_in.status_code == 200
     assert logged_in.json() == {
         "id": "00000000-0000-0000-0000-000000000001",
-        "username": "flowweave",
+        "username": "talos",
         "role": "SUPER_ADMIN",
         "is_super_admin": True,
     }
@@ -60,7 +60,7 @@ def test_login_session_is_long_lived(anonymous_client, db_session_factory, setti
 
     logged_in = anonymous_client.post(
         "/api/v1/auth/login",
-        json={"username": "flowweave", "password": settings.flowweave_admin_password},
+        json={"username": "talos", "password": settings.talos_admin_password},
     )
 
     assert logged_in.status_code == 200
@@ -78,21 +78,21 @@ def test_builtin_password_rotation_revokes_existing_sessions(db_session_factory,
     with db_session_factory() as db:
         service.ensure_builtin_users(
             db,
-            admin_password=settings.flowweave_admin_password,
-            user_password=settings.flowweave_user_password,
+            admin_password=settings.talos_admin_password,
+            user_password=settings.talos_user_password,
         )
-        existing = service.login(db, "flowweave", settings.flowweave_admin_password)
+        existing = service.login(db, "talos", settings.talos_admin_password)
         service.ensure_builtin_users(
             db,
             admin_password=rotated_password,
-            user_password=settings.flowweave_user_password,
+            user_password=settings.talos_user_password,
         )
 
         assert service.authenticate(db, existing.token) is None
         with pytest.raises(DomainError, match="用户名或密码错误"):
-            service.login(db, "flowweave", settings.flowweave_admin_password)
+            service.login(db, "talos", settings.talos_admin_password)
         assert (
-            service.login(db, "flowweave", rotated_password).principal.user_id == FLOWWEAVE_USER_ID
+            service.login(db, "talos", rotated_password).principal.user_id == TALOS_USER_ID
         )
 
 
@@ -132,7 +132,7 @@ def test_ldap_user_management_requires_super_admin(settings):
     with TestClient(create_app(settings)) as ordinary_client:
         ordinary_login = ordinary_client.post(
             "/api/v1/auth/login",
-            json={"username": "user", "password": settings.flowweave_user_password},
+            json={"username": "user", "password": settings.talos_user_password},
         )
         assert ordinary_login.status_code == 200
         forbidden = ordinary_client.get("/api/v1/auth/ldap-users")
@@ -154,7 +154,7 @@ def test_business_resources_are_shared_between_users(client, user_client):
 
 def test_credentials_are_private_and_top_level_flow_runs_are_shared(db_session_factory):
     with db_session_factory() as db:
-        with tenant_user(FLOWWEAVE_USER_ID):
+        with tenant_user(TALOS_USER_ID):
             credential = WebsiteCredential(
                 name="admin-token",
                 target_host="example.com",
@@ -187,13 +187,13 @@ def test_credentials_are_private_and_top_level_flow_runs_are_shared(db_session_f
                         encrypted_username=None,
                         encrypted_secret=b"encrypted",
                         secret_hint="ened",
-                        owner_user_id=FLOWWEAVE_USER_ID,
+                        owner_user_id=TALOS_USER_ID,
                     )
                 )
                 db.flush()
             db.rollback()
 
-        with tenant_user(FLOWWEAVE_USER_ID):
+        with tenant_user(TALOS_USER_ID):
             assert [item.id for item in db.scalars(select(WebsiteCredential))] == [credential.id]
             assert [item.id for item in db.scalars(select(FlowRun))] == [run.id]
 

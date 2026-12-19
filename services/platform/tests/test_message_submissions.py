@@ -13,7 +13,7 @@ from talos.modules.agent_sessions.infrastructure.models import (
     AgentMessageSubmission,
 )
 from talos.modules.users.application.security import (
-    FLOWWEAVE_USER_ID,
+    TALOS_USER_ID,
     Principal,
     bind_principal,
     reset_principal,
@@ -24,7 +24,7 @@ from talos.shared.errors import DomainError
 
 @pytest.fixture
 def submission_scope(db_session_factory):
-    token = bind_principal(Principal(FLOWWEAVE_USER_ID, "flowweave", "USER", True))
+    token = bind_principal(Principal(TALOS_USER_ID, "flowweave", "USER", True))
     identity = str(uuid4())
     with db_session_factory() as db:
         db.add(

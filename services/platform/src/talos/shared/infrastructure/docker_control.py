@@ -18,12 +18,12 @@ class DockerControlError(RuntimeError):
 
 
 class DockerOwnershipError(DockerControlError):
-    """The selected container is not owned by the expected FlowWeave resource."""
+    """The selected container is not owned by the expected Talos resource."""
 
 
 @dataclass(frozen=True, slots=True)
 class FlowWeaveNetworkPlan:
-    """Allocate bounded FlowWeave-only subnets without using Docker defaults."""
+    """Allocate bounded Talos-only subnets without using Docker defaults."""
 
     pool: IPv4Network
     prefix: int

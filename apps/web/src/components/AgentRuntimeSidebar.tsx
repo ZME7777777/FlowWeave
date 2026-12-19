@@ -121,7 +121,7 @@ export function RuntimeTerminal({ runId, conversationId, standalone = false }: R
         if (socket === current) socket = null;
         if (disposed || event.code === 1000) return;
         if (event.code === 4401) {
-          window.dispatchEvent(new Event('flowweave:auth-required'));
+          window.dispatchEvent(new Event('talos:auth-required'));
           return;
         }
         attempts += 1;
@@ -174,7 +174,7 @@ function openStandaloneTerminal(runId: string, conversationId: string) {
   url.hash = '';
   url.searchParams.set('terminalRun', runId);
   url.searchParams.set('terminalConversation', conversationId);
-  window.open(url, `flowweave-terminal-${conversationId}`, 'popup=yes,width=1280,height=820');
+  window.open(url, `talos-terminal-${conversationId}`, 'popup=yes,width=1280,height=820');
 }
 
 export function StandaloneAgentTerminal({ runId, runName, conversationId }: { runId: string; runName?: string | null; conversationId?: string | null }) {

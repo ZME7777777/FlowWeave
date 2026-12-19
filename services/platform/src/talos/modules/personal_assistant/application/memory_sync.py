@@ -1,9 +1,9 @@
 """Resumable synchronization of formal OpenHands messages into Hindsight.
 
-Hindsight never pulls from OpenHands.  FlowWeave first authorizes and reads a
+Hindsight never pulls from OpenHands.  Talos first authorizes and reads a
 conversation through the established Runtime adapter, then sends a derived
 document through its private Hindsight gateway.  This keeps both Runtime
-credentials and tenant authorization inside FlowWeave.
+credentials and tenant authorization inside Talos.
 """
 
 from __future__ import annotations

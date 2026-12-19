@@ -14,7 +14,7 @@ _current_runtime: ContextVar[RuntimePort | None] = ContextVar(
 def get_runtime() -> RuntimePort:
     runtime = _current_runtime.get()
     if runtime is None:
-        raise RuntimeError("Runtime is not bound to the current FlowWeave context")
+        raise RuntimeError("Runtime is not bound to the current Talos context")
     return runtime
 
 

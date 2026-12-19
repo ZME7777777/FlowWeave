@@ -1,6 +1,6 @@
 """Governed OpenHands Runtime image capability selections.
 
-The OpenHands Docker builder accepts a free-form build argument.  FlowWeave
+The OpenHands Docker builder accepts a free-form build argument.  Talos
 never exposes that argument: it freezes this small product allowlist onto an
 Environment Version before image construction.
 """

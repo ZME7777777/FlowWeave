@@ -1,5 +1,5 @@
 <h3>流程图：节点、端口与边界</h3>
-<p>实线表示 FlowWeave 的控制与 Artifact 流转；虚线表示节点写入或读取的外部事实源。三个节点处理整张应用表，应用内循环由既有 Skill 的批量模式完成。</p>
+<p>实线表示 Talos 的控制与 Artifact 流转；虚线表示节点写入或读取的外部事实源。三个节点处理整张应用表，应用内循环由既有 Skill 的批量模式完成。</p>
 <whiteboard type="mermaid">
 flowchart TB
     input["运行时输入\napplication_sheet · URL\nbatch_options.md · FILE"]

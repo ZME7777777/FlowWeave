@@ -35,7 +35,7 @@ class NativeChildResolution(BaseModel):
 
 
 class NativeChildStaticSecret(BaseModel):
-    """FlowWeave only needs native StaticSecret sources for binding credentials."""
+    """Talos only needs native StaticSecret sources for binding credentials."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 

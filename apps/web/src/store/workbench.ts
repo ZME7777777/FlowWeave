@@ -2,7 +2,7 @@ import { create } from 'zustand';
 import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
 import type { ViewName } from '../types';
 
-const STORAGE_KEY = 'flowweave-workbench';
+const STORAGE_KEY = 'talos-workbench';
 const STORAGE_VERSION = 4;
 const VIEWS = new Set<ViewName>(['response-spaces','nodes', 'capabilities', 'environments', 'credentials', 'models', 'personal-assistant', 'model-capabilities', 'ldap-users', 'conversation-management', 'flows', 'runs', 'cases', 'schedules', 'workbench', 'agent-workbench']);
 

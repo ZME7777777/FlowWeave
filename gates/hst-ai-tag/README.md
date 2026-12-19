@@ -2,7 +2,7 @@
 
 ## 目的与边界
 
-此门禁确保一个 FlowWeave 节点在工作区内修改并提交代码后，所有**本次节点执行新增的、受控 Git 仓库提交**都带有精确标签：
+此门禁确保一个 Talos 节点在工作区内修改并提交代码后，所有**本次节点执行新增的、受控 Git 仓库提交**都带有精确标签：
 
 ```text
 [HST_AI_Tag: AI_Generated]
@@ -10,7 +10,7 @@
 
 它适配本机全局 Hook [`/Users/zhengmengen/.git-hooks/commit-msg`](/Users/zhengmengen/.git-hooks/commit-msg)，但比该 Hook 更严格：现有 Hook 也接受 `Manual` 和 `AI_Assisted`；本节点门禁只接受 `AI_Generated`。受控仓库范围仍与 Hook 一致：`origin` URL 包含 `gitlab.inzwc.com`、`bss-git.hszq8.com` 或 `internal-git.hszq8.com`。
 
-不要把脚本配置成 FlowWeave `Hook` 能力；该能力创建入口已下线。将脚本作为版本化 `Skill` 的只读资源导入 Environment，并在节点的执行提示词中调用它。END Prompt Gate 只审核冻结的报告产物，不直接访问工作区或 Git。
+不要把脚本配置成 Talos `Hook` 能力；该能力创建入口已下线。将脚本作为版本化 `Skill` 的只读资源导入 Environment，并在节点的执行提示词中调用它。END Prompt Gate 只审核冻结的报告产物，不直接访问工作区或 Git。
 
 ## 节点输出字段
 
@@ -66,7 +66,7 @@ Git 提交审计（强制）：
 
 ## 脚本接口
 
-脚本位于 [verify-hst-ai-tags-gate.py](/Users/zhengmengen/WorkSpace/FlowWeave/gates/hst-ai-tag/verify-hst-ai-tags-gate.py)。它只读 Git 数据；其基线记录每个仓库开始时的 `HEAD`，然后只检查从该 `HEAD` 到当前 `HEAD` 的新增提交。
+脚本位于 [verify-hst-ai-tags-gate.py](/Users/zhengmengen/WorkSpace/Talos/gates/hst-ai-tag/verify-hst-ai-tags-gate.py)。它只读 Git 数据；其基线记录每个仓库开始时的 `HEAD`，然后只检查从该 `HEAD` 到当前 `HEAD` 的新增提交。
 
 ```bash
 # 节点开始前

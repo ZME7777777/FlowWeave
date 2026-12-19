@@ -365,8 +365,8 @@ WS：
 - WebSocket 客户端解析：
   `apps/web/src/api/client.ts:953-1014`
 - 后端 WebSocket 会话流端点：
-  `services/platform/src/flowweave/modules/agent_workspaces/presentation/router.py:1561-1602`
+  `services/platform/src/talos/modules/agent_workspaces/presentation/router.py:1561-1602`
 - 后端正式事件 REST 端点：
-  `services/platform/src/flowweave/modules/agent_workspaces/presentation/router.py:971-1009`
+  `services/platform/src/talos/modules/agent_workspaces/presentation/router.py:971-1009`
 - Runtime 对用户可见正式事件的流投影：
-  `services/platform/src/flowweave/runtime/openhands.py:4759-4801`
+  `services/platform/src/talos/runtime/openhands.py:4759-4801`

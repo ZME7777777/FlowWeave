@@ -52,7 +52,7 @@ def runtime_node(
 ) -> dict[str, Any]:
     """Project one node from an immutable Runtime manifest.
 
-    The projection validates FlowWeave-owned node identity only. OpenHands
+    The projection validates Talos-owned node identity only. OpenHands
     provenance is retained as Snapshot metadata, but must never gate opening
     or creating a node session after an Agent Server baseline upgrade.
     """

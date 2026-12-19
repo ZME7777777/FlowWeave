@@ -1,1 +1,1 @@
-"""Isolated administrator observability API for FlowWeave."""
+"""Isolated administrator observability API for Talos."""

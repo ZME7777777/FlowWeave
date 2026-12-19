@@ -702,7 +702,7 @@ def prompt_provider_snapshot(
             "Authorization": f"Bearer {credentials.access_token}",
             "originator": "codex_cli_rs",
             "OpenAI-Beta": "responses=experimental",
-            "User-Agent": "FlowWeave/prompt-gate",
+            "User-Agent": "Talos/prompt-gate",
         }
         if credentials.account_id:
             headers["chatgpt-account-id"] = credentials.account_id
@@ -776,7 +776,7 @@ def title_provider_snapshot(
             "Authorization": f"Bearer {credentials.access_token}",
             "originator": "codex_cli_rs",
             "OpenAI-Beta": "responses=experimental",
-            "User-Agent": "FlowWeave/title-metadata",
+            "User-Agent": "Talos/title-metadata",
         }
         if credentials.account_id:
             headers["chatgpt-account-id"] = credentials.account_id

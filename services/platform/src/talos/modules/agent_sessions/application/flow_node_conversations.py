@@ -126,7 +126,7 @@ from talos.modules.model_providers.public import has_connected_default_model
 from talos.modules.sandboxes import public as sandboxes
 from talos.modules.tasks.public import enqueue
 from talos.modules.users.application.security import (
-    FLOWWEAVE_USER_ID,
+    TALOS_USER_ID,
     current_principal,
     current_user_id,
 )
@@ -222,7 +222,7 @@ def _requires_native_condensation(runtime: Any, handle: RuntimeHandle) -> bool:
 
     The model's physical context window is intentionally irrelevant here. The
     native Conversation owns its current View usage and its frozen condenser
-    policy, so FlowWeave only decides whether it is safe to call the formal
+    policy, so Talos only decides whether it is safe to call the formal
     ``condense`` endpoint at an idle delivery boundary.
     """
 
@@ -528,7 +528,7 @@ def _binding(
     query = select(AgentConversationBinding).where(
         AgentConversationBinding.id == binding_id,
         AgentConversationBinding.host_kind == _FLOW_NODE,
-        AgentConversationBinding.owner_user_id == current_user_id(default=FLOWWEAVE_USER_ID),
+        AgentConversationBinding.owner_user_id == current_user_id(default=TALOS_USER_ID),
         ordinary_conversation_clause(),
     )
     if lock:
@@ -2376,7 +2376,7 @@ def validate_attempt_input_attachments(
 ) -> tuple[dict[str, str | int], ...]:
     """Validate FILE Artifact inputs materialized for one record Attempt.
 
-    The owner prefix is an opaque capability only for files FlowWeave writes
+    The owner prefix is an opaque capability only for files Talos writes
     while starting this exact Attempt.  It must never make a private upload
     from another Conversation reusable merely because both Conversations share
     a FlowRun Runtime.
@@ -2933,10 +2933,10 @@ def read_gate_sidecar_events(
 def _event_batch_dict(
     db: Session, binding: AgentConversationBinding, batch: RuntimeEventBatch
 ) -> dict[str, Any]:
-    """Add FlowWeave attachment metadata to immutable OpenHands events.
+    """Add Talos attachment metadata to immutable OpenHands events.
 
     Automatic node starts upload frozen FILE inputs before OpenHands creates
-    the initial user event.  OpenHands owns that event, while FlowWeave owns
+    the initial user event.  OpenHands owns that event, while Talos owns
     the attachment metadata, so the projection must happen when events are
     read just as it does for ordinary Agent Workspace conversations.
     """
@@ -3431,7 +3431,7 @@ def send_node_message(
         db, flow_run_id=flow_run_id, attempt_id=attempt_id, binding_id=binding_id
     )
     # OpenHands owns event serialization. Its native send can wait for an
-    # active Agent step, so this FlowWeave locator must not retain a
+    # active Agent step, so this Talos locator must not retain a
     # ``FOR UPDATE`` lock over the Runtime request.
     binding = _binding_for_attempt(
         db, flow_run_id=flow_run_id, attempt_id=attempt_id, binding_id=binding_id
@@ -3508,7 +3508,7 @@ def _ensure_blocked_attempt_wakeup(
 ) -> None:
     """Ensure the native event driver outlives an END_BLOCKED projection.
 
-    Sending a message is not a FlowWeave node-state transition.  It merely
+    Sending a message is not a Talos node-state transition.  It merely
     gives the primary OpenHands Conversation another native event to emit.
     The Worker will read that event and, only when OpenHands reports execution
     again, update the Attempt projection.
@@ -4682,7 +4682,7 @@ def _record_native_pause(
 ) -> NodeAttempt | None:
     """CAS-project an already-confirmed native pause into the Attempt.
 
-    OpenHands owns Conversation execution state.  FlowWeave keeps only the
+    OpenHands owns Conversation execution state.  Talos keeps only the
     Attempt-level orchestration projection needed to gate a FlowRun.  An
     interrupt can therefore succeed upstream while a concurrent worker wins
     the local state race.  Project only the unambiguous native ``paused``

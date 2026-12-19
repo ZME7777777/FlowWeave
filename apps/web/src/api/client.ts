@@ -17,7 +17,7 @@ const ROOT = '/api/v1';
 const INTERACTIVE_REQUEST_TIMEOUT_MS = 15_000;
 export type AgentGitIdentity = { author: string; email: string; configured: boolean };
 const absoluteApiUrl = (path: string) => new URL(`${API_BASE}${ROOT}${path}`, window.location.origin);
-const notifyAuthenticationRequired = () => window.dispatchEvent(new Event('flowweave:auth-required'));
+const notifyAuthenticationRequired = () => window.dispatchEvent(new Event('talos:auth-required'));
 export const randomId = () => {
   if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
   const bytes = new Uint8Array(16);
@@ -103,7 +103,7 @@ const ATTACHMENT_CHUNK_SIZE = 256 * 1024;
 type ResumableUpload = { upload_id: string; chunk_size: number; uploaded_parts: number[] };
 
 const resumableUploadSessions = new Map<string, ResumableUpload>();
-const resumableUploadStorageKey = (key: string) => `flowweave:attachment-upload:${key}`;
+const resumableUploadStorageKey = (key: string) => `talos:attachment-upload:${key}`;
 
 function savedResumableUpload(key: string): ResumableUpload | undefined {
   try {
@@ -353,7 +353,7 @@ const conversationReferencePayload = (references: AgentConversationReference[]) 
   };
 });
 export interface CaseCopyReport { copied: Array<{ item: string; reason: string }>; skipped: Array<{ item: string; reason: string }> }
-export interface CaseBundle { format: 'flowweave.case-bundle'; version: 1; exported_at?: string; cases: Array<Record<string, unknown>> }
+export interface CaseBundle { format: 'talos.case-bundle' | 'flowweave.case-bundle'; version: 1; exported_at?: string; cases: Array<Record<string, unknown>> }
 
 export const api = {
   responseListenerBot: () => request<{ configured: boolean; app_id: string; secret_configured: boolean; enabled: boolean; row_version: number; can_manage: boolean }>('/response-spaces/listener-bot'),

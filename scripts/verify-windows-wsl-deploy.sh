@@ -9,9 +9,9 @@ Usage: scripts/verify-windows-wsl-deploy.sh --config <local-control-config>
 Runs a read-only deployment preflight from a non-Windows development machine.
 The Git-ignored control config must define:
 
-  FLOWWEAVE_WINDOWS_SSH_TARGET
-  FLOWWEAVE_WSL_REPO_PATH
-  FLOWWEAVE_WSL_DEPLOY_CONFIG
+  TALOS_WINDOWS_SSH_TARGET
+  TALOS_WSL_REPO_PATH
+  TALOS_WSL_DEPLOY_CONFIG
 EOF
 }
 
@@ -42,15 +42,16 @@ done
 
 read_config_value() {
   local key="$1"
-  awk -F= -v key="$key" '$1 == key { value = substr($0, length(key) + 2); sub(/\r$/, "", value); print value; exit }' "$config_file"
+  local legacy_key="${1/TALOS_/FLOWWEAVE_}"
+  awk -F= -v key="$key" -v legacy="$legacy_key" '$1 == key { value = substr($0, length(key) + 2); sub(/\r$/, "", value); found = 1 } $1 == legacy { fallback = substr($0, length(legacy) + 2); sub(/\r$/, "", fallback) } END { if (found) print value; else print fallback }' "$config_file"
 }
 
-ssh_target="$(read_config_value FLOWWEAVE_WINDOWS_SSH_TARGET)"
-wsl_repo_path="$(read_config_value FLOWWEAVE_WSL_REPO_PATH)"
-wsl_deploy_config="$(read_config_value FLOWWEAVE_WSL_DEPLOY_CONFIG)"
+ssh_target="$(read_config_value TALOS_WINDOWS_SSH_TARGET)"
+wsl_repo_path="$(read_config_value TALOS_WSL_REPO_PATH)"
+wsl_deploy_config="$(read_config_value TALOS_WSL_DEPLOY_CONFIG)"
 
 [[ "$ssh_target" =~ ^[A-Za-z0-9_.@:-]+$ ]] || {
-  echo "FLOWWEAVE_WINDOWS_SSH_TARGET is invalid" >&2
+  echo "TALOS_WINDOWS_SSH_TARGET is invalid" >&2
   exit 1
 }
 [[ "$wsl_repo_path" == /* && "$wsl_deploy_config" != /* && "$wsl_deploy_config" != *".."* ]] || {

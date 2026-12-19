@@ -56,7 +56,7 @@ def parse_agent_definition_markdown(
         example.strip() for example in _EXAMPLE_PATTERN.findall(description) if example.strip()
     ]
     document["system_prompt"] = frontmatter.group(2).strip()
-    # OpenHands permits these to inherit its defaults. FlowWeave freezes the
+    # OpenHands permits these to inherit its defaults. Talos freezes the
     # equivalent governed values so the uploaded document has no hidden
     # confirmation or summarizer behaviour at execution time.
     document.setdefault("permission_mode", "never_confirm")
@@ -70,7 +70,7 @@ def normalize_agent_definition_document(
 ) -> tuple[str, dict[str, Any]]:
     """Validate the governed OpenHands AgentDefinition subset.
 
-    FlowWeave intentionally rejects nested Skill/MCP/Hook/profile configuration
+    Talos intentionally rejects nested Skill/MCP/Hook/profile configuration
     until those references can be resolved to immutable Capability Versions.
     Definitions use only inherited model credentials and an explicit NoOp
     condenser, so secrets and floating profile paths never enter a Snapshot.

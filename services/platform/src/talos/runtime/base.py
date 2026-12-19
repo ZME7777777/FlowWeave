@@ -84,7 +84,7 @@ def _empty_usage() -> tuple[RuntimeUsageSnapshot, ...]:
 class RuntimeCondenser:
     """Frozen, replayable subset of the OpenHands 1.40.0 condenser contract.
 
-    FlowWeave deliberately does not accept arbitrary condenser class names or module
+    Talos deliberately does not accept arbitrary condenser class names or module
     paths.  ``NO_OP`` is serialized as an explicit ``NoOpCondenser`` so an
     OpenHands default change cannot alter an existing snapshot's runtime behavior.
     """
@@ -101,7 +101,7 @@ class RuntimeCondenser:
 
 @dataclass(frozen=True, slots=True)
 class RuntimeLLMTimeoutPolicy:
-    """Immutable native LLM timeout policy for one FlowWeave Runtime session.
+    """Immutable native LLM timeout policy for one Talos Runtime session.
 
     The values are sent directly to OpenHands. They are intentionally not
     browser timers or platform-generated terminal states.
@@ -154,7 +154,7 @@ FLOWWEAVE_LLM_TIMEOUT_POLICY = RuntimeLLMTimeoutPolicy()
 class RuntimeSubagentPolicy:
     """Frozen native boundary for delegated OpenHands sub-agents.
 
-    OpenHands owns child creation. FlowWeave only instructs its formal
+    OpenHands owns child creation. Talos only instructs its formal
     delegation tools to scope child tools to the parent; the fixed upstream
     TaskManager then gives every child the parent's resolved MCP configuration.
     """
@@ -386,7 +386,7 @@ class RuntimeAgentProfile:
     """Immutable provenance for a materialized Agent Profile.
 
     The Profile is never resolved from the mutable OpenHands Agent Profile
-    store at execution time.  FlowWeave compiles it into the remaining fields
+    store at execution time.  Talos compiles it into the remaining fields
     of :class:`RuntimeAgentSpec` and carries this identity only for fencing,
     audit, and observability correlation.
     """
@@ -404,7 +404,7 @@ class RuntimeAgentProfile:
 class RuntimeContract:
     """Frozen Agent Server compatibility requirements for one Snapshot node.
 
-    The contract is compiled by FlowWeave, not inferred by the adapter.  It is
+    The contract is compiled by Talos, not inferred by the adapter.  It is
     intentionally limited to public Agent Server details, OpenAPI operations,
     request fields, declared capabilities, and the fixed tools enabled for
     every Agent session.
@@ -425,7 +425,7 @@ class RuntimeContract:
 class RuntimeAgentSpec:
     """Complete, replayable execution-plane configuration for one Agent.
 
-    FlowWeave compiles this value from an immutable Snapshot Manifest. Runtime
+    Talos compiles this value from an immutable Snapshot Manifest. Runtime
     adapters must not add tools or capabilities that are absent from the spec.
     """
 
@@ -492,7 +492,7 @@ class StartAttemptRequest:
     runtime_resource_name: str = ""
     runtime_base_url: str = ""
     # Values are sent only through OpenHands' native conversation-secret field.
-    # They are never persisted in a FlowWeave Runtime manifest or image.
+    # They are never persisted in a Talos Runtime manifest or image.
     conversation_secrets: dict[str, str] = field(
         default_factory=_empty_conversation_secrets, repr=False
     )
@@ -513,7 +513,7 @@ class RuntimeHandle:
     # polling and native forks.
     workspace_root: str = ""
     # Explicit, read-only continuation for an older active-branch window.
-    # It is an OpenHands event identity, never a FlowWeave-persisted cursor.
+    # It is an OpenHands event identity, never a Talos-persisted cursor.
     history_cursor: str | None = None
     # Ephemeral formal HEAD carried only while server-side hydration follows
     # older active-branch pages. It avoids rereading the same Conversation
@@ -684,7 +684,7 @@ class RuntimeTaskUsageSnapshot:
     """One transient cumulative OpenHands ``task:<task_id>`` metrics snapshot.
 
     OpenHands owns the child metrics and replaces this value after every
-    blocking Task run/resume. FlowWeave may inspect it for a current operation
+    blocking Task run/resume. Talos may inspect it for a current operation
     but must not persist it as Conversation state.
     """
 
@@ -794,7 +794,7 @@ class RuntimeInputReadiness:
 class RuntimeConversationRuntime:
     """Formal, transient availability state owned by OpenHands.
 
-    FlowWeave never persists this status or turns ``can_resume`` into a
+    Talos never persists this status or turns ``can_resume`` into a
     platform-owned lifecycle decision.  It is only used to gate writes while
     existing Runtime Provider recovery retains ownership of generations.
     """

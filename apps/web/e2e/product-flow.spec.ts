@@ -80,9 +80,9 @@ async function createFlow(request: APIRequestContext, assetId: string, name: str
 async function login(page: Page) {
   await page.goto('/');
   await page.evaluate(() => {
-    localStorage.removeItem('flowweave-workbench');
+    localStorage.removeItem('talos-workbench');
     for (const key of Object.keys(sessionStorage)) {
-      if (key.startsWith('flowweave.agent.') || key.startsWith('flowweave.node-session.')) sessionStorage.removeItem(key);
+      if (key.startsWith('talos.agent.') || key.startsWith('talos.node-session.')) sessionStorage.removeItem(key);
     }
   });
   await page.reload();
@@ -176,13 +176,13 @@ test('environment publishing reopens as progress instead of reconnecting the ter
     versions: [{
       id: 'version-publishing', environment_id: 'environment-publishing', version_no: 1,
       parent_version_id: null, state: 'PUBLISHING', image_reference: '', image_digest: '',
-      base_image_reference: 'flowweave-openhands-runtime:1', base_image_digest: 'sha256:seed',
+      base_image_reference: 'talos-openhands-runtime:1', base_image_digest: 'sha256:seed',
       manifest: {}, error_detail: null, runtime_compatible: false, runtime_incompatibility_reason: null,
       run_reference_count: 0, reference_count: 0, created_at: new Date().toISOString(),
     }],
     active_sessions: [{
       id: 'setup-session-publishing', environment_id: 'environment-publishing', base_version_id: null,
-      state: 'PUBLISHING', base_image_reference: 'flowweave-openhands-runtime:1',
+      state: 'PUBLISHING', base_image_reference: 'talos-openhands-runtime:1',
       expires_at: new Date(Date.now() + 60_000).toISOString(), error_detail: null,
     }],
     created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
@@ -217,7 +217,7 @@ test('environment publishing ignores IME confirmation before a separate Enter su
     id: 'environment-running', name: '持续连接终端环境', description: '', row_version: 1, versions: [],
     active_sessions: [{
       id: 'setup-session-running', environment_id: 'environment-running', base_version_id: null,
-      state: 'RUNNING', base_image_reference: 'flowweave-openhands-runtime:1',
+      state: 'RUNNING', base_image_reference: 'talos-openhands-runtime:1',
       expires_at: new Date(Date.now() + 60_000).toISOString(), error_detail: null,
     }],
     created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
@@ -293,7 +293,7 @@ test('closing an environment terminal only hides its existing connection', async
     id: 'environment-hide-terminal', name: '可隐藏终端环境', description: '', row_version: 1, versions: [],
     active_sessions: [{
       id: 'setup-session-hide-terminal', environment_id: 'environment-hide-terminal', base_version_id: null,
-      state: 'RUNNING', base_image_reference: 'flowweave-openhands-runtime:1',
+      state: 'RUNNING', base_image_reference: 'talos-openhands-runtime:1',
       expires_at: new Date(Date.now() + 60_000).toISOString(), error_detail: null,
     }],
     created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
@@ -333,7 +333,7 @@ test('terminal environment delete stops active setup sessions before retrying cl
       environment_id: 'environment-with-active-setup',
       base_version_id: null,
       state: 'RUNNING',
-      base_image_reference: 'flowweave-openhands-runtime:1',
+      base_image_reference: 'talos-openhands-runtime:1',
       expires_at: new Date(Date.now() + 60_000).toISOString(),
       error_detail: null,
     }],
@@ -397,7 +397,7 @@ test('terminal environment deletion preserves setup sessions when a FlowRun uses
     id: 'environment-in-use-by-run', name: '被流程运行占用的环境', description: '', row_version: 1, versions: [],
     active_sessions: [{
       id: 'setup-session-to-preserve', environment_id: 'environment-in-use-by-run', base_version_id: null, state: 'RUNNING',
-      base_image_reference: 'flowweave-openhands-runtime:1', expires_at: new Date(Date.now() + 60_000).toISOString(), error_detail: null,
+      base_image_reference: 'talos-openhands-runtime:1', expires_at: new Date(Date.now() + 60_000).toISOString(), error_detail: null,
     }],
     created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
   };
@@ -2613,7 +2613,7 @@ test('top-level Agent workspace creates a direct conversation and restores its U
   modelIsResponding = true;
   await page.reload();
   activeConversation.streaming_callback_ready = true;
-  await page.evaluate(() => localStorage.setItem('flowweave.agent.message-queue.v1:agent-workspace-1:agent-conversation-streaming-1', JSON.stringify([{
+  await page.evaluate(() => localStorage.setItem('talos.agent.message-queue.v1:agent-workspace-1:agent-conversation-streaming-1', JSON.stringify([{
     id: 'legacy-dispatched-message', scope: 'agent-conversation-streaming-1', content: '旧版已发送消息', items: [], references: [], annotations: [], deliveryState: 'ambiguous', createdAt: Date.now(),
   }])));
   await page.reload();
@@ -3259,9 +3259,9 @@ test('selected conversation text is sent and rendered as a compact reference car
 
   await page.goto('/');
   await page.evaluate(() => {
-    localStorage.removeItem('flowweave-workbench');
+    localStorage.removeItem('talos-workbench');
     for (const key of Object.keys(sessionStorage)) {
-      if (key.startsWith('flowweave.agent.') || key.startsWith('flowweave.node-session.')) sessionStorage.removeItem(key);
+      if (key.startsWith('talos.agent.') || key.startsWith('talos.node-session.')) sessionStorage.removeItem(key);
     }
   });
   await page.goto('/agent/conversations/reference-conversation');
@@ -4256,25 +4256,25 @@ test('corrupt and legacy browser state recover without a blank page', async ({ p
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.goto('/');
 
-  await page.evaluate(() => localStorage.setItem('flowweave-workbench', '{broken-json'));
+  await page.evaluate(() => localStorage.setItem('talos-workbench', '{broken-json'));
   await page.reload();
   await expect(page.getByRole('heading', { name: '节点中心', exact: true })).toBeVisible();
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('flowweave-workbench'))).toBeNull();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('talos-workbench'))).toBeNull();
 
-  await page.evaluate(() => localStorage.setItem('flowweave-workbench', JSON.stringify({
+  await page.evaluate(() => localStorage.setItem('talos-workbench', JSON.stringify({
     version: 0,
     state: { view: 'legacy-dashboard', selectedRunId: 42, selectedNodeRunId: false },
   })));
   await page.reload();
   await expect(page.getByRole('heading', { name: '节点中心', exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() => {
-    const raw = localStorage.getItem('flowweave-workbench');
+    const raw = localStorage.getItem('talos-workbench');
     return raw ? JSON.parse(raw).version : undefined;
   })).toBe(4);
-  const persisted = await page.evaluate(() => JSON.parse(localStorage.getItem('flowweave-workbench') ?? '{}'));
+  const persisted = await page.evaluate(() => JSON.parse(localStorage.getItem('talos-workbench') ?? '{}'));
   expect(persisted.state).toEqual({ view: 'nodes' });
 
-  await page.evaluate(() => localStorage.setItem('flowweave-workbench', JSON.stringify({
+  await page.evaluate(() => localStorage.setItem('talos-workbench', JSON.stringify({
     version: 2,
     state: {
       view: 'agent-chat',
@@ -4287,7 +4287,7 @@ test('corrupt and legacy browser state recover without a blank page', async ({ p
   await page.reload();
   await expect(page.getByRole('heading', { name: '流程运行', exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() => {
-    const raw = localStorage.getItem('flowweave-workbench');
+    const raw = localStorage.getItem('talos-workbench');
     return raw ? JSON.parse(raw).state : undefined;
   })).toEqual({ view: 'runs' });
 

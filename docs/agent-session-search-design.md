@@ -12,7 +12,7 @@
   图片编码、认证或会话设置。source 值沿用正式事件定义，不由平台猜测。
 - 首版保持现有全 EventLog 范围语义，包括持久化的其他分支事件；不暗示结果必属于当前 HEAD。
   历史分支命中必须能通过正式 event ID 打开；当前事件树无法定位时显示明确状态。
-- FlowWeave 决定用户可见的普通 ACTIVE binding 范围，排除子会话、临时聊天及不可见宿主，
+- Talos 决定用户可见的普通 ACTIVE binding 范围，排除子会话、临时聊天及不可见宿主，
   转换为显式原生 conversation ID 集合。Runtime Session 内实现索引、查询和分页。
 - 索引是受保护的可重建派生数据；EventLog 是唯一事件事实源。控制面只保存授权、请求、
   原生搜索 locator、最小命中定位和计数，不保存正文、snippet 或索引水位事实。
@@ -32,7 +32,7 @@ DELETE /api/conversation-searches/{search_id}
 查询模式首版固定 substring，不暴露尚未实现的 token/phrase。UUID canonical 化、去重；建议初始
 上限 1000 个 ID、256 个 Unicode code points 的查询、每页 100 条，均由正式模型约束。
 时间范围采用 UTC aware datetime，拒绝无时区或倒置范围。超过输入上限显式报错，不静默截断。
-FlowWeave 超过该规模时须明确报告范围限制，不能谎称搜索全部。
+Talos 超过该规模时须明确报告范围限制，不能谎称搜索全部。
 
 任务执行状态与结果完整性分离：
 
@@ -58,7 +58,7 @@ cursor 显式拒绝。后台新增结果产生新 revision；旧 revision 翻页
 
 搜索 locator 不授予 Conversation 权限。所有入口沿用正式 Session 认证和已有原生父子授权；
 创建、读状态、翻页及取消均校验请求主体。调用方不得凭 search ID 扩大范围。
-FlowWeave 每次展示再次检查 binding 权限与 lifecycle，拒绝原生返回范围外 ID。
+Talos 每次展示再次检查 binding 权限与 lifecycle，拒绝原生返回范围外 ID。
 
 ## 索引实现与恢复
 
@@ -115,7 +115,7 @@ checkpoint 仅与对应索引文档在同一 SQLite 事务内推进；漏通知�
 | SEARCH-05C | 05B | 原生 HTTP API、typed client、OpenAPI 与初步真实 TCP 验证 |
 | SEARCH-05D | 05C | pending 追赶、完整性/全查询预算、正向 CLI 配方与 capability 门禁收口 |
 | SEARCH-06 | 05D | 固定 SDK commit/archive/source lock、实际 arm64/amd64 镜像与 contract probe；不把本地验证声称为已同步线上 |
-| SEARCH-07 | 06 | FlowWeave runtime/base.py、openhands.py、mock.py：正式批量搜索与 capability 校验；范围外结果拒绝 |
+| SEARCH-07 | 06 | Talos runtime/base.py、openhands.py、mock.py：正式批量搜索与 capability 校验；范围外结果拒绝 |
 | SEARCH-08 | 07 | application/search.py、模型/迁移/RLS：按 Session 调用、短 DB 事务、持久 locator、部分失败与批量读取；隔离 PostgreSQL 验证 |
 | SEARCH-09 | 08 | Web gateway/client/types/Workbench：进度、部分结果、revision、错误、迟到回调隔离；类型检查与定向 E2E |
 | SEARCH-10 | 09 | 固定镜像全链路与规模验收；形成可发布版本，线上 replacement 作为单独运维动作 |

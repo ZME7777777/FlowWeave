@@ -5,7 +5,7 @@ from ipaddress import IPv4Network
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import AliasChoices, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,6 +17,7 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore",
         frozen=True,
+        populate_by_name=True,
     )
 
     app_env: str = "development"
@@ -30,7 +31,7 @@ class Settings(BaseSettings):
         "OH_FW_V1", "OH_FW_V3", "OH_FW_V4", "OH_FW_V5"
     ] = "OH_FW_V1"
     agent_child_gateway_base_url: str = ""
-    # Hindsight is an internal, FlowWeave-owned memory service.  The browser
+    # Hindsight is an internal, Talos-owned memory service.  The browser
     # and OpenHands Runtime never receive this endpoint or its credential.
     # Leaving the URL empty keeps memory ingestion disabled until the service
     # has been explicitly deployed and configured.
@@ -63,8 +64,24 @@ class Settings(BaseSettings):
     statement_timeout_ms: int = Field(default=30_000, ge=100)
 
     credentials_master_key: str = ""
-    flowweave_admin_password: str = ""
-    flowweave_user_password: str = ""
+    talos_admin_password: str = Field(
+        default="",
+        validation_alias=AliasChoices(
+            "TALOS_ADMIN_PASSWORD",
+            "FLOWWEAVE_ADMIN_PASSWORD",
+            "talos_admin_password",
+            "flowweave_admin_password",
+        ),
+    )
+    talos_user_password: str = Field(
+        default="",
+        validation_alias=AliasChoices(
+            "TALOS_USER_PASSWORD",
+            "FLOWWEAVE_USER_PASSWORD",
+            "talos_user_password",
+            "flowweave_user_password",
+        ),
+    )
     auth_provider: str = "local"
     ldap_url: str = ""
     ldap_base_dn: str = ""
@@ -141,7 +158,7 @@ class Settings(BaseSettings):
     conversation_limit_per_flow_run: int = Field(default=20, ge=1, le=100)
     conversation_message_max_chars: int = Field(default=20_000, ge=1, le=100_000)
     # OpenHands Task is intentionally blocking and has no native wall-clock
-    # timeout. FlowWeave watches the formal TaskAction/AgentError identities
+    # timeout. Talos watches the formal TaskAction/AgentError identities
     # and replaces the owned Runtime generation if this deadline is exceeded.
     agent_task_timeout_seconds: int = Field(default=600, ge=30, le=3600)
     artifact_backend: str = "local"
@@ -208,7 +225,9 @@ class Settings(BaseSettings):
     agent_workspace_runtime_image: str = "flowweave-openhands-runtime:1"
     response_workspace_runtime_image: str = ""
     response_workspace_environment_version_id: str = ""
-    response_collector_cli_profile: str = Field(default="", max_length=100, pattern=r"^[A-Za-z0-9_.-]*$")
+    response_collector_cli_profile: str = Field(
+        default="", max_length=100, pattern=r"^[A-Za-z0-9_.-]*$"
+    )
     response_collector_app_secret: SecretStr = SecretStr("")
     response_collector_app_id: str = ""
     response_collector_spool_root: str = ""
@@ -234,13 +253,47 @@ class Settings(BaseSettings):
     sandbox_runtime_hard_ttl_seconds: int = Field(default=86_400, ge=300, le=604_800)
     sandbox_runtime_network_mode: str = "isolated"
     # Docker's implicit address pools are shared by every application on a
-    # host and are both small and implementation-defined. Keep FlowWeave's
+    # host and are both small and implementation-defined. Keep Talos's
     # persistent control-plane bridges and future per-FlowRun bridges in
     # explicit, separately audited private ranges instead.
-    flowweave_control_network_subnet: IPv4Network = IPv4Network("10.250.0.0/24")
-    flowweave_docker_control_network_subnet: IPv4Network = IPv4Network("10.250.1.0/24")
-    flowweave_runtime_network_pool: IPv4Network = IPv4Network("10.251.0.0/16")
-    flowweave_runtime_network_prefix: int = Field(default=28, ge=8, le=28)
+    talos_control_network_subnet: IPv4Network = Field(
+        default=IPv4Network("10.250.0.0/24"),
+        validation_alias=AliasChoices(
+            "TALOS_CONTROL_NETWORK_SUBNET",
+            "FLOWWEAVE_CONTROL_NETWORK_SUBNET",
+            "talos_control_network_subnet",
+            "flowweave_control_network_subnet",
+        ),
+    )
+    talos_docker_control_network_subnet: IPv4Network = Field(
+        default=IPv4Network("10.250.1.0/24"),
+        validation_alias=AliasChoices(
+            "TALOS_DOCKER_CONTROL_NETWORK_SUBNET",
+            "FLOWWEAVE_DOCKER_CONTROL_NETWORK_SUBNET",
+            "talos_docker_control_network_subnet",
+            "flowweave_docker_control_network_subnet",
+        ),
+    )
+    talos_runtime_network_pool: IPv4Network = Field(
+        default=IPv4Network("10.251.0.0/16"),
+        validation_alias=AliasChoices(
+            "TALOS_RUNTIME_NETWORK_POOL",
+            "FLOWWEAVE_RUNTIME_NETWORK_POOL",
+            "talos_runtime_network_pool",
+            "flowweave_runtime_network_pool",
+        ),
+    )
+    talos_runtime_network_prefix: int = Field(
+        default=28,
+        ge=8,
+        le=28,
+        validation_alias=AliasChoices(
+            "TALOS_RUNTIME_NETWORK_PREFIX",
+            "FLOWWEAVE_RUNTIME_NETWORK_PREFIX",
+            "talos_runtime_network_prefix",
+            "flowweave_runtime_network_prefix",
+        ),
+    )
     sandbox_storage_size: str = "4g"
     terminal_environment_memory: str = "2g"
     terminal_environment_cpus: float = Field(default=2.0, gt=0, le=16)
@@ -284,9 +337,9 @@ class Settings(BaseSettings):
         if self.sandbox_runtime_network_mode not in {"isolated", "egress"}:
             raise ValueError("SANDBOX_RUNTIME_NETWORK_MODE must be isolated or egress")
         network_plan = (
-            self.flowweave_control_network_subnet,
-            self.flowweave_docker_control_network_subnet,
-            self.flowweave_runtime_network_pool,
+            self.talos_control_network_subnet,
+            self.talos_docker_control_network_subnet,
+            self.talos_runtime_network_pool,
         )
         if any(
             left.overlaps(right)
@@ -294,14 +347,14 @@ class Settings(BaseSettings):
             for right in network_plan[index + 1 :]
         ):
             raise ValueError(
-                "FLOWWEAVE_CONTROL_NETWORK_SUBNET, "
-                "FLOWWEAVE_DOCKER_CONTROL_NETWORK_SUBNET, and "
-                "FLOWWEAVE_RUNTIME_NETWORK_POOL must not overlap"
+                "TALOS_CONTROL_NETWORK_SUBNET, "
+                "TALOS_DOCKER_CONTROL_NETWORK_SUBNET, and "
+                "TALOS_RUNTIME_NETWORK_POOL must not overlap"
             )
-        if self.flowweave_runtime_network_prefix <= self.flowweave_runtime_network_pool.prefixlen:
+        if self.talos_runtime_network_prefix <= self.talos_runtime_network_pool.prefixlen:
             raise ValueError(
-                "FLOWWEAVE_RUNTIME_NETWORK_PREFIX must be more specific than "
-                "FLOWWEAVE_RUNTIME_NETWORK_POOL"
+                "TALOS_RUNTIME_NETWORK_PREFIX must be more specific than "
+                "TALOS_RUNTIME_NETWORK_POOL"
             )
         storage_match = re.fullmatch(r"([1-9][0-9]*)([mMgG])", self.sandbox_storage_size)
         if storage_match is None:
@@ -380,12 +433,12 @@ class Settings(BaseSettings):
         if self.app_env == "production":
             if not self.credentials_master_key:
                 raise ValueError("CREDENTIALS_MASTER_KEY is required in production")
-            if len(self.flowweave_admin_password) < 12:
+            if len(self.talos_admin_password) < 12:
                 raise ValueError(
-                    "FLOWWEAVE_ADMIN_PASSWORD must contain at least 12 characters in production"
+                    "TALOS_ADMIN_PASSWORD must contain at least 12 characters in production"
                 )
-            if self.auth_provider == "local" and len(self.flowweave_user_password) < 12:
+            if self.auth_provider == "local" and len(self.talos_user_password) < 12:
                 raise ValueError(
-                    "FLOWWEAVE_USER_PASSWORD must contain at least 12 characters in local auth mode"
+                    "TALOS_USER_PASSWORD must contain at least 12 characters in local auth mode"
                 )
         return self
