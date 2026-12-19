@@ -13,23 +13,23 @@ from sqlalchemy.exc import ProgrammingError
 from test_case_flow_tools import flow_case  # noqa: F401
 from test_case_native_tools import native_case  # noqa: F401
 
-from flowweave.modules.cases.application import event_inbox
-from flowweave.modules.cases.infrastructure.models import (
+from talos.modules.cases.application import event_inbox
+from talos.modules.cases.infrastructure.models import (
     CaseAgentTask,
     CaseControlRound,
     CaseExecutionEvent,
     CaseFlowRun,
 )
-from flowweave.modules.orchestration.application import service as orchestration
-from flowweave.modules.runs.infrastructure.models import (
+from talos.modules.orchestration.application import service as orchestration
+from talos.modules.runs.infrastructure.models import (
     ArtifactVersion,
     CandidateOutputSet,
     NodeAttempt,
     NodeRun,
     RunEvent,
 )
-from flowweave.modules.users.application.security import tenant_user
-from flowweave.shared.schemas import ArtifactWrite, RejectWrite
+from talos.modules.users.application.security import tenant_user
+from talos.shared.schemas import ArtifactWrite, RejectWrite
 
 
 @pytest.fixture
@@ -443,7 +443,7 @@ def test_inactive_stage_has_no_delivery_authority_and_old_record_survives_remova
 
 
 def test_cross_owner_current_execution_cannot_route_a_foreign_event(event_case, db_session_factory):
-    from flowweave.modules.cases.infrastructure.models import Case, CaseStage
+    from talos.modules.cases.infrastructure.models import Case, CaseStage
 
     g = event_case
     event = emit(g)

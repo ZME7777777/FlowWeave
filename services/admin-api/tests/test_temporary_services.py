@@ -4,7 +4,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from flowweave_admin import control
+from talos_admin import control
 
 
 @pytest.mark.parametrize("operation", ["list", "stop"])

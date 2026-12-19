@@ -7,12 +7,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from flowweave.bootstrap.settings import Settings
-from flowweave.modules.agent_workspaces.application import service as agent_workspace_service
-from flowweave.modules.sandboxes.application import runtime_allocation
-from flowweave.modules.sandboxes.infrastructure.docker import DockerSandboxProvider
-from flowweave.modules.sandboxes.infrastructure.models import ManagedSandbox
-from flowweave.shared.settings import settings_context
+from talos.bootstrap.settings import Settings
+from talos.modules.agent_workspaces.application import service as agent_workspace_service
+from talos.modules.sandboxes.application import runtime_allocation
+from talos.modules.sandboxes.infrastructure.docker import DockerSandboxProvider
+from talos.modules.sandboxes.infrastructure.models import ManagedSandbox
+from talos.shared.settings import settings_context
 
 
 @pytest.fixture(autouse=True)

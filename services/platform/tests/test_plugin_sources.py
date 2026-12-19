@@ -10,21 +10,21 @@ from typing import Any
 import pytest
 from sqlalchemy import select
 
-from flowweave.modules.catalog.application import plugin_sources
-from flowweave.shared.application.plugin_resolver import (
+from talos.modules.catalog.application import plugin_sources
+from talos.shared.application.plugin_resolver import (
     MarketplacePluginResolveRequest,
     PluginResolveBundle,
     PluginResolveRequest,
 )
-from flowweave.shared.artifact_store import artifact_store_context
-from flowweave.shared.errors import DomainError
-from flowweave.shared.models import (
+from talos.shared.artifact_store import artifact_store_context
+from talos.shared.errors import DomainError
+from talos.shared.models import (
     BackgroundTask,
     CapabilityValidation,
     PluginSourceResolution,
 )
-from flowweave.shared.plugin_resolver import plugin_resolver_context
-from flowweave.shared.settings import settings_context
+from talos.shared.plugin_resolver import plugin_resolver_context
+from talos.shared.settings import settings_context
 
 COMMIT_A = "a" * 40
 COMMIT_B = "b" * 40

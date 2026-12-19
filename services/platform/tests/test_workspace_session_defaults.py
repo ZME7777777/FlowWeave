@@ -8,27 +8,27 @@ from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import text
 
-from flowweave.modules.agent_sessions.application import conversations
-from flowweave.modules.agent_workspaces.infrastructure.models import (
+from talos.modules.agent_sessions.application import conversations
+from talos.modules.agent_workspaces.infrastructure.models import (
     AgentConversationBinding,
     AgentConversationCapability,
     AgentWorkDirectory,
     AgentWorkspace,
 )
-from flowweave.modules.catalog.infrastructure.models import (
+from talos.modules.catalog.infrastructure.models import (
     CapabilityBlob,
     CapabilityPackage,
     CapabilityVersion,
 )
-from flowweave.modules.credentials.application.service import save_credential
-from flowweave.modules.users.application.security import (
+from talos.modules.credentials.application.service import save_credential
+from talos.modules.users.application.security import (
     FLOWWEAVE_USER_ID,
     USER_USER_ID,
     tenant_user,
 )
-from flowweave.shared.errors import DomainError
-from flowweave.shared.schemas import WebsiteCredentialWrite
-from flowweave.shared.settings import settings_context
+from talos.shared.errors import DomainError
+from talos.shared.schemas import WebsiteCredentialWrite
+from talos.shared.settings import settings_context
 
 
 def _versioned_capability(db, *, package: CapabilityPackage, version_no: int, state: str):

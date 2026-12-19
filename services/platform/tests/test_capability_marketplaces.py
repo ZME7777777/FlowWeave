@@ -8,8 +8,8 @@ import pytest
 import test_openhands as adapter_tests
 from test_openhands import _handle
 
-from flowweave.runtime.openhands import OpenHandsRuntime
-from flowweave.shared.errors import DomainError
+from talos.runtime.openhands import OpenHandsRuntime
+from talos.shared.errors import DomainError
 
 database = adapter_tests.database
 openhands_settings = adapter_tests.openhands_settings
@@ -52,7 +52,7 @@ def test_plugin_loader_rejection_preserves_existing_conversation(
 
 @pytest.mark.parametrize("inherited", [False, True])
 def test_dynamic_marketplace_uses_native_registration(monkeypatch, tmp_path, inherited):
-    from flowweave.modules.agent_sessions.application import capability_marketplaces
+    from talos.modules.agent_sessions.application import capability_marketplaces
 
     own_id = "10000000-0000-4000-8000-000000000020"
     owner_id = "10000000-0000-4000-8000-000000000021" if inherited else own_id
@@ -79,7 +79,7 @@ def test_dynamic_marketplace_uses_native_registration(monkeypatch, tmp_path, inh
     ],
 )
 def test_dynamic_marketplace_rejects_unverified_storage(monkeypatch, tmp_path, changes):
-    from flowweave.modules.agent_sessions.application import capability_marketplaces
+    from talos.modules.agent_sessions.application import capability_marketplaces
 
     own_id = "10000000-0000-4000-8000-000000000020"
     root = Path("/runtime/capabilities/conversations")

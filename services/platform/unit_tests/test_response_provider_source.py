@@ -2,7 +2,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from flowweave.modules.response_spaces.infrastructure.provider_source import collect_provider_page
+from talos.modules.response_spaces.infrastructure.provider_source import collect_provider_page
 
 
 def test_worker_persists_before_provider_ack():

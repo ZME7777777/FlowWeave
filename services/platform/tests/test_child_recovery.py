@@ -12,37 +12,37 @@ import pytest
 import test_child_sessions as child_fixtures
 from sqlalchemy import select
 
-from flowweave.modules.agent_sessions.application import (
+from talos.modules.agent_sessions.application import (
     child_deletion,
     child_launcher,
     child_recovery,
     child_sessions,
     usage_reconciliation,
 )
-from flowweave.modules.agent_sessions.infrastructure.models import AgentConversationBinding
-from flowweave.modules.agent_workspaces.application import service as workspace_service
-from flowweave.modules.agent_workspaces.infrastructure.models import (
+from talos.modules.agent_sessions.infrastructure.models import AgentConversationBinding
+from talos.modules.agent_workspaces.application import service as workspace_service
+from talos.modules.agent_workspaces.infrastructure.models import (
     AgentWorkspace,
     AgentWorkspaceRuntime,
     AgentWorkspaceRuntimeAllocation,
     AgentWorkspaceRuntimeGeneration,
 )
-from flowweave.modules.sandboxes.application import runtime_replacement, runtime_sessions
-from flowweave.modules.sandboxes.application import service as sandbox_service
-from flowweave.modules.sandboxes.infrastructure.docker import (
+from talos.modules.sandboxes.application import runtime_replacement, runtime_sessions
+from talos.modules.sandboxes.application import service as sandbox_service
+from talos.modules.sandboxes.infrastructure.docker import (
     DockerDrainResult,
     DockerObservation,
     DockerSandboxProvider,
 )
-from flowweave.modules.tasks.application import handlers as task_handlers
-from flowweave.modules.tasks.application import service as task_service
-from flowweave.modules.tasks.public import Lease
-from flowweave.modules.users.application.security import tenant_bypass, tenant_user
-from flowweave.runtime.auth import derive_runtime_session_key
-from flowweave.runtime.base import RuntimeConversationIdentity, RuntimeEvent
-from flowweave.shared.database import now
-from flowweave.shared.errors import DomainError
-from flowweave.shared.models import FlowRunRuntime, ManagedSandbox, RuntimeGeneration
+from talos.modules.tasks.application import handlers as task_handlers
+from talos.modules.tasks.application import service as task_service
+from talos.modules.tasks.public import Lease
+from talos.modules.users.application.security import tenant_bypass, tenant_user
+from talos.runtime.auth import derive_runtime_session_key
+from talos.runtime.base import RuntimeConversationIdentity, RuntimeEvent
+from talos.shared.database import now
+from talos.shared.errors import DomainError
+from talos.shared.models import FlowRunRuntime, ManagedSandbox, RuntimeGeneration
 
 parent_graph = child_fixtures.parent_graph
 parent_profile = child_fixtures.parent_profile
@@ -364,7 +364,7 @@ def pipeline(recovery, monkeypatch, tmp_path, request):
         )
 
         def probe(*, resource_name, conversation_id, expected, workspace_root, protocol_profile):
-            from flowweave.runtime.base import RuntimeHandle
+            from talos.runtime.base import RuntimeHandle
 
             return x.runtime.reload_conversation(
                 RuntimeHandle(
@@ -588,7 +588,7 @@ def test_prepared_child_can_complete_original_admission_before_drain(recovery, m
 def test_ungraceful_family_handoff_waits_native_lease_without_holding_database(
     pipeline, monkeypatch
 ):
-    from flowweave.modules.sandboxes.application import runtime_sessions
+    from talos.modules.sandboxes.application import runtime_sessions
 
     p = pipeline
     slept = []
@@ -769,7 +769,7 @@ def test_attempt_access_queues_same_replacement_and_does_not_activate_before_pro
         assert pending.value.code == "RUNTIME_SESSION_NOT_ACTIVE"
         db.rollback()
     assert p.state.ensured == []
-    from flowweave.shared.models import BackgroundTask
+    from talos.shared.models import BackgroundTask
 
     tasks = list(
         db.scalars(

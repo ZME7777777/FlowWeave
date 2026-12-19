@@ -3,13 +3,13 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from flowweave.modules.response_spaces.application.continuation_submission import (
+from talos.modules.response_spaces.application.continuation_submission import (
     submit_continuation,
 )
-from flowweave.modules.tasks.application.service import TaskDeferred
-from flowweave.shared.errors import DomainError
+from talos.modules.tasks.application.service import TaskDeferred
+from talos.shared.errors import DomainError
 
-PREFIX = "flowweave.modules.response_spaces.application.continuation_submission."
+PREFIX = "talos.modules.response_spaces.application.continuation_submission."
 
 
 def submit(db):

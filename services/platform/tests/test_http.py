@@ -10,16 +10,16 @@ from types import SimpleNamespace
 
 import pytest
 
-from flowweave.bootstrap import api as api_module
-from flowweave.bootstrap.container import build_container
-from flowweave.bootstrap.settings import Settings
-from flowweave.runtime.read_budget import hydration_read_budget
-from flowweave.shared.application.transactions import (
+from talos.bootstrap import api as api_module
+from talos.bootstrap.container import build_container
+from talos.bootstrap.settings import Settings
+from talos.runtime.read_budget import hydration_read_budget
+from talos.shared.application.transactions import (
     register_commit_action,
     register_rollback_action,
 )
-from flowweave.shared.errors import DomainError
-from flowweave.shared.http import (
+from talos.shared.errors import DomainError
+from talos.shared.http import (
     run_blocking,
     run_blocking_auxiliary,
     run_blocking_control,
@@ -30,7 +30,7 @@ from flowweave.shared.http import (
     run_blocking_mutation,
     run_hydration_runtime,
 )
-from flowweave.shared.infrastructure.database import Database
+from talos.shared.infrastructure.database import Database
 
 
 @pytest.fixture(autouse=True)
@@ -415,8 +415,8 @@ def test_all_user_message_routes_use_reserved_message_lane() -> None:
     from pathlib import Path
 
     paths = (
-        Path("src/flowweave/modules/agent_workspaces/presentation/router.py"),
-        Path("src/flowweave/modules/agent_sessions/presentation/router.py"),
+        Path("src/talos/modules/agent_workspaces/presentation/router.py"),
+        Path("src/talos/modules/agent_sessions/presentation/router.py"),
     )
     expected = {
         "agent_workspaces": {
@@ -450,7 +450,7 @@ def test_cursor_conversation_pages_use_background_history_lane() -> None:
     from pathlib import Path
 
     module = ast.parse(
-        Path("src/flowweave/modules/agent_workspaces/presentation/router.py").read_text()
+        Path("src/talos/modules/agent_workspaces/presentation/router.py").read_text()
     )
     route = next(
         node
@@ -585,7 +585,7 @@ async def test_workspace_and_history_do_not_block_each_other(blocked_lane) -> No
 async def test_slow_model_route_keeps_interactive_routes_available(host, monkeypatch) -> None:
     import importlib
 
-    router = importlib.import_module(f"flowweave.modules.{host}.presentation.router")
+    router = importlib.import_module(f"talos.modules.{host}.presentation.router")
     container = build_container(
         Settings(
             _env_file=None,
@@ -745,7 +745,7 @@ def test_audited_lifecycle_routes_keep_confirmation_and_message_lanes_separate()
         },
     }
     for module, names in expected.items():
-        tree = ast.parse(Path(f"src/flowweave/modules/{module}/presentation/router.py").read_text())
+        tree = ast.parse(Path(f"src/talos/modules/{module}/presentation/router.py").read_text())
         mapped = {
             node.name
             for node in tree.body
@@ -803,8 +803,8 @@ async def test_lifecycle_can_execute_when_all_ordinary_read_slots_are_occupied()
 async def test_event_response_deadline_retains_real_slot_and_bounds_waiters(history) -> None:
     from time import monotonic
 
-    from flowweave.shared.http import run_formal_events
-    from flowweave.shared.observability import Metrics
+    from talos.shared.http import run_formal_events
+    from talos.shared.observability import Metrics
 
     started = threading.Event()
     release = threading.Event()
@@ -877,7 +877,7 @@ async def test_event_response_deadline_retains_real_slot_and_bounds_waiters(hist
 
 @pytest.mark.asyncio
 async def test_event_executor_queue_cannot_start_work_after_deadline() -> None:
-    from flowweave.shared.http import run_formal_events
+    from talos.shared.http import run_formal_events
 
     release = threading.Event()
     calls: list[str] = []

@@ -2,8 +2,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from flowweave.modules.agent_workspaces.application import git_settings
-from flowweave.shared.errors import DomainError
+from talos.modules.agent_workspaces.application import git_settings
+from talos.shared.errors import DomainError
 
 
 def test_synchronize_git_credentials_writes_only_current_user_workspace(monkeypatch, tmp_path):
@@ -24,7 +24,7 @@ def test_synchronize_git_credentials_writes_only_current_user_workspace(monkeypa
     user_root = project_root / "users" / "current-user"
     user_root.mkdir(parents=True)
     monkeypatch.setattr(
-        "flowweave.modules.agent_workspaces.application.service.agent_workspace_record_path",
+        "talos.modules.agent_workspaces.application.service.agent_workspace_record_path",
         lambda _db, _workspace_id: project_root,
     )
     monkeypatch.setattr(git_settings, "current_user_id", lambda: "current-user")
@@ -99,7 +99,7 @@ def test_replace_git_credentials_persists_before_best_effort_sync(monkeypatch):
 
 
 def test_conversation_credential_sync_survives_git_projection_failure(monkeypatch):
-    from flowweave.modules.agent_sessions.application import credential_sync
+    from talos.modules.agent_sessions.application import credential_sync
 
     values = {"AUTH_TOKEN": "value"}
     summaries = [{"id": "credential", "environment_names": {"token": "AUTH_TOKEN"}}]

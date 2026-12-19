@@ -3,7 +3,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from flowweave.modules.response_spaces.infrastructure.collector_lease import (
+from talos.modules.response_spaces.infrastructure.collector_lease import (
     subscription_lease,
     subscription_lock_id,
 )

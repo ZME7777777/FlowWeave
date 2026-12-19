@@ -6,14 +6,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from flowweave.modules.agent_sessions.application import conversations
-from flowweave.modules.agent_sessions.application.runtime_config import (
+from talos.modules.agent_sessions.application import conversations
+from talos.modules.agent_sessions.application.runtime_config import (
     AGENT_WORKSPACE_MAX_ITERATIONS,
     FrozenSessionCapability,
     FrozenSessionConfig,
     build_agent_spec,
 )
-from flowweave.shared.settings import settings_context
+from talos.shared.settings import settings_context
 
 
 def _import_context(client, *, filename: str = "product-context.md") -> str:

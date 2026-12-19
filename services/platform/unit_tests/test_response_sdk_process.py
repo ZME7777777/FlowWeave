@@ -2,7 +2,7 @@ import threading
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from flowweave.modules.response_spaces.infrastructure.sdk_process import run_sdk_process
+from talos.modules.response_spaces.infrastructure.sdk_process import run_sdk_process
 
 
 def test_cancelled_owner_does_not_start_receiver():

@@ -9,37 +9,37 @@ import pytest
 from sqlalchemy import delete, select
 from test_agent_workspaces import _ready_workspace_for_conversation
 
-from flowweave.modules.agent_sessions.infrastructure.models import (
+from talos.modules.agent_sessions.infrastructure.models import (
     AgentAttachmentUpload,
     AgentAttachmentUploadPart,
     AgentConversationBinding,
     AgentConversationMessageAttachment,
     AgentSidebarConversation,
 )
-from flowweave.modules.agent_workspaces.application import (
+from talos.modules.agent_workspaces.application import (
     directory_deletion,
     work_directories,
     workspace,
 )
-from flowweave.modules.agent_workspaces.infrastructure.models import (
+from talos.modules.agent_workspaces.infrastructure.models import (
     AgentWorkDirectory,
     AgentWorkDirectoryPath,
     AgentWorkDirectoryVersion,
     AgentWorkspaceRuntime,
 )
-from flowweave.modules.users.application.security import (
+from talos.modules.users.application.security import (
     FLOWWEAVE_USER_ID,
     USER_USER_ID,
     tenant_user,
     user_runtime_project_root,
 )
-from flowweave.runtime.base import RuntimeInputReadiness
-from flowweave.runtime.dependencies import runtime_context
-from flowweave.runtime.mock import MockRuntime
-from flowweave.shared.application.transactions import finish, run_rollback_actions
-from flowweave.shared.errors import DomainError
-from flowweave.shared.models import BackgroundTask
-from flowweave.shared.settings import settings_context
+from talos.runtime.base import RuntimeInputReadiness
+from talos.runtime.dependencies import runtime_context
+from talos.runtime.mock import MockRuntime
+from talos.shared.application.transactions import finish, run_rollback_actions
+from talos.shared.errors import DomainError
+from talos.shared.models import BackgroundTask
+from talos.shared.settings import settings_context
 
 
 @pytest.fixture
@@ -284,7 +284,7 @@ def test_child_symlink_is_unlinked_without_following_it(graph, tmp_path):
 
 
 def test_user_scoped_single_conversation_attachment_cleanup(graph):
-    from flowweave.modules.agent_sessions.application import conversations
+    from talos.modules.agent_sessions.application import conversations
 
     g = graph
     item = g.binding()
@@ -330,8 +330,8 @@ def test_existing_directory_delete_endpoint_removes_files_in_both_states(graph, 
 
 
 def test_cleanup_worker_restores_the_job_owner_instead_of_global_bypass(graph):
-    from flowweave.bootstrap.worker import TaskWorker
-    from flowweave.modules.users.application.security import current_user_id
+    from talos.bootstrap.worker import TaskWorker
+    from talos.modules.users.application.security import current_user_id
 
     g = graph
     directory = g.directory("project")

@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 
 from sqlalchemy.dialects import postgresql
 
-from flowweave.modules.response_spaces.application.issues import linked_events
+from talos.modules.response_spaces.application.issues import linked_events
 
 
 def test_linked_events_preserve_scope_and_paginate():
@@ -28,9 +28,9 @@ def test_linked_events_preserve_scope_and_paginate():
     db.scalar.return_value = 126
     db.scalars.return_value.all.return_value = [event("event-a"), event("event-b")]
     with (
-        patch("flowweave.modules.response_spaces.application.issues.issue") as authorize,
+        patch("talos.modules.response_spaces.application.issues.issue") as authorize,
         patch(
-            "flowweave.modules.response_spaces.application.issues.current_user_id",
+            "talos.modules.response_spaces.application.issues.current_user_id",
             return_value="owner-a",
         ),
     ):
@@ -57,9 +57,9 @@ def test_last_page_has_no_continuation():
     db.scalar.return_value = 0
     db.scalars.return_value.all.return_value = []
     with (
-        patch("flowweave.modules.response_spaces.application.issues.issue"),
+        patch("talos.modules.response_spaces.application.issues.issue"),
         patch(
-            "flowweave.modules.response_spaces.application.issues.current_user_id",
+            "talos.modules.response_spaces.application.issues.current_user_id",
             return_value="owner-a",
         ),
     ):

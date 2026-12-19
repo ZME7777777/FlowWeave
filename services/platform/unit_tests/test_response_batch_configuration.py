@@ -3,10 +3,10 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from flowweave.modules.response_spaces.application.batch_configuration import (
+from talos.modules.response_spaces.application.batch_configuration import (
     resolve_batch_configuration,
 )
-from flowweave.shared.errors import DomainError
+from talos.shared.errors import DomainError
 
 
 def snapshot():
@@ -38,7 +38,7 @@ def test_validator_cannot_mutate_persisted_snapshot():
         return value
 
     with patch(
-        "flowweave.modules.response_spaces.application.batch_configuration.validate_configuration",
+        "talos.modules.response_spaces.application.batch_configuration.validate_configuration",
         validate,
     ):
         result = resolve_batch_configuration(

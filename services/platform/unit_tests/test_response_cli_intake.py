@@ -2,8 +2,8 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from flowweave.modules.response_spaces.application.cli_intake import deliver_cli_event
-from flowweave.shared.errors import DomainError
+from talos.modules.response_spaces.application.cli_intake import deliver_cli_event
+from talos.shared.errors import DomainError
 
 
 def event():
@@ -24,7 +24,7 @@ def test_passes_trusted_space_and_source_message_identity():
     payload = event()
     payload["space_id"] = "attacker-selected-space"
     with patch(
-        "flowweave.modules.response_spaces.application.cli_intake.ingest_feishu_message",
+        "talos.modules.response_spaces.application.cli_intake.ingest_feishu_message",
         return_value={"accepted": True},
     ) as ingest:
         deliver_cli_event(Mock(), "authorized-space", payload)
@@ -38,7 +38,7 @@ def test_preserves_update_revision():
     payload = event()
     payload["update_time"] = "1000100"
     with patch(
-        "flowweave.modules.response_spaces.application.cli_intake.ingest_feishu_message",
+        "talos.modules.response_spaces.application.cli_intake.ingest_feishu_message",
         return_value={"accepted": True},
     ) as ingest:
         deliver_cli_event(Mock(), "authorized-space", payload)

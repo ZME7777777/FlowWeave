@@ -1,6 +1,6 @@
 import pytest
 
-from flowweave.modules.agent_workspaces.application.git_credential_scope import GitCredentialScope
+from talos.modules.agent_workspaces.application.git_credential_scope import GitCredentialScope
 
 
 @pytest.mark.parametrize(

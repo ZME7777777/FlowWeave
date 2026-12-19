@@ -28,24 +28,24 @@ def check() -> dict[str, object]:
     from sqlalchemy import select, text
     from sqlalchemy.exc import OperationalError
 
-    from flowweave.bootstrap.settings import Settings
-    from flowweave.modules.environments.application.service import (
+    from talos.bootstrap.settings import Settings
+    from talos.modules.environments.application.service import (
         delete_environment,
         delete_environment_version,
         lock_referenceable_version,
         read_referenced_version,
     )
-    from flowweave.modules.sandboxes.application.runtime_sessions import (
+    from talos.modules.sandboxes.application.runtime_sessions import (
         acquire_runtime_replacement_lease,
         activate_runtime_generation,
         active_flow_run_runtime_connection,
         assert_active_runtime_fence,
         ensure_runtime_generation,
     )
-    from flowweave.modules.users.application.security import tenant_user
-    from flowweave.shared.errors import DomainError
-    from flowweave.shared.infrastructure.database import Database
-    from flowweave.shared.models import (
+    from talos.modules.users.application.security import tenant_user
+    from talos.shared.errors import DomainError
+    from talos.shared.infrastructure.database import Database
+    from talos.shared.models import (
         EnvironmentVersion,
         FlowDefinition,
         FlowRun,
@@ -55,7 +55,7 @@ def check() -> dict[str, object]:
         ManagedSandbox,
         TerminalEnvironment,
     )
-    from flowweave.shared.read_diagnostics import failure_code
+    from talos.shared.read_diagnostics import failure_code
 
     url = os.environ["TEST_DATABASE_URL"]
     require(

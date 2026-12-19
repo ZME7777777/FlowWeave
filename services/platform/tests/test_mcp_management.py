@@ -3,10 +3,10 @@ import json
 
 import pytest
 
-from flowweave.modules.catalog.application import capability_imports
-from flowweave.shared.artifact_store import artifact_store_context
-from flowweave.shared.errors import DomainError
-from flowweave.shared.settings import settings_context
+from talos.modules.catalog.application import capability_imports
+from talos.shared.artifact_store import artifact_store_context
+from talos.shared.errors import DomainError
+from talos.shared.settings import settings_context
 
 
 def document(key, url):

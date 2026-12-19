@@ -3,7 +3,7 @@
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from flowweave.modules.response_spaces.application.native_tools import prepare
+from talos.modules.response_spaces.application.native_tools import prepare
 
 
 def test_new_batch_grant_reuses_existing_native_capability():
@@ -29,7 +29,7 @@ def test_new_batch_grant_reuses_existing_native_capability():
         version=SimpleNamespace(id="frozen-version", digest="frozen-digest"),
         blob=SimpleNamespace(id="blob", content_hash="hash"),
     )
-    prefix = "flowweave.modules.response_spaces.application.native_tools."
+    prefix = "talos.modules.response_spaces.application.native_tools."
     with (
         patch(prefix + "current_user_id", return_value="owner"),
         patch(prefix + "resolve_version", return_value=published) as resolve,
@@ -53,8 +53,8 @@ def test_existing_grant_cannot_move_to_another_runtime():
 
     import pytest
 
-    from flowweave.shared.database import now
-    from flowweave.shared.errors import DomainError
+    from talos.shared.database import now
+    from talos.shared.errors import DomainError
 
     db = Mock()
     batch = SimpleNamespace(
@@ -83,7 +83,7 @@ def test_existing_grant_cannot_move_to_another_runtime():
         expires_at=now() + timedelta(hours=1),
     )
     db.scalar.side_effect = [batch, segment, None, grant]
-    prefix = "flowweave.modules.response_spaces.application.native_tools."
+    prefix = "talos.modules.response_spaces.application.native_tools."
     with (
         patch(prefix + "current_user_id", return_value="owner"),
         patch(prefix + "resolve_version") as resolve,

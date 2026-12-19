@@ -7,9 +7,9 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
-from flowweave.modules.personal_assistant.application import memory_access
-from flowweave.modules.personal_assistant.presentation import memory_mcp as mcp
-from flowweave.shared.errors import DomainError
+from talos.modules.personal_assistant.application import memory_access
+from talos.modules.personal_assistant.presentation import memory_mcp as mcp
+from talos.shared.errors import DomainError
 
 
 def test_short_lived_access_token_rejects_tampering_and_expiry(monkeypatch):

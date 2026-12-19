@@ -34,7 +34,7 @@ wheels = [
 ]
 
 [[package]]
-name = "flowweave-admin-metrics"
+name = "talos-admin-metrics"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [

@@ -1,7 +1,7 @@
 import pytest
 
-from flowweave.modules.response_spaces.application.continuation_outcome import continuation_action
-from flowweave.shared.errors import DomainError
+from talos.modules.response_spaces.application.continuation_outcome import continuation_action
+from talos.shared.errors import DomainError
 
 
 @pytest.mark.parametrize(

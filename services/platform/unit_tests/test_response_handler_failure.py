@@ -3,9 +3,9 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from flowweave.modules.response_spaces.application.handler_failure import record_dispatch_failure
+from talos.modules.response_spaces.application.handler_failure import record_dispatch_failure
 
-PREFIX = "flowweave.modules.response_spaces.application.handler_failure."
+PREFIX = "talos.modules.response_spaces.application.handler_failure."
 
 
 @pytest.mark.parametrize("before,after", [("PENDING", "FAILED"), ("DISPATCHING", "UNKNOWN")])

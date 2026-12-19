@@ -7,9 +7,9 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from flowweave.modules.agent_sessions.public import AgentConversationBinding
-from flowweave.modules.sandboxes.application import runtime_replacement
-from flowweave.modules.sandboxes.application.runtime_sessions import (
+from talos.modules.agent_sessions.public import AgentConversationBinding
+from talos.modules.sandboxes.application import runtime_replacement
+from talos.modules.sandboxes.application.runtime_sessions import (
     acquire_runtime_replacement_lease,
     activate_runtime_generation,
     active_flow_run_runtime_connection,
@@ -19,19 +19,19 @@ from flowweave.modules.sandboxes.application.runtime_sessions import (
     mark_runtime_generation_stopped,
     record_runtime_replacement_failure,
 )
-from flowweave.modules.sandboxes.infrastructure.docker import (
+from talos.modules.sandboxes.infrastructure.docker import (
     DockerDrainResult,
     DockerObservation,
     DockerSandboxProvider,
 )
-from flowweave.modules.tasks.public import Lease
-from flowweave.runtime.base import RuntimeConversationIdentity
-from flowweave.runtime.protocol_profiles import (
+from talos.modules.tasks.public import Lease
+from talos.runtime.base import RuntimeConversationIdentity
+from talos.runtime.protocol_profiles import (
     DEFAULT_FLOW_RUN_PROTOCOL_PROFILE,
     FlowRunProtocolProfile,
 )
-from flowweave.shared.errors import DomainError
-from flowweave.shared.models import (
+from talos.shared.errors import DomainError
+from talos.shared.models import (
     EnvironmentVersion,
     FlowDefinition,
     FlowRun,
@@ -42,7 +42,7 @@ from flowweave.shared.models import (
     RuntimeGeneration,
     TerminalEnvironment,
 )
-from flowweave.shared.settings import settings_context
+from talos.shared.settings import settings_context
 
 
 def _seed_active_runtime(

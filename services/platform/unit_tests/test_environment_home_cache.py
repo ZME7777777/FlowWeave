@@ -7,9 +7,9 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from flowweave.bootstrap.settings import Settings
-from flowweave.modules.sandboxes.infrastructure.docker import DockerSandboxProvider
-from flowweave.shared.models import ManagedSandbox
+from talos.bootstrap.settings import Settings
+from talos.modules.sandboxes.infrastructure.docker import DockerSandboxProvider
+from talos.shared.models import ManagedSandbox
 
 
 def provider():

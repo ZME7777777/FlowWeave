@@ -12,21 +12,21 @@ import anyio
 import pytest
 from fastapi.testclient import TestClient
 
-from flowweave.bootstrap import runtime_provider as controller_module
-from flowweave.bootstrap.runtime_provider import (
+from talos.bootstrap import runtime_provider as controller_module
+from talos.bootstrap.runtime_provider import (
     RuntimeProviderSpec,
     TerminalStartWrite,
     create_app,
 )
-from flowweave.modules.environments.infrastructure import docker as environments_docker
-from flowweave.modules.sandboxes.infrastructure.docker import (
+from talos.modules.environments.infrastructure import docker as environments_docker
+from talos.modules.sandboxes.infrastructure.docker import (
     DockerObservation,
     DockerResourceUsage,
     DockerSandboxProvider,
     backend_name,
 )
-from flowweave.shared.errors import DomainError
-from flowweave.shared.infrastructure import docker_controller as docker_controller_module
+from talos.shared.errors import DomainError
+from talos.shared.infrastructure import docker_controller as docker_controller_module
 
 _API_KEY = "controller-api-test-key-with-at-least-32-bytes"
 _WORKER_KEY = "controller-worker-test-key-with-at-least-32-bytes"

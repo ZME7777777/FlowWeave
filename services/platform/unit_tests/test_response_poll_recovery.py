@@ -3,8 +3,8 @@ from unittest.mock import Mock, patch
 
 from sqlalchemy.dialects import postgresql
 
-from flowweave.modules.response_spaces.application.scan import recover_completed_batch_polls
-from flowweave.modules.users.application.security import current_user_id
+from talos.modules.response_spaces.application.scan import recover_completed_batch_polls
+from talos.modules.users.application.security import current_user_id
 
 
 def test_recovery_enqueues_original_owner_and_identity():
@@ -17,7 +17,7 @@ def test_recovery_enqueues_original_owner_and_identity():
     def capture(session, **kwargs):
         calls.append((current_user_id(), kwargs))
 
-    with patch("flowweave.modules.response_spaces.application.scan.enqueue", capture):
+    with patch("talos.modules.response_spaces.application.scan.enqueue", capture):
         assert recover_completed_batch_polls(db, limit=10) == 1
     assert calls[0][0] == "owner-a"
     assert calls[0][1]["idempotency_key"] == "response-triage-poll:batch-a"
@@ -35,6 +35,6 @@ def test_recovery_enqueues_original_owner_and_identity():
 def test_empty_recovery_does_not_create_tasks():
     db = Mock()
     db.scalars.return_value.all.return_value = []
-    with patch("flowweave.modules.response_spaces.application.scan.enqueue") as enqueue:
+    with patch("talos.modules.response_spaces.application.scan.enqueue") as enqueue:
         assert recover_completed_batch_polls(db) == 0
     enqueue.assert_not_called()

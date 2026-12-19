@@ -6,15 +6,15 @@ from uuid import uuid4
 
 import pytest
 
-from flowweave.bootstrap.settings import Settings
-from flowweave.modules.agent_sessions.application.runtime_config import (
+from talos.bootstrap.settings import Settings
+from talos.modules.agent_sessions.application.runtime_config import (
     FrozenSessionConfig,
     build_agent_spec,
 )
-from flowweave.modules.environments.application.service import validate_runtime_manifest
-from flowweave.modules.orchestration.application.service import _compile_runtime_manifest
-from flowweave.runtime.base import FLOWWEAVE_LLM_TIMEOUT_POLICY, FLOWWEAVE_SUBAGENT_POLICY
-from flowweave.runtime.child_contract import (
+from talos.modules.environments.application.service import validate_runtime_manifest
+from talos.modules.orchestration.application.service import _compile_runtime_manifest
+from talos.runtime.base import FLOWWEAVE_LLM_TIMEOUT_POLICY, FLOWWEAVE_SUBAGENT_POLICY
+from talos.runtime.child_contract import (
     CHILD_HTTP_OPERATIONS,
     CHILD_TOOL_NAMES,
     V3_ARCHIVE_SHA256,
@@ -22,7 +22,7 @@ from flowweave.runtime.child_contract import (
     child_capability_manifest,
     require_child_capability_manifest,
 )
-from flowweave.runtime.child_governance_contract import (
+from talos.runtime.child_governance_contract import (
     V4_ARCHIVE_SHA256,
     V4_CHILD_HTTP_OPERATIONS,
     V4_SOURCE_COMMIT,
@@ -30,19 +30,19 @@ from flowweave.runtime.child_governance_contract import (
     governed_child_capability_manifest,
     require_governed_child_capability_manifest,
 )
-from flowweave.runtime.contract import normalize_runtime_contract, runtime_contract_document
-from flowweave.runtime.protocol_profiles import (
+from talos.runtime.contract import normalize_runtime_contract, runtime_contract_document
+from talos.runtime.protocol_profiles import (
     child_manifest_for_protocol_profile,
     runtime_contract_for_protocol_profile,
 )
-from flowweave.shared.domain.openhands import (
+from talos.shared.domain.openhands import (
     OPENHANDS_SOURCE_ARCHIVE_SHA256,
     OPENHANDS_SOURCE_COMMIT,
     OPENHANDS_VERSION,
     OpenHandsServerIdentity,
 )
-from flowweave.shared.errors import DomainError
-from flowweave.shared.settings import settings_context
+from talos.shared.errors import DomainError
+from talos.shared.settings import settings_context
 
 
 def provenance():

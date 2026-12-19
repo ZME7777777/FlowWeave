@@ -3,13 +3,13 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from flowweave.runtime.base import (
+from talos.runtime.base import (
     FLOWWEAVE_LLM_TIMEOUT_POLICY,
     FLOWWEAVE_SUBAGENT_POLICY,
     RuntimeHandle,
 )
-from flowweave.runtime.mock import MockRuntime
-from flowweave.runtime.protocol_profiles import (
+from talos.runtime.mock import MockRuntime
+from talos.runtime.protocol_profiles import (
     DEFAULT_FLOW_RUN_PROTOCOL_PROFILE,
     FLOW_RUN_RUNTIME_ADAPTERS,
     FlowRunProtocolProfile,
@@ -19,8 +19,8 @@ from flowweave.runtime.protocol_profiles import (
     runtime_for_flow_run_protocol_profile,
     subagent_policy_for_flow_run_protocol_profile,
 )
-from flowweave.shared.errors import DomainError
-from flowweave.shared.schemas import EnvironmentPublishWrite
+from talos.shared.errors import DomainError
+from talos.shared.schemas import EnvironmentPublishWrite
 
 
 def test_v1_profile_binds_the_existing_runtime_port() -> None:

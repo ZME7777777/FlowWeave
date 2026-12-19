@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from flowweave.shared.schemas import IOFieldWrite
+from talos.shared.schemas import IOFieldWrite
 
 
 @pytest.mark.parametrize("payload", [{}, {"field_key": ""}, {"field_key": "existing_1"}])

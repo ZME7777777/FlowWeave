@@ -6,9 +6,9 @@ from uuid import uuid4
 
 import pytest
 
-from flowweave.bootstrap.settings import Settings
-from flowweave.modules.sandboxes.infrastructure.docker import DockerSandboxProvider
-from flowweave.shared.errors import DomainError
+from talos.bootstrap.settings import Settings
+from talos.modules.sandboxes.infrastructure.docker import DockerSandboxProvider
+from talos.shared.errors import DomainError
 
 
 def test_response_runtime_mounts_keep_private_state_and_user_project(tmp_path: Path):

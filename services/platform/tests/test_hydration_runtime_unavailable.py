@@ -5,19 +5,19 @@ from types import SimpleNamespace
 
 import pytest
 
-from flowweave.modules.agent_sessions.presentation import router as node_router
-from flowweave.modules.agent_workspaces.presentation import router as workspace_router
-from flowweave.modules.users.application.security import (
+from talos.modules.agent_sessions.presentation import router as node_router
+from talos.modules.agent_workspaces.presentation import router as workspace_router
+from talos.modules.users.application.security import (
     Principal,
     bind_principal,
     reset_principal,
 )
-from flowweave.runtime.base import RuntimeEventBatch, RuntimeHandle, RuntimeInputReadiness
-from flowweave.runtime.openhands import OpenHandsRuntime
-from flowweave.runtime.read_budget import hydration_time_left
-from flowweave.shared.errors import DomainError
-from flowweave.shared.http import observe_hydration_phase
-from flowweave.shared.observability import Metrics
+from talos.runtime.base import RuntimeEventBatch, RuntimeHandle, RuntimeInputReadiness
+from talos.runtime.openhands import OpenHandsRuntime
+from talos.runtime.read_budget import hydration_time_left
+from talos.shared.errors import DomainError
+from talos.shared.http import observe_hydration_phase
+from talos.shared.observability import Metrics
 
 
 @pytest.fixture(autouse=True)
@@ -586,7 +586,7 @@ async def test_both_hydration_hosts_end_response_after_budget(
 async def test_event_hosts_share_deadline_and_preserve_history_lane(
     monkeypatch, host, cursor, history_cursor, expected_history
 ):
-    from flowweave.shared import http
+    from talos.shared import http
 
     module = workspace_router if host == "workspace" else node_router
     calls: list[bool] = []
@@ -634,7 +634,7 @@ async def test_event_hosts_share_deadline_and_preserve_history_lane(
 
 @pytest.mark.asyncio
 async def test_nested_response_budget_respects_shorter_parent():
-    from flowweave.runtime.read_budget import formal_response_budget, hydration_response_budget
+    from talos.runtime.read_budget import formal_response_budget, hydration_response_budget
 
     before = asyncio.get_running_loop().time()
     with pytest.raises(DomainError) as caught:

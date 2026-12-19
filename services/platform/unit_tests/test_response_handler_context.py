@@ -3,10 +3,10 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from flowweave.modules.response_spaces.application.handler_context import read_context
-from flowweave.shared.errors import DomainError
+from talos.modules.response_spaces.application.handler_context import read_context
+from talos.shared.errors import DomainError
 
-PREFIX = "flowweave.modules.response_spaces.application.handler_context."
+PREFIX = "talos.modules.response_spaces.application.handler_context."
 
 
 def grant():

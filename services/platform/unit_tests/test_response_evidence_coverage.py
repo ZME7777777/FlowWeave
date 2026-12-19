@@ -1,7 +1,7 @@
 import pytest
 
-from flowweave.modules.response_spaces.application.evidence_coverage import contiguous_coverage
-from flowweave.shared.errors import DomainError
+from talos.modules.response_spaces.application.evidence_coverage import contiguous_coverage
+from talos.shared.errors import DomainError
 
 
 @pytest.mark.parametrize(

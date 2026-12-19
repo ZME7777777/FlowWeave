@@ -3,8 +3,8 @@ from __future__ import annotations
 import pytest
 from sqlalchemy import select
 
-from flowweave.modules.model_providers.infrastructure.models import ModelProvider, ProviderModel
-from flowweave.modules.users.application.security import (
+from talos.modules.model_providers.infrastructure.models import ModelProvider, ProviderModel
+from talos.modules.users.application.security import (
     FLOWWEAVE_USER_ID,
     USER_USER_ID,
     tenant_user,

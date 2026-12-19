@@ -5,9 +5,9 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from flowweave.modules.response_spaces.application.triage_decisions import decide
+from talos.modules.response_spaces.application.triage_decisions import decide
 
-PREFIX = "flowweave.modules.response_spaces.application.triage_decisions."
+PREFIX = "talos.modules.response_spaces.application.triage_decisions."
 
 
 @pytest.mark.parametrize("requires_attention", [True, False])

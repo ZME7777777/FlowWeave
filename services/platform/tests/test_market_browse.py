@@ -4,8 +4,8 @@ from threading import Event
 import httpx
 import pytest
 
-from flowweave.modules.catalog.application import market_browse, market_sources, skill_market
-from flowweave.shared.settings import settings_context
+from talos.modules.catalog.application import market_browse, market_sources, skill_market
+from talos.shared.settings import settings_context
 
 SHA = "a" * 40
 

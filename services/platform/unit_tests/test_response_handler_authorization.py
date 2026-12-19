@@ -5,12 +5,12 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from flowweave.modules.response_spaces.application.handler_authorization import (
+from talos.modules.response_spaces.application.handler_authorization import (
     authenticate,
     identity,
 )
-from flowweave.shared.database import now
-from flowweave.shared.errors import DomainError
+from talos.shared.database import now
+from talos.shared.errors import DomainError
 
 OWNER = "00000000-0000-0000-0000-000000000001"
 GRANT = "00000000-0000-0000-0000-000000000002"
@@ -57,7 +57,7 @@ def test_authorized_scope_is_accepted():
     db = Mock()
     db.scalar.side_effect = rows
     with patch(
-        "flowweave.modules.response_spaces.application.handler_authorization.current_user_id",
+        "talos.modules.response_spaces.application.handler_authorization.current_user_id",
         return_value=OWNER,
     ):
         assert authenticate(db, TOKEN) is rows[0]
@@ -79,7 +79,7 @@ def test_cannot_move_authority_to_other_issue_or_runtime(change):
     db = Mock()
     db.scalar.side_effect = rows
     with patch(
-        "flowweave.modules.response_spaces.application.handler_authorization.current_user_id",
+        "talos.modules.response_spaces.application.handler_authorization.current_user_id",
         return_value=OWNER,
     ):
         with pytest.raises(DomainError):
@@ -92,7 +92,7 @@ def test_paused_space_preserves_already_assigned_handler_access():
     db = Mock()
     db.scalar.side_effect = rows
     with patch(
-        "flowweave.modules.response_spaces.application.handler_authorization.current_user_id",
+        "talos.modules.response_spaces.application.handler_authorization.current_user_id",
         return_value=OWNER,
     ):
         assert authenticate(db, TOKEN) is rows[0]
@@ -105,7 +105,7 @@ def test_archived_or_unknown_space_cannot_use_handler_grant(status):
     db = Mock()
     db.scalar.side_effect = rows
     with patch(
-        "flowweave.modules.response_spaces.application.handler_authorization.current_user_id",
+        "talos.modules.response_spaces.application.handler_authorization.current_user_id",
         return_value=OWNER,
     ):
         with pytest.raises(DomainError):

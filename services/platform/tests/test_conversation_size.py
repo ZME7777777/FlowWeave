@@ -6,10 +6,10 @@ from alembic.config import Config
 from sqlalchemy import text
 from test_work_directory_deletion import graph as directory_graph
 
-from flowweave.modules.agent_sessions.application import conversations, usage, usage_reconciliation
-from flowweave.modules.agent_sessions.infrastructure.models import AgentConversationBinding
-from flowweave.modules.users.application.security import USER_USER_ID, tenant_user
-from flowweave.runtime.base import RuntimeEventBatch, RuntimeUsageSnapshot
+from talos.modules.agent_sessions.application import conversations, usage, usage_reconciliation
+from talos.modules.agent_sessions.infrastructure.models import AgentConversationBinding
+from talos.modules.users.application.security import USER_USER_ID, tenant_user
+from talos.runtime.base import RuntimeEventBatch, RuntimeUsageSnapshot
 
 graph = directory_graph
 

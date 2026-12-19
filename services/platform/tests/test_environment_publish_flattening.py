@@ -8,9 +8,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from flowweave.modules.environments.infrastructure import docker as environment_docker
-from flowweave.shared.domain.openhands import OPENHANDS_SOURCE_COMMIT
-from flowweave.shared.errors import DomainError
+from talos.modules.environments.infrastructure import docker as environment_docker
+from talos.shared.domain.openhands import OPENHANDS_SOURCE_COMMIT
+from talos.shared.errors import DomainError
 
 
 @pytest.mark.parametrize("asset", ["contract_check.py", "openhands-source-provenance.json"])
@@ -67,7 +67,7 @@ def test_publish_checks_actual_builder_identity_before_export(monkeypatch, misma
 
 
 def test_contract_failure_is_safe_permanent_and_cleans_probe(monkeypatch):
-    from flowweave.bootstrap.worker import _is_permanent_task_failure
+    from talos.bootstrap.worker import _is_permanent_task_failure
 
     commands = []
     monkeypatch.setattr(

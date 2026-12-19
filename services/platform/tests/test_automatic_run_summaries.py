@@ -2,7 +2,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from flowweave.modules.orchestration.application import service as orchestration_service
+from talos.modules.orchestration.application import service as orchestration_service
 
 
 @pytest.fixture(autouse=True)

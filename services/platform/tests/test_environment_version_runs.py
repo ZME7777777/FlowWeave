@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 
-from flowweave.modules.users.application.security import tenant_bypass
-from flowweave.shared.models import EnvironmentVersion, FlowDefinition, FlowRun
+from talos.modules.users.application.security import tenant_bypass
+from talos.shared.models import EnvironmentVersion, FlowDefinition, FlowRun
 
 
 def test_version_runs_list_only_top_level_flowruns_and_keep_record_delete_protection(

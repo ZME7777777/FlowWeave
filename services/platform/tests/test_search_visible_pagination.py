@@ -1,6 +1,6 @@
 """Visible result pagination must not stop at hidden-envelope candidates."""
 
-from flowweave.modules.agent_sessions.application import search
+from talos.modules.agent_sessions.application import search
 
 
 def test_filtered_candidate_pages_fill_visible_capacity(monkeypatch):

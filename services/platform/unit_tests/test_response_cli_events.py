@@ -1,7 +1,7 @@
 import pytest
 
-from flowweave.modules.response_spaces.infrastructure.cli_events import parse_cli_message
-from flowweave.modules.response_spaces.infrastructure.feishu_events import InvalidFeishuEvent
+from talos.modules.response_spaces.infrastructure.cli_events import parse_cli_message
+from talos.modules.response_spaces.infrastructure.feishu_events import InvalidFeishuEvent
 
 
 def sample():

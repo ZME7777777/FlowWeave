@@ -2,7 +2,7 @@ from unittest.mock import Mock
 
 from sqlalchemy.dialects import postgresql
 
-from flowweave.modules.response_spaces.application.collector_bindings import (
+from talos.modules.response_spaces.application.collector_bindings import (
     bindings_for_application,
 )
 

@@ -3,29 +3,29 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import engine_from_config, inspect, pool, text
 
-from flowweave.bootstrap.settings import Settings
-from flowweave.modules.cases.infrastructure import models as case_models  # noqa: F401
-from flowweave.modules.catalog.infrastructure import models as catalog_models  # noqa: F401
-from flowweave.modules.conversations.infrastructure import (
+from talos.bootstrap.settings import Settings
+from talos.modules.cases.infrastructure import models as case_models  # noqa: F401
+from talos.modules.catalog.infrastructure import models as catalog_models  # noqa: F401
+from talos.modules.conversations.infrastructure import (
     models as conversation_models,  # noqa: F401
 )
-from flowweave.modules.environments.infrastructure import models as environment_models  # noqa: F401
-from flowweave.modules.event_automations.infrastructure import (
+from talos.modules.environments.infrastructure import models as environment_models  # noqa: F401
+from talos.modules.event_automations.infrastructure import (
     models as event_automation_models,  # noqa: F401
 )
-from flowweave.modules.flows.infrastructure import models as flow_models  # noqa: F401
-from flowweave.modules.model_providers.infrastructure import models as provider_models  # noqa: F401
-from flowweave.modules.personal_assistant.infrastructure import (
+from talos.modules.flows.infrastructure import models as flow_models  # noqa: F401
+from talos.modules.model_providers.infrastructure import models as provider_models  # noqa: F401
+from talos.modules.personal_assistant.infrastructure import (
     models as personal_assistant_models,  # noqa: F401
 )
-from flowweave.modules.response_spaces.infrastructure import (
+from talos.modules.response_spaces.infrastructure import (
     models as response_space_models,  # noqa: F401
 )
-from flowweave.modules.runs.infrastructure import models as run_models  # noqa: F401
-from flowweave.modules.sandboxes.infrastructure import models as sandbox_models  # noqa: F401
-from flowweave.modules.tasks.infrastructure import models as task_models  # noqa: F401
-from flowweave.modules.users.infrastructure import models as user_models  # noqa: F401
-from flowweave.shared.database import Base
+from talos.modules.runs.infrastructure import models as run_models  # noqa: F401
+from talos.modules.sandboxes.infrastructure import models as sandbox_models  # noqa: F401
+from talos.modules.tasks.infrastructure import models as task_models  # noqa: F401
+from talos.modules.users.infrastructure import models as user_models  # noqa: F401
+from talos.shared.database import Base
 
 config = context.config
 settings = Settings()

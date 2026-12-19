@@ -1,9 +1,9 @@
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from flowweave.modules.response_spaces.application import feishu_connections
+from talos.modules.response_spaces.application import feishu_connections
 
-PREFIX = "flowweave.modules.response_spaces.application.feishu_connections."
+PREFIX = "talos.modules.response_spaces.application.feishu_connections."
 
 
 def test_project_never_returns_secret_material():
@@ -94,7 +94,7 @@ def test_pinned_cli_connection_does_not_require_callback_credentials():
 def test_unpinned_application_still_requires_callback_credentials():
     import pytest
 
-    from flowweave.shared.errors import DomainError
+    from talos.shared.errors import DomainError
 
     db = Mock()
     with (

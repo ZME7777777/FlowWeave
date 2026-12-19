@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from flowweave_admin_metrics import alerts
+from talos_admin_metrics import alerts
 
 
 def _settings(**overrides):

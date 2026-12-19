@@ -5,13 +5,13 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from flowweave.modules.environments.application.service import (
+from talos.modules.environments.application.service import (
     delete_environment,
     delete_environment_version,
 )
-from flowweave.shared.errors import DomainError
+from talos.shared.errors import DomainError
 
-PREFIX = "flowweave.modules.environments.application.service."
+PREFIX = "talos.modules.environments.application.service."
 
 
 def test_selected_version_is_protected_before_cleanup():

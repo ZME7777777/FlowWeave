@@ -3,9 +3,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from flowweave.modules.gates.public import GateResult
-from flowweave.modules.orchestration.application import service as orchestration_service
-from flowweave.runtime.base import (
+from talos.modules.gates.public import GateResult
+from talos.modules.orchestration.application import service as orchestration_service
+from talos.runtime.base import (
     RuntimeEventBatch,
     RuntimeHandle,
     RuntimeInputReadiness,
@@ -13,18 +13,18 @@ from flowweave.runtime.base import (
     RuntimeWakeup,
     StartAttemptRequest,
 )
-from flowweave.runtime.dependencies import runtime_context
-from flowweave.shared.errors import DomainError
-from flowweave.shared.models import AttemptState
-from flowweave.shared.schemas import (
+from talos.runtime.dependencies import runtime_context
+from talos.shared.errors import DomainError
+from talos.shared.models import AttemptState
+from talos.shared.schemas import (
     GateRetryWithProviderWrite,
     RuntimeCompletionReconciliationWrite,
 )
-from flowweave.shared.settings import Settings, settings_context
+from talos.shared.settings import Settings, settings_context
 
 
 def test_runtime_output_missing_is_a_permanent_poll_failure():
-    from flowweave.bootstrap.worker import _is_permanent_task_failure
+    from talos.bootstrap.worker import _is_permanent_task_failure
 
     missing_output = DomainError(
         "RUNTIME_OUTPUT_MISSING", "The Agent completed without every required output", 422
@@ -37,7 +37,7 @@ def test_runtime_output_missing_is_a_permanent_poll_failure():
 
 
 def test_runtime_artifact_size_failure_is_a_permanent_poll_failure():
-    from flowweave.bootstrap.worker import _is_permanent_task_failure
+    from talos.bootstrap.worker import _is_permanent_task_failure
 
     oversized = DomainError(
         "ARTIFACT_FILE_TOO_LARGE", "Artifact file must be between 1 byte and 100 MiB", 422
@@ -1686,7 +1686,7 @@ def _blocked_stepwise_gate_attempt(monkeypatch, *, failed_task: str):
 
 
 def test_stepwise_end_gate_delivery_failure_can_rerun_the_gate_stage(monkeypatch):
-    from flowweave.shared.schemas import AttemptVersionWrite
+    from talos.shared.schemas import AttemptVersionWrite
 
     attempt, events, dispatched = _blocked_stepwise_gate_attempt(
         monkeypatch, failed_task="RUN_GATE_POLICY"
@@ -1702,7 +1702,7 @@ def test_stepwise_end_gate_delivery_failure_can_rerun_the_gate_stage(monkeypatch
 
 
 def test_other_runtime_delivery_failures_still_cannot_rerun_gates(monkeypatch):
-    from flowweave.shared.schemas import AttemptVersionWrite
+    from talos.shared.schemas import AttemptVersionWrite
 
     attempt, events, dispatched = _blocked_stepwise_gate_attempt(
         monkeypatch, failed_task="POLL_RUNTIME"

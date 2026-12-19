@@ -9,7 +9,7 @@ from urllib.error import HTTPError
 
 import pytest
 
-from flowweave.cli import main
+from talos.cli import main
 
 
 class FakeResponse:

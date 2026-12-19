@@ -14,14 +14,14 @@ from uuid import NAMESPACE_URL, uuid5
 import sqlalchemy as sa
 from alembic import op
 
-from flowweave.shared.domain.capability_digest import capability_version_digest
-from flowweave.shared.domain.legacy_migration_data import (
+from talos.shared.domain.capability_digest import capability_version_digest
+from talos.shared.domain.legacy_migration_data import (
     RETIRED_AGENT_CONFIG as DEFAULT_TOOL_POLICY_CONFIG,
 )
-from flowweave.shared.domain.legacy_migration_data import (
+from talos.shared.domain.legacy_migration_data import (
     RETIRED_AGENT_CONFIG_KEY as DEFAULT_TOOL_POLICY_KEY,
 )
-from flowweave.shared.domain.openhands import OPENHANDS_VERSION
+from talos.shared.domain.openhands import OPENHANDS_VERSION
 
 revision = "0046_tool_policy_catalog"
 down_revision = "0045_runtime_conversation_forks"

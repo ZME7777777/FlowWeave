@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from flowweave_admin_metrics import sampler
+from talos_admin_metrics import sampler
 
 
 def test_cleanup_respects_age_managed_runtime_and_lock(monkeypatch):

@@ -4,8 +4,8 @@ import asyncio
 
 import pytest
 
-from flowweave.bootstrap.api import _conversation_mutation_binding_id
-from flowweave.modules.agent_sessions.application.conversation_cache import (
+from talos.bootstrap.api import _conversation_mutation_binding_id
+from talos.modules.agent_sessions.application.conversation_cache import (
     ConversationCacheKey,
     ConversationHydrationCache,
 )

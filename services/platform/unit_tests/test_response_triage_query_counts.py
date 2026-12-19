@@ -2,9 +2,9 @@ from datetime import date
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from flowweave.modules.response_spaces.application.triage_queries import sessions
+from talos.modules.response_spaces.application.triage_queries import sessions
 
-PREFIX = "flowweave.modules.response_spaces.application.triage_queries."
+PREFIX = "talos.modules.response_spaces.application.triage_queries."
 
 
 def test_session_projection_uses_bounded_aggregate_for_counts():

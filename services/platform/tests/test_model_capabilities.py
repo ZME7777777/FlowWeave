@@ -1,13 +1,13 @@
 from __future__ import annotations
 
-from flowweave.modules.model_providers.application import service
-from flowweave.modules.users.application.security import (
+from talos.modules.model_providers.application import service
+from talos.modules.users.application.security import (
     FLOWWEAVE_USER_ID,
     USER_USER_ID,
     tenant_user,
 )
-from flowweave.runtime.request import runtime_provider
-from flowweave.shared.settings import settings_context
+from talos.runtime.request import runtime_provider
+from talos.shared.settings import settings_context
 
 
 def test_global_vision_is_deduplicated_and_used_by_each_provider(

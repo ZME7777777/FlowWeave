@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from flowweave.bootstrap.settings import Settings
-from flowweave.shared.infrastructure.sandbox import build_sandbox
+from talos.bootstrap.settings import Settings
+from talos.shared.infrastructure.sandbox import build_sandbox
 
 
 def main() -> None:

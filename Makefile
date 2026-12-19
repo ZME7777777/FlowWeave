@@ -12,18 +12,18 @@ dev:
 	@echo "Run in separate terminals: make api-dev, make worker-dev and make web-dev"
 
 web-dev:
-	pnpm --filter @flowweave/web dev
+	pnpm --filter @talos/web dev
 
 api-dev:
-	cd services/platform && uv run uvicorn flowweave.bootstrap.api:create_app --reload --port 8080 --factory
+	cd services/platform && uv run uvicorn talos.bootstrap.api:create_app --reload --port 8080 --factory
 
 worker-dev:
-	cd services/platform && uv run python -m flowweave.bootstrap.worker
+	cd services/platform && uv run python -m talos.bootstrap.worker
 
 web-check:
-	pnpm --filter @flowweave/web lint
-	pnpm --filter @flowweave/web typecheck
-	pnpm --filter @flowweave/web build
+	pnpm --filter @talos/web lint
+	pnpm --filter @talos/web typecheck
+	pnpm --filter @talos/web build
 
 migration-check:
 	cd services/platform && uv run python scripts/migration_check.py
@@ -66,7 +66,7 @@ sandbox-smoke: sandbox-images
 check: api-check web-check compose-check
 
 e2e:
-	pnpm --filter @flowweave/web e2e
+	pnpm --filter @talos/web e2e
 
 infra-up: sandbox-images dependency-builder-image openhands-image
 	$(COMPOSE) up -d --build --force-recreate postgres migration runtime-provider api stream-api worker web

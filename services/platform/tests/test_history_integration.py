@@ -9,35 +9,35 @@ import pytest
 import test_history_sessions as session_fixtures
 from sqlalchemy import event, select
 
-from flowweave.bootstrap.settings import Settings
-from flowweave.modules.agent_sessions.application import (
+from talos.bootstrap.settings import Settings
+from talos.modules.agent_sessions.application import (
     conversations,
     history_access,
 )
-from flowweave.modules.agent_sessions.application import (
+from talos.modules.agent_sessions.application import (
     history_integration as integration,
 )
-from flowweave.modules.agent_sessions.infrastructure.models import (
+from talos.modules.agent_sessions.infrastructure.models import (
     AgentConversationCapability,
     AgentConversationCredentialSync,
     AgentHistorySession,
 )
-from flowweave.modules.catalog.application.platform_capabilities import (
+from talos.modules.catalog.application.platform_capabilities import (
     is_platform_managed_capability,
 )
-from flowweave.modules.catalog.infrastructure.models import (
+from talos.modules.catalog.infrastructure.models import (
     CapabilityBlob,
     CapabilityPackage,
     CapabilityVersion,
 )
-from flowweave.runtime.base import (
+from talos.runtime.base import (
     RuntimeEvent,
     RuntimeHandle,
     RuntimeInputReadiness,
     RuntimeMCPProbeResult,
 )
-from flowweave.shared.domain.capability_digest import capability_version_digest
-from flowweave.shared.errors import DomainError
+from talos.shared.domain.capability_digest import capability_version_digest
+from talos.shared.errors import DomainError
 
 graph = session_fixtures.graph
 
@@ -342,7 +342,7 @@ def test_running_dispatch_defers_install_and_never_sends_without_it(setup, monke
 
 
 def test_native_config_probe_uses_official_state_and_returns_no_secrets(monkeypatch, tmp_path):
-    from flowweave.runtime.openhands import OpenHandsRuntime
+    from talos.runtime.openhands import OpenHandsRuntime
 
     runtime = OpenHandsRuntime(Settings(_env_file=None, workspace_root=tmp_path))
     handle = RuntimeHandle(job_id="runtime", conversation_id="native")
@@ -487,8 +487,8 @@ def test_builtin_mcp_is_platform_managed_and_cannot_be_manually_registered(setup
 def test_builtin_mcp_can_use_the_governed_import_pipeline(setup, monkeypatch):
     import base64
 
-    from flowweave.modules.catalog.application import capability_imports
-    from flowweave.shared.schemas import CapabilityValidateWrite
+    from talos.modules.catalog.application import capability_imports
+    from talos.shared.schemas import CapabilityValidateWrite
 
     monkeypatch.setattr(
         capability_imports,
@@ -514,8 +514,8 @@ def test_builtin_mcp_can_use_the_governed_import_pipeline(setup, monkeypatch):
 def test_builtin_import_exception_never_permits_plaintext_or_other_secrets(setup, change):
     import base64
 
-    from flowweave.modules.catalog.application import capability_imports
-    from flowweave.shared.schemas import CapabilityValidateWrite
+    from talos.modules.catalog.application import capability_imports
+    from talos.shared.schemas import CapabilityValidateWrite
 
     server = {**setup.config, "headers": dict(setup.config["headers"])}
     name = integration.SERVER_NAME

@@ -2,7 +2,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from flowweave.modules.response_spaces.infrastructure.provider_batch import persist_provider_page
+from talos.modules.response_spaces.infrastructure.provider_batch import persist_provider_page
 
 
 def test_ack_follows_all_durable_destination_writes():

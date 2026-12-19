@@ -2,8 +2,8 @@
 
 from types import SimpleNamespace
 
-from flowweave.bootstrap.worker import _DELIVERY_TASK_TYPES, _POLL_TASK_TYPES, TaskWorker
-from flowweave.modules.users.application.security import current_user_id
+from talos.bootstrap.worker import _DELIVERY_TASK_TYPES, _POLL_TASK_TYPES, TaskWorker
+from talos.modules.users.application.security import current_user_id
 
 
 def test_response_polls_use_existing_isolated_pool_and_tenant():
@@ -27,9 +27,9 @@ def test_response_polls_use_existing_isolated_pool_and_tenant():
 
 
 def test_handler_coverage_remains_complete_and_lane_sets_do_not_overlap():
-    from flowweave.bootstrap.settings import Settings
-    from flowweave.bootstrap.worker import _ALL_TASK_TYPES
-    from flowweave.modules.tasks.application.handlers import HANDLERS
+    from talos.bootstrap.settings import Settings
+    from talos.bootstrap.worker import _ALL_TASK_TYPES
+    from talos.modules.tasks.application.handlers import HANDLERS
 
     for concurrency in (1, 2, 3, 4, 8):
         worker = object.__new__(TaskWorker)
@@ -46,8 +46,8 @@ def test_handler_coverage_remains_complete_and_lane_sets_do_not_overlap():
 
 
 def test_finished_handler_dispatch_is_permanent_but_runtime_outage_is_not():
-    from flowweave.bootstrap.worker import _is_permanent_task_failure
-    from flowweave.shared.errors import DomainError
+    from talos.bootstrap.worker import _is_permanent_task_failure
+    from talos.shared.errors import DomainError
 
     task = SimpleNamespace(task_type="DISPATCH_RESPONSE_HANDLER")
     assert _is_permanent_task_failure(

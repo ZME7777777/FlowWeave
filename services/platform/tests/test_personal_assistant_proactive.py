@@ -5,20 +5,20 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import select
 
-from flowweave.modules.personal_assistant.application import proactive
-from flowweave.modules.personal_assistant.infrastructure.models import (
+from talos.modules.agent_workspaces.infrastructure.models import (
+    AgentConversationBinding,
+)
+from talos.modules.personal_assistant.application import proactive
+from talos.modules.personal_assistant.infrastructure.models import (
+    PersonalAssistantConversation,
     PersonalAssistantEvent,
     PersonalAssistantEventEvidence,
-    PersonalAssistantConversation,
     PersonalAssistantProfile,
     PersonalAssistantProposal,
     PersonalAssistantSignal,
 )
-from flowweave.modules.agent_workspaces.infrastructure.models import (
-    AgentConversationBinding,
-)
-from flowweave.modules.users.application.security import USER_USER_ID, tenant_bypass, tenant_user
-from flowweave.shared.settings import settings_context
+from talos.modules.users.application.security import USER_USER_ID, tenant_bypass, tenant_user
+from talos.shared.settings import settings_context
 
 
 def _signal(

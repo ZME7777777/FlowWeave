@@ -3,8 +3,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from flowweave.modules.orchestration.application import service
-from flowweave.shared.errors import DomainError
+from talos.modules.orchestration.application import service
+from talos.shared.errors import DomainError
 
 
 @pytest.fixture(autouse=True)

@@ -7,21 +7,21 @@ import pytest
 import test_history_sessions as session_fixtures
 from sqlalchemy import MetaData
 
-from flowweave.modules.agent_sessions.application import (
+from talos.modules.agent_sessions.application import (
     conversations,
     history_access,
     history_sessions,
 )
-from flowweave.modules.agent_sessions.infrastructure.models import (
+from talos.modules.agent_sessions.infrastructure.models import (
     AgentChildConversation,
     AgentConversationBinding,
 )
-from flowweave.modules.agent_sessions.presentation import history_mcp as mcp
-from flowweave.modules.agent_workspaces.infrastructure.models import AgentWorkspace
-from flowweave.modules.users.application.security import tenant_bypass, tenant_user
-from flowweave.modules.users.infrastructure.models import User
-from flowweave.runtime.base import RuntimeEvent, RuntimeEventBatch
-from flowweave.shared.errors import DomainError
+from talos.modules.agent_sessions.presentation import history_mcp as mcp
+from talos.modules.agent_workspaces.infrastructure.models import AgentWorkspace
+from talos.modules.users.application.security import tenant_bypass, tenant_user
+from talos.modules.users.infrastructure.models import User
+from talos.runtime.base import RuntimeEvent, RuntimeEventBatch
+from talos.shared.errors import DomainError
 
 # The shared fixture replaces this resolver; these tests restore the real SQL path.
 _owned_bindings = conversations.history_reference_bindings

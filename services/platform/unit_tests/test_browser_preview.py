@@ -3,12 +3,12 @@ from time import time
 
 import pytest
 
-from flowweave.bootstrap.settings import Settings
-from flowweave.modules.agent_workspaces.presentation.browser_content import BrowserContent
-from flowweave.shared.browser_preview import BrowserPreview, deployment_path, read_preview
-from flowweave.shared.errors import DomainError
-from flowweave.shared.secret_redaction import redact_secret_text
-from flowweave.shared.settings import settings_context
+from talos.bootstrap.settings import Settings
+from talos.modules.agent_workspaces.presentation.browser_content import BrowserContent
+from talos.shared.browser_preview import BrowserPreview, deployment_path, read_preview
+from talos.shared.errors import DomainError
+from talos.shared.secret_redaction import redact_secret_text
+from talos.shared.settings import settings_context
 
 PREFIX = "/flowweave/api/v1/agent-workspaces/workspace/browser/http/5186/_preview/grant/"
 

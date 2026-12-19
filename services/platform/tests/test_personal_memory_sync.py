@@ -5,16 +5,16 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 
-from flowweave.modules.agent_sessions.infrastructure.models import AgentConversationBinding
-from flowweave.modules.personal_assistant.application import hindsight, memory_sync, service
-from flowweave.modules.personal_assistant.infrastructure.models import (
+from talos.modules.agent_sessions.infrastructure.models import AgentConversationBinding
+from talos.modules.personal_assistant.application import hindsight, memory_sync, service
+from talos.modules.personal_assistant.infrastructure.models import (
     PersonalAssistantSignal,
     PersonalMemorySearchAudit,
     PersonalMemorySyncState,
 )
-from flowweave.modules.users.application.security import USER_USER_ID, tenant_bypass, tenant_user
-from flowweave.runtime.base import RuntimeEvent, RuntimeEventBatch, RuntimeHandle
-from flowweave.shared.errors import DomainError
+from talos.modules.users.application.security import USER_USER_ID, tenant_bypass, tenant_user
+from talos.runtime.base import RuntimeEvent, RuntimeEventBatch, RuntimeHandle
+from talos.shared.errors import DomainError
 
 
 def _binding(*, owner_user_id: str, identity: str) -> AgentConversationBinding:

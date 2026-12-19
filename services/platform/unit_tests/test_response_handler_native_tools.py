@@ -3,7 +3,7 @@
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from flowweave.modules.response_spaces.application.handler_native_tools import prepare
+from talos.modules.response_spaces.application.handler_native_tools import prepare
 
 
 def test_new_handler_grant_reuses_existing_native_capability():
@@ -29,7 +29,7 @@ def test_new_handler_grant_reuses_existing_native_capability():
         version=SimpleNamespace(id="frozen-version", digest="frozen-digest"),
         blob=SimpleNamespace(id="blob", content_hash="hash"),
     )
-    prefix = "flowweave.modules.response_spaces.application.handler_native_tools."
+    prefix = "talos.modules.response_spaces.application.handler_native_tools."
     with (
         patch(prefix + "current_user_id", return_value="owner"),
         patch(prefix + "resolve_version", return_value=published) as resolve,
@@ -51,21 +51,21 @@ def test_new_handler_grant_reuses_existing_native_capability():
 def test_finished_handler_is_not_restarted_or_given_new_access():
     import pytest
 
-    from flowweave.modules.response_spaces.application.handler_native_tools import (
+    from talos.modules.response_spaces.application.handler_native_tools import (
         update_native_access,
     )
-    from flowweave.shared.errors import DomainError
+    from talos.shared.errors import DomainError
 
     binding = SimpleNamespace(owner_user_id="owner", lifecycle="ACTIVE")
     runtime = Mock()
     runtime.input_readiness.return_value = SimpleNamespace(execution_status="finished", ready=True)
-    prefix = "flowweave.modules.response_spaces.application.handler_native_tools."
+    prefix = "talos.modules.response_spaces.application.handler_native_tools."
     with (
         patch(prefix + "current_user_id", return_value="owner"),
         patch(
-            "flowweave.modules.agent_sessions.application.conversations.usage_reconciliation_handle"
+            "talos.modules.agent_sessions.application.conversations.usage_reconciliation_handle"
         ),
-        patch("flowweave.runtime.dependencies.get_runtime", return_value=runtime),
+        patch("talos.runtime.dependencies.get_runtime", return_value=runtime),
         patch(prefix + "prepare") as prepare_grant,
     ):
         with pytest.raises(DomainError) as failure:

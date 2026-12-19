@@ -5,7 +5,7 @@ from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from flowweave.modules.response_spaces.application.sdk_worker import build_sdk_runner
+from talos.modules.response_spaces.application.sdk_worker import build_sdk_runner
 
 
 def test_database_rotation_stops_old_receiver_before_starting_replacement(tmp_path):
@@ -30,11 +30,11 @@ def test_database_rotation_stops_old_receiver_before_starting_replacement(tmp_pa
 
     with (
         patch(
-            "flowweave.modules.response_spaces.application.listener_bot.runtime_configuration",
+            "talos.modules.response_spaces.application.listener_bot.runtime_configuration",
             side_effect=[old, new, new],
         ),
         patch(
-            "flowweave.modules.response_spaces.application.sdk_worker.run_sdk_process",
+            "talos.modules.response_spaces.application.sdk_worker.run_sdk_process",
             side_effect=receive,
         ),
     ):
@@ -54,11 +54,11 @@ def test_no_database_configuration_never_uses_environment_credentials(tmp_path):
     )
     with (
         patch(
-            "flowweave.modules.response_spaces.application.listener_bot.runtime_configuration",
+            "talos.modules.response_spaces.application.listener_bot.runtime_configuration",
             return_value=None,
         ),
         patch(
-            "flowweave.modules.response_spaces.application.sdk_worker.run_sdk_process"
+            "talos.modules.response_spaces.application.sdk_worker.run_sdk_process"
         ) as receive,
     ):
         build_sdk_runner(container)(stop)

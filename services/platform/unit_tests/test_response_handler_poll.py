@@ -4,10 +4,10 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from flowweave.modules.response_spaces.application.handler_poll import poll_completed_work
-from flowweave.modules.tasks.application.service import TaskDeferred
+from talos.modules.response_spaces.application.handler_poll import poll_completed_work
+from talos.modules.tasks.application.service import TaskDeferred
 
-PREFIX = "flowweave.modules.response_spaces.application.handler_poll."
+PREFIX = "talos.modules.response_spaces.application.handler_poll."
 
 
 @pytest.mark.parametrize(
@@ -81,7 +81,7 @@ def test_late_readiness_cannot_release_changed_binding():
 
 
 def test_revoked_access_without_evaluation_cannot_close_work():
-    from flowweave.shared.errors import DomainError
+    from talos.shared.errors import DomainError
 
     db = Mock()
     db.scalar.side_effect = [
@@ -103,7 +103,7 @@ def test_revoked_access_without_evaluation_cannot_close_work():
 
 
 def test_transient_native_read_failure_keeps_processing_fence():
-    from flowweave.shared.errors import DomainError
+    from talos.shared.errors import DomainError
 
     work = SimpleNamespace(
         id="work",
@@ -136,7 +136,7 @@ def test_transient_native_read_failure_keeps_processing_fence():
 
 
 def test_authorization_read_failure_is_not_retried_as_native_activity():
-    from flowweave.shared.errors import DomainError
+    from talos.shared.errors import DomainError
 
     db = Mock()
     db.scalar.side_effect = [

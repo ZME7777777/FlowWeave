@@ -8,8 +8,8 @@ import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.schema import CreateIndex, CreateTable
 
-from flowweave.modules.response_spaces.infrastructure import models  # noqa: F401
-from flowweave.shared.database import Base
+from talos.modules.response_spaces.infrastructure import models  # noqa: F401
+from talos.shared.database import Base
 
 
 class SchemaRecorder:

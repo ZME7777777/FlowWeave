@@ -13,36 +13,36 @@ from sqlalchemy import select
 from sqlalchemy.exc import InternalError, ProgrammingError
 from sqlalchemy.orm import Session, sessionmaker
 
-from flowweave.modules.agent_sessions.application import (
+from talos.modules.agent_sessions.application import (
     conversations as session_conversations,
 )
-from flowweave.modules.agent_sessions.application import (
+from talos.modules.agent_sessions.application import (
     credential_sync,
     flow_node_conversations,
     flow_node_host,
     flow_node_workspace,
     runtime_config,
 )
-from flowweave.modules.agent_sessions.application import usage as usage_projection
-from flowweave.modules.agent_sessions.application.event_branch import (
+from talos.modules.agent_sessions.application import usage as usage_projection
+from talos.modules.agent_sessions.application.event_branch import (
     complete_active_branch,
     complete_latest_user_turn,
     terminal_assistant_message_ids,
 )
-from flowweave.modules.agent_sessions.application.host import (
+from talos.modules.agent_sessions.application.host import (
     ACCESS_TERMINAL,
     CREATE_SESSIONS,
     READ_SESSIONS,
 )
-from flowweave.modules.agent_sessions.application.workspace_file_links import (
+from talos.modules.agent_sessions.application.workspace_file_links import (
     project_sandbox_file_links,
 )
-from flowweave.modules.agent_sessions.infrastructure.models import AgentConversationUsageBucket
-from flowweave.modules.agent_sessions.public import AgentConversationBinding
-from flowweave.modules.agent_workspaces.application import work_directories
-from flowweave.modules.conversations.application import locator
-from flowweave.modules.conversations.application import service as conversation_service
-from flowweave.runtime.base import (
+from talos.modules.agent_sessions.infrastructure.models import AgentConversationUsageBucket
+from talos.modules.agent_sessions.public import AgentConversationBinding
+from talos.modules.agent_workspaces.application import work_directories
+from talos.modules.conversations.application import locator
+from talos.modules.conversations.application import service as conversation_service
+from talos.runtime.base import (
     RuntimeConversationActivity,
     RuntimeEvent,
     RuntimeEventBatch,
@@ -51,10 +51,10 @@ from flowweave.runtime.base import (
     RuntimeProvider,
     RuntimeResult,
 )
-from flowweave.runtime.protocol_profiles import FlowRunProtocolProfile
-from flowweave.shared.domain.openhands import OpenHandsServerIdentity
-from flowweave.shared.errors import DomainError
-from flowweave.shared.models import (
+from talos.runtime.protocol_profiles import FlowRunProtocolProfile
+from talos.shared.domain.openhands import OpenHandsServerIdentity
+from talos.shared.errors import DomainError
+from talos.shared.models import (
     BackgroundTask,
     EnvironmentVersion,
     FlowDefinition,
@@ -68,8 +68,8 @@ from flowweave.shared.models import (
     RunSnapshot,
     TerminalEnvironment,
 )
-from flowweave.shared.schemas import FlowRunConversationCreateWrite
-from flowweave.shared.settings import settings_context
+from talos.shared.schemas import FlowRunConversationCreateWrite
+from talos.shared.settings import settings_context
 
 
 def test_usage_cost_defaults_to_zero_before_orm_flush() -> None:
@@ -1498,7 +1498,7 @@ def test_node_fork_rebinds_the_frozen_model_on_the_target_conversation(
         model="frozen-model",
         api_key="secret",
     )
-    from flowweave.modules.agent_sessions.application import child_parent
+    from talos.modules.agent_sessions.application import child_parent
 
     monkeypatch.setattr(child_parent, "acquire_conversation_fork_lock", lambda *_: None)
     switched: list[tuple[str, RuntimeProvider, str]] = []
@@ -2180,7 +2180,7 @@ def test_accepted_flow_node_keeps_source_read_only_but_allows_detached_conversat
 def test_terminal_node_attempt_keeps_workspace_entry_operations(
     settings, db_session_factory: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from flowweave.modules.sandboxes.application.runtime_allocation import (
+    from talos.modules.sandboxes.application.runtime_allocation import (
         allocate_flow_run_runtime,
         allocate_node_attempt_runtime,
         node_attempt_workspace_project_path,
@@ -3388,7 +3388,7 @@ def test_node_workspace_projection_shares_project_across_node_attempts(
 ) -> None:
     """Every node in one continuous run sees the same project files."""
 
-    from flowweave.modules.sandboxes.application.runtime_allocation import (
+    from talos.modules.sandboxes.application.runtime_allocation import (
         allocate_flow_run_runtime,
         allocate_node_attempt_runtime,
         node_attempt_workspace_project_path,
@@ -3541,7 +3541,7 @@ def test_node_candidate_output_preview_resolves_only_a_declared_relative_file(
 ) -> None:
     """A candidate preview never trusts a path from the Conversation transcript."""
 
-    from flowweave.modules.sandboxes.application.runtime_allocation import (
+    from talos.modules.sandboxes.application.runtime_allocation import (
         allocate_flow_run_runtime,
         allocate_node_attempt_runtime,
         node_attempt_workspace_project_path,

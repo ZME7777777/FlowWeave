@@ -3,12 +3,12 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from flowweave.modules.response_spaces.application.collector_delivery import (
+from talos.modules.response_spaces.application.collector_delivery import (
     CommittedCollectorDelivery,
 )
-from flowweave.modules.users.application.security import current_user_id
+from talos.modules.users.application.security import current_user_id
 
-PREFIX = "flowweave.modules.response_spaces.application.collector_delivery."
+PREFIX = "talos.modules.response_spaces.application.collector_delivery."
 
 
 def test_ack_only_returns_after_owned_intake_and_commit():
@@ -59,7 +59,7 @@ def test_failed_commit_never_acknowledges_and_runs_artifact_cleanup():
 
 
 def test_privileged_scan_context_is_not_inherited_by_owned_delivery():
-    from flowweave.modules.users.application.security import tenant_bypass, tenant_filter_bypassed
+    from talos.modules.users.application.security import tenant_bypass, tenant_filter_bypassed
 
     db = Mock()
 
@@ -131,7 +131,7 @@ def test_application_delivery_locks_space_before_connection_and_commit():
     ],
 )
 def test_invalid_committed_identity_rolls_back_instead_of_acknowledging(receipt):
-    from flowweave.shared.errors import DomainError
+    from talos.shared.errors import DomainError
 
     db = Mock()
     with (

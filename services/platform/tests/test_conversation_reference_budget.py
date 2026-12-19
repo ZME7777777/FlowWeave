@@ -4,10 +4,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from flowweave.modules.agent_sessions.application import conversations
-from flowweave.runtime.base import RuntimeEvent, RuntimeHandle
-from flowweave.runtime.mock import MockRuntime
-from flowweave.shared.errors import DomainError
+from talos.modules.agent_sessions.application import conversations
+from talos.runtime.base import RuntimeEvent, RuntimeHandle
+from talos.runtime.mock import MockRuntime
+from talos.shared.errors import DomainError
 
 
 @pytest.fixture(autouse=True)

@@ -15,7 +15,7 @@ from alembic.config import Config
 from psycopg import sql
 from psycopg.types.json import Jsonb
 
-from flowweave.shared.domain.openhands import CURRENT_OPENHANDS_SERVER_IDENTITY
+from talos.shared.domain.openhands import CURRENT_OPENHANDS_SERVER_IDENTITY
 
 LEGACY_IMPORT_ID = "10000000-0000-4000-8000-000000000001"
 LEGACY_DUPLICATE_IMPORT_ID = "10000000-0000-4000-8000-000000000007"

@@ -4,10 +4,10 @@ from unittest.mock import Mock, patch
 import pytest
 from sqlalchemy.dialects import postgresql
 
-from flowweave.modules.response_spaces.application.issue_work import work_evidence
-from flowweave.shared.errors import DomainError
+from talos.modules.response_spaces.application.issue_work import work_evidence
+from talos.shared.errors import DomainError
 
-PREFIX = "flowweave.modules.response_spaces.application.issue_work."
+PREFIX = "talos.modules.response_spaces.application.issue_work."
 
 
 def test_evidence_is_bounded_by_assignment_and_scope():

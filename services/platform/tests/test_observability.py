@@ -1,4 +1,4 @@
-from flowweave.shared.observability import Metrics, bind_metrics, current_metrics, reset_metrics
+from talos.shared.observability import Metrics, bind_metrics, current_metrics, reset_metrics
 
 
 def test_operation_metrics_render_fixed_labels_and_item_count() -> None:

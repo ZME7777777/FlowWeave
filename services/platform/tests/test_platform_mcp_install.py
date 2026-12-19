@@ -3,13 +3,13 @@
 import pytest
 from sqlalchemy import func, select
 
-from flowweave.modules.cases.application import native_tools
-from flowweave.modules.catalog.public import PlatformMcp, ensure_platform_mcp, validated_url
-from flowweave.modules.users.application.security import tenant_user
-from flowweave.shared.artifact_store import artifact_store_context
-from flowweave.shared.errors import DomainError
-from flowweave.shared.models import CapabilityPackage, CapabilityVersion
-from flowweave.shared.settings import settings_context
+from talos.modules.cases.application import native_tools
+from talos.modules.catalog.public import PlatformMcp, ensure_platform_mcp, validated_url
+from talos.modules.users.application.security import tenant_user
+from talos.shared.artifact_store import artifact_store_context
+from talos.shared.errors import DomainError
+from talos.shared.models import CapabilityPackage, CapabilityVersion
+from talos.shared.settings import settings_context
 
 CONTRACTS = (native_tools.CONTEXT, native_tools.FLOWS, native_tools.MATERIALS)
 
@@ -69,7 +69,7 @@ def test_a_changed_base_url_publishes_a_new_version_and_keeps_the_old_one(
 
 
 def test_installed_servers_are_builtin_and_owned_by_the_platform(install_env):
-    from flowweave.modules.catalog.application.capability_repository import is_builtin_capability
+    from talos.modules.catalog.application.capability_repository import is_builtin_capability
 
     db = install_env
     for contract in CONTRACTS:
@@ -167,8 +167,8 @@ def test_install_reuses_an_identical_version_imported_by_hand(install_env, conta
     import hashlib
     import json
 
-    from flowweave.shared.domain.capability_digest import capability_version_digest
-    from flowweave.shared.models import CapabilityBlob
+    from talos.shared.domain.capability_digest import capability_version_digest
+    from talos.shared.models import CapabilityBlob
 
     db = install_env
     contract = native_tools.CONTEXT

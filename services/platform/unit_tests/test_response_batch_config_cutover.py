@@ -2,8 +2,8 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from flowweave.modules.response_spaces.application.triage_batches import prepare_batch
-from flowweave.modules.response_spaces.infrastructure.models import ResponseTriageSession
+from talos.modules.response_spaces.application.triage_batches import prepare_batch
+from talos.modules.response_spaces.infrastructure.models import ResponseTriageSession
 
 
 def test_configuration_change_creates_new_segment_at_idle_boundary():
@@ -26,11 +26,11 @@ def test_configuration_change_creates_new_segment_at_idle_boundary():
     db.scalars.return_value.all.side_effect = [[event], []]
     with (
         patch(
-            "flowweave.modules.response_spaces.application.triage_batches.current_user_id",
+            "talos.modules.response_spaces.application.triage_batches.current_user_id",
             return_value="owner",
         ),
         patch(
-            "flowweave.modules.response_spaces.application.triage_batches.read_space",
+            "talos.modules.response_spaces.application.triage_batches.read_space",
             return_value=space,
         ),
     ):

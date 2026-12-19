@@ -13,38 +13,38 @@ from alembic.config import Config
 from sqlalchemy import delete, select, text
 from sqlalchemy.exc import DBAPIError
 
-from flowweave.modules.agent_sessions.application import (
+from talos.modules.agent_sessions.application import (
     conversations,
     flow_node_conversations,
     search,
 )
-from flowweave.modules.agent_sessions.application.child_relations import (
+from talos.modules.agent_sessions.application.child_relations import (
     guard_main_route,
     require_direct_child,
     require_ordinary_binding,
     verify_native_child,
 )
-from flowweave.modules.agent_sessions.application.deletion import delete_binding_records
-from flowweave.modules.agent_sessions.application.host import AgentSessionHostContext
-from flowweave.modules.agent_sessions.application.runtime_config import (
+from talos.modules.agent_sessions.application.deletion import delete_binding_records
+from talos.modules.agent_sessions.application.host import AgentSessionHostContext
+from talos.modules.agent_sessions.application.runtime_config import (
     FrozenSessionConfig,
     reserve_flow_node_binding,
 )
-from flowweave.modules.agent_sessions.infrastructure.models import (
+from talos.modules.agent_sessions.infrastructure.models import (
     AgentChildConversation,
     AgentConversationBinding,
     AgentConversationSearch,
     AgentConversationSearchHit,
 )
-from flowweave.modules.agent_workspaces.infrastructure.models import AgentWorkspace
-from flowweave.modules.users.application.security import (
+from talos.modules.agent_workspaces.infrastructure.models import AgentWorkspace
+from talos.modules.users.application.security import (
     FLOWWEAVE_USER_ID,
     tenant_bypass,
     tenant_user,
 )
-from flowweave.runtime.base import RuntimeEventBatch, RuntimeHandle
-from flowweave.shared.errors import DomainError
-from flowweave.shared.models import FlowRun
+from talos.runtime.base import RuntimeEventBatch, RuntimeHandle
+from talos.shared.errors import DomainError
+from talos.shared.models import FlowRun
 
 
 @pytest.fixture(params=["AGENT_WORKSPACE", "FLOW_NODE"])

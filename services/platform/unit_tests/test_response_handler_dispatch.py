@@ -3,9 +3,9 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from flowweave.modules.response_spaces.application.handler_dispatch import dispatch_initial_work
+from talos.modules.response_spaces.application.handler_dispatch import dispatch_initial_work
 
-PREFIX = "flowweave.modules.response_spaces.application.handler_dispatch."
+PREFIX = "talos.modules.response_spaces.application.handler_dispatch."
 
 
 @pytest.mark.parametrize("state", ["RUNNING", "SUCCEEDED"])
@@ -37,7 +37,7 @@ def test_existing_primary_conversation_routes_new_work_to_continuation():
         ),
         patch(PREFIX + "conversations.bootstrap_conversation") as bootstrap,
         patch(
-            "flowweave.modules.response_spaces.application.handler_continuation.dispatch_continuation",
+            "talos.modules.response_spaces.application.handler_continuation.dispatch_continuation",
             return_value={"accepted": True},
         ) as continuation,
     ):

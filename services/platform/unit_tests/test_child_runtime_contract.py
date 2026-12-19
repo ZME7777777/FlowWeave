@@ -6,19 +6,19 @@ from uuid import uuid4
 
 import pytest
 
-from flowweave.bootstrap.settings import Settings
-from flowweave.modules.agent_sessions.application.runtime_config import (
+from talos.bootstrap.settings import Settings
+from talos.modules.agent_sessions.application.runtime_config import (
     FrozenSessionConfig,
     build_agent_spec,
 )
-from flowweave.modules.environments.application.service import validate_runtime_manifest
-from flowweave.modules.orchestration.application.service import _compile_runtime_manifest
-from flowweave.runtime.base import (
+from talos.modules.environments.application.service import validate_runtime_manifest
+from talos.modules.orchestration.application.service import _compile_runtime_manifest
+from talos.runtime.base import (
     FLOWWEAVE_LLM_TIMEOUT_POLICY,
     FLOWWEAVE_SUBAGENT_POLICY,
     RuntimeHandle,
 )
-from flowweave.runtime.child_contract import (
+from talos.runtime.child_contract import (
     CHILD_HTTP_OPERATIONS,
     CHILD_TOOL_NAMES,
     V3_ARCHIVE_SHA256,
@@ -27,22 +27,22 @@ from flowweave.runtime.child_contract import (
     native_child_tool_entries,
     require_child_capability_manifest,
 )
-from flowweave.runtime.contract import (
+from talos.runtime.contract import (
     normalize_runtime_contract,
     runtime_contract_document,
     runtime_contract_for_server_identity,
 )
-from flowweave.runtime.mock import MockRuntime
-from flowweave.runtime.openhands import OpenHandsRuntime
-from flowweave.runtime.protocol_profiles import (
+from talos.runtime.mock import MockRuntime
+from talos.runtime.openhands import OpenHandsRuntime
+from talos.runtime.protocol_profiles import (
     child_manifest_for_protocol_profile,
     runtime_contract_for_protocol_profile,
     runtime_for_flow_run_protocol_profile,
 )
-from flowweave.shared.domain.openhands import OpenHandsServerIdentity
-from flowweave.shared.errors import DomainError
-from flowweave.shared.schemas import EnvironmentPublishWrite
-from flowweave.shared.settings import settings_context
+from talos.shared.domain.openhands import OpenHandsServerIdentity
+from talos.shared.errors import DomainError
+from talos.shared.schemas import EnvironmentPublishWrite
+from talos.shared.settings import settings_context
 
 
 def test_v3_agent_spec_refuses_an_unidentified_image_before_materialization(tmp_path: Path):

@@ -1,5 +1,5 @@
-from flowweave.modules.response_spaces.infrastructure.cli_delivery import drain
-from flowweave.modules.response_spaces.infrastructure.cli_spool import CliSpool
+from talos.modules.response_spaces.infrastructure.cli_delivery import drain
+from talos.modules.response_spaces.infrastructure.cli_spool import CliSpool
 
 
 def test_partial_failure_retains_unknown_delivery_on_restart(tmp_path):

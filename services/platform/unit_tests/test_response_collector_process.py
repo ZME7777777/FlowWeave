@@ -3,7 +3,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from flowweave.modules.response_spaces.infrastructure.collector_process import (
+from talos.modules.response_spaces.infrastructure.collector_process import (
     REMOTE_COLLECTOR_SUPERVISOR,
 )
 

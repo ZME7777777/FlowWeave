@@ -8,10 +8,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from flowweave.bootstrap import worker as worker_module
-from flowweave.bootstrap.container import Container
-from flowweave.bootstrap.worker import LeaseHeartbeat, TaskWorker
-from flowweave.modules.tasks.application.service import Lease
+from talos.bootstrap import worker as worker_module
+from talos.bootstrap.container import Container
+from talos.bootstrap.worker import LeaseHeartbeat, TaskWorker
+from talos.modules.tasks.application.service import Lease
 
 
 @pytest.fixture(autouse=True)
@@ -434,7 +434,7 @@ async def test_container_waits_for_sync_work_before_closing_transport_and_sql() 
         "blocking_control_executor",
     ):
         setattr(container, name, executor)
-    monkeypatch_target = "flowweave.bootstrap.container.unregister_http_transport"
+    monkeypatch_target = "talos.bootstrap.container.unregister_http_transport"
     from unittest.mock import patch
 
     with patch(monkeypatch_target):

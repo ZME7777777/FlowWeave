@@ -7,7 +7,7 @@ FROM python_runtime AS baseline_check
 WORKDIR /baseline-check
 COPY infra/openhands/sync_baseline.py infra/openhands/fetch_source.py infra/openhands/source.lock.json infra/openhands/Dockerfile infra/openhands/contract_check.py infra/openhands/openhands-source-provenance.json ./infra/openhands/
 COPY infra/openhands/vendor/ ./infra/openhands/vendor/
-COPY services/platform/src/flowweave/shared/domain/openhands.py ./services/platform/src/flowweave/shared/domain/openhands.py
+COPY services/platform/src/talos/shared/domain/openhands.py ./services/platform/src/talos/shared/domain/openhands.py
 RUN python infra/openhands/sync_baseline.py && touch /baseline-verified
 
 # Fixed baseline's pip re-vendoring: patched urllib3/msgpack, no pkg_resources.

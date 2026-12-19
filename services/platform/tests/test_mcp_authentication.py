@@ -7,14 +7,14 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select, text
 
-from flowweave.modules.catalog.application import mcp_authentication
-from flowweave.modules.credentials.infrastructure.models import WebsiteCredential
-from flowweave.modules.users.application.security import tenant_user
-from flowweave.runtime.base import RuntimeMCP
-from flowweave.shared.errors import DomainError
-from flowweave.shared.models import MCPAuthenticationBinding, MCPAuthenticationUse
-from flowweave.shared.schemas import MCPAuthenticationWrite
-from flowweave.shared.settings import settings_context
+from talos.modules.catalog.application import mcp_authentication
+from talos.modules.credentials.infrastructure.models import WebsiteCredential
+from talos.modules.users.application.security import tenant_user
+from talos.runtime.base import RuntimeMCP
+from talos.shared.errors import DomainError
+from talos.shared.models import MCPAuthenticationBinding, MCPAuthenticationUse
+from talos.shared.schemas import MCPAuthenticationWrite
+from talos.shared.settings import settings_context
 
 TOKEN = "synthetic-mcp-token-never-real"
 
@@ -284,12 +284,12 @@ def test_workspace_creation_registration_and_catalog_probe_use_same_owned_bindin
 ):
     from test_agent_workspaces import _ready_workspace_for_conversation
 
-    from flowweave.modules.agent_sessions.application import conversations
-    from flowweave.runtime.base import RuntimeMCPProbeResult, RuntimeProvider
-    from flowweave.runtime.dependencies import runtime_context
-    from flowweave.runtime.mock import MockRuntime
-    from flowweave.shared.artifact_store import artifact_store_context
-    from flowweave.shared.schemas import MCPReadOnlyToolCallWrite
+    from talos.modules.agent_sessions.application import conversations
+    from talos.runtime.base import RuntimeMCPProbeResult, RuntimeProvider
+    from talos.runtime.dependencies import runtime_context
+    from talos.runtime.mock import MockRuntime
+    from talos.shared.artifact_store import artifact_store_context
+    from talos.shared.schemas import MCPReadOnlyToolCallWrite
 
     auth = credential(client)
     version = imported_id(import_mcp(client))

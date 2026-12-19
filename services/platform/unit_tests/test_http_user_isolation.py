@@ -14,26 +14,26 @@ from sqlalchemy import create_engine, delete, event, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
-from flowweave.bootstrap import api as bootstrap
-from flowweave.bootstrap.settings import Settings
-from flowweave.modules.model_providers.application import service as providers
-from flowweave.modules.orchestration.application import service as orchestration
-from flowweave.modules.runs.infrastructure.models import ArtifactVersion, NodeRun, RunSnapshot
-from flowweave.modules.sandboxes.infrastructure.models import (
+from talos.bootstrap import api as bootstrap
+from talos.bootstrap.settings import Settings
+from talos.modules.model_providers.application import service as providers
+from talos.modules.orchestration.application import service as orchestration
+from talos.modules.runs.infrastructure.models import ArtifactVersion, NodeRun, RunSnapshot
+from talos.modules.sandboxes.infrastructure.models import (
     FlowRunRuntime,
     FlowRunRuntimeAllocation,
     FlowRunRuntimeSecretReference,
     RuntimeGeneration,
 )
-from flowweave.modules.users.application import service as users
-from flowweave.modules.users.application.ldap import (
+from talos.modules.users.application import service as users
+from talos.modules.users.application.ldap import (
     LdapDirectorySnapshot,
     LdapIdentity,
     LdapOrganization,
 )
-from flowweave.modules.users.application.security import FLOWWEAVE_USER_ID, tenant_user
-from flowweave.shared.errors import DomainError
-from flowweave.shared.models import (
+from talos.modules.users.application.security import FLOWWEAVE_USER_ID, tenant_user
+from talos.shared.errors import DomainError
+from talos.shared.models import (
     FlowDefinition,
     FlowRun,
     LdapAgentSessionOrganizationGrant,
@@ -131,7 +131,7 @@ def isolated_http(monkeypatch):
     )
     monkeypatch.setattr(bootstrap, "build_container", lambda *_args, **_kwargs: container)
     monkeypatch.setattr(
-        "flowweave.modules.users.presentation.router._ldap_directory",
+        "talos.modules.users.presentation.router._ldap_directory",
         lambda _container: SimpleNamespace(authenticate=lambda *_args: identity),
     )
     # Only optional Runtime/reference projections are stubbed; user sessions,
@@ -566,7 +566,7 @@ def test_admin_manages_agent_access_by_ldap_user_and_organization(isolated_http,
         ],
     )
     monkeypatch.setattr(
-        "flowweave.modules.users.presentation.router._ldap_directory",
+        "talos.modules.users.presentation.router._ldap_directory",
         lambda _container: SimpleNamespace(directory_snapshot=lambda: snapshot),
     )
     login(client, "flowweave")
@@ -605,7 +605,7 @@ def test_platform_users_are_listed_and_only_profile_fields_are_editable(isolated
         organizations=[],
     )
     monkeypatch.setattr(
-        "flowweave.modules.users.presentation.router._ldap_directory",
+        "talos.modules.users.presentation.router._ldap_directory",
         lambda _: SimpleNamespace(
             directory_snapshot=lambda: snapshot, authenticate=lambda *_args: snapshot.users[0]
         ),
@@ -684,7 +684,7 @@ def test_platform_directory_works_without_ldap_and_during_directory_outage(
         raise DomainError("LDAP_UNAVAILABLE", "目录不可用", 503)
 
     monkeypatch.setattr(
-        "flowweave.modules.users.presentation.router._ldap_directory",
+        "talos.modules.users.presentation.router._ldap_directory",
         lambda _: SimpleNamespace(directory_snapshot=unavailable),
     )
     result = client.get("/api/v1/auth/ldap-users")
@@ -709,10 +709,10 @@ def test_preview_uses_revocable_session_and_cannot_authenticate_platform_api(
     from dataclasses import replace
     from time import time
 
-    from flowweave.modules.agent_workspaces.presentation import router as browser
-    from flowweave.modules.users.application.security import digest_session_token
-    from flowweave.shared.browser_preview import BrowserPreview
-    from flowweave.shared.settings import settings_context
+    from talos.modules.agent_workspaces.presentation import router as browser
+    from talos.modules.users.application.security import digest_session_token
+    from talos.shared.browser_preview import BrowserPreview
+    from talos.shared.settings import settings_context
 
     client, engine, _ = isolated_http
     login(client, "flowweave")

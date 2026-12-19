@@ -3,12 +3,12 @@
 import pytest
 from pydantic import ValidationError
 
-from flowweave.shared.domain.gate_failure_policy import (
+from talos.shared.domain.gate_failure_policy import (
     parse_on_fail,
     resolve,
     validate_on_fail,
 )
-from flowweave.shared.schemas import GateWrite
+from talos.shared.schemas import GateWrite
 
 PRESET = {"model_provider_id": "p", "model_name": "m"}
 

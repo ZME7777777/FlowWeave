@@ -2,10 +2,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from flowweave.modules.response_spaces.infrastructure.collector_target import (
+from talos.modules.response_spaces.infrastructure.collector_target import (
     validate_collector_resource,
 )
-from flowweave.shared.errors import DomainError
+from talos.shared.errors import DomainError
 
 VERSION = "00000000-0000-0000-0000-000000000001"
 ENVIRONMENT = "00000000-0000-0000-0000-000000000002"
@@ -54,7 +54,7 @@ def test_other_resource_kinds_rejected(field, value):
 def test_resolve_uses_verified_immutable_container_identity():
     from unittest.mock import Mock
 
-    from flowweave.modules.response_spaces.infrastructure.collector_target import (
+    from talos.modules.response_spaces.infrastructure.collector_target import (
         resolve_collector_container,
     )
 
@@ -82,7 +82,7 @@ def test_resolve_uses_verified_immutable_container_identity():
 def test_missing_stopped_or_unidentified_container_rejected(observation):
     from unittest.mock import Mock
 
-    from flowweave.modules.response_spaces.infrastructure.collector_target import (
+    from talos.modules.response_spaces.infrastructure.collector_target import (
         resolve_collector_container,
     )
 
@@ -97,7 +97,7 @@ def test_missing_stopped_or_unidentified_container_rejected(observation):
 def test_contract_mismatch_cannot_return_container_identity():
     from unittest.mock import Mock
 
-    from flowweave.modules.response_spaces.infrastructure.collector_target import (
+    from talos.modules.response_spaces.infrastructure.collector_target import (
         resolve_collector_container,
     )
 
@@ -117,7 +117,7 @@ def test_contract_mismatch_cannot_return_container_identity():
 def test_lowercase_state_is_not_provider_running_contract():
     from unittest.mock import Mock
 
-    from flowweave.modules.response_spaces.infrastructure.collector_target import (
+    from talos.modules.response_spaces.infrastructure.collector_target import (
         resolve_collector_container,
     )
 
@@ -135,7 +135,7 @@ def test_lowercase_state_is_not_provider_running_contract():
 def test_execution_prefix_uses_verified_id_without_shell_or_requested_command():
     from unittest.mock import Mock
 
-    from flowweave.modules.response_spaces.infrastructure.collector_target import (
+    from talos.modules.response_spaces.infrastructure.collector_target import (
         collector_execution_prefix,
     )
 
@@ -157,7 +157,7 @@ def test_execution_prefix_uses_verified_id_without_shell_or_requested_command():
 def test_remote_worker_cannot_build_docker_execution_prefix():
     from unittest.mock import Mock
 
-    from flowweave.modules.response_spaces.infrastructure.collector_target import (
+    from talos.modules.response_spaces.infrastructure.collector_target import (
         collector_execution_prefix,
     )
 
@@ -172,7 +172,7 @@ def test_provider_source_executes_only_after_target_resolution():
     import threading
     from unittest.mock import Mock, patch
 
-    from flowweave.modules.response_spaces.infrastructure.collector_target import (
+    from talos.modules.response_spaces.infrastructure.collector_target import (
         consume_collector_source,
     )
 
@@ -184,7 +184,7 @@ def test_provider_source_executes_only_after_target_resolution():
     resource = target()
     resource.backend_resource_name = "fw-sbx-test"
     deliver, stop = Mock(), threading.Event()
-    with patch("flowweave.modules.response_spaces.infrastructure.cli_listener.consume") as consume:
+    with patch("talos.modules.response_spaces.infrastructure.cli_listener.consume") as consume:
         result = consume_collector_source(
             provider,
             resource,
@@ -204,7 +204,7 @@ def test_cancelled_provider_source_never_resolves_or_starts():
     import threading
     from unittest.mock import Mock
 
-    from flowweave.modules.response_spaces.infrastructure.collector_target import (
+    from talos.modules.response_spaces.infrastructure.collector_target import (
         consume_collector_source,
     )
 
@@ -222,7 +222,7 @@ def test_invalid_duration_rejected_before_provider_access(duration):
     import threading
     from unittest.mock import Mock
 
-    from flowweave.modules.response_spaces.infrastructure.collector_target import (
+    from talos.modules.response_spaces.infrastructure.collector_target import (
         consume_collector_source,
     )
 
@@ -243,15 +243,15 @@ def test_invalid_duration_rejected_before_provider_access(duration):
 def test_source_cycle_cannot_succeed_without_exact_fencing_confirmation(confirmation):
     from unittest.mock import Mock, patch
 
-    from flowweave.modules.response_spaces.infrastructure.cli_listener import (
+    from talos.modules.response_spaces.infrastructure.cli_listener import (
         ConsumerShutdownUnconfirmed,
     )
-    from flowweave.modules.response_spaces.infrastructure.collector_target import (
+    from talos.modules.response_spaces.infrastructure.collector_target import (
         consume_fenced_collector_source,
     )
 
     with patch(
-        "flowweave.modules.response_spaces.infrastructure.collector_target.consume_collector_source"
+        "talos.modules.response_spaces.infrastructure.collector_target.consume_collector_source"
     ):
         with pytest.raises(ConsumerShutdownUnconfirmed):
             consume_fenced_collector_source(
@@ -267,13 +267,13 @@ def test_source_cycle_cannot_succeed_without_exact_fencing_confirmation(confirma
 def test_source_delivery_failure_still_runs_fencing():
     from unittest.mock import Mock, patch
 
-    from flowweave.modules.response_spaces.infrastructure.collector_target import (
+    from talos.modules.response_spaces.infrastructure.collector_target import (
         consume_fenced_collector_source,
     )
 
     fence = Mock(return_value=True)
     with patch(
-        "flowweave.modules.response_spaces.infrastructure.collector_target.consume_collector_source",
+        "talos.modules.response_spaces.infrastructure.collector_target.consume_collector_source",
         side_effect=RuntimeError("delivery failed"),
     ):
         with pytest.raises(RuntimeError, match="delivery failed"):

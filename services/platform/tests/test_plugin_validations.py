@@ -7,15 +7,15 @@ import zipfile
 
 from sqlalchemy import select
 
-from flowweave.modules.catalog.application import plugin_validations
-from flowweave.runtime.base import (
+from talos.modules.catalog.application import plugin_validations
+from talos.runtime.base import (
     RuntimePlugin,
     RuntimePluginValidationRequest,
     RuntimePluginValidationResult,
 )
-from flowweave.runtime.mock import MockRuntime
-from flowweave.shared.errors import DomainError
-from flowweave.shared.models import CapabilityValidation, EnvironmentVersion, TerminalEnvironment
+from talos.runtime.mock import MockRuntime
+from talos.shared.errors import DomainError
+from talos.shared.models import CapabilityValidation, EnvironmentVersion, TerminalEnvironment
 
 
 def _plugin_capability(client) -> dict:

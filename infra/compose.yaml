@@ -141,7 +141,7 @@ services:
 
   runtime-provider:
     build: { context: .., dockerfile: services/platform/Dockerfile }
-    command: ["uvicorn", "flowweave.bootstrap.runtime_provider:create_app", "--host", "0.0.0.0", "--port", "8090", "--factory"]
+    command: ["uvicorn", "talos.bootstrap.runtime_provider:create_app", "--host", "0.0.0.0", "--port", "8090", "--factory"]
     user: "10001:10001"
     read_only: true
     cap_drop: ["ALL"]
@@ -226,7 +226,7 @@ services:
     cpus: "2.0"
     mem_limit: 2560m
     pids_limit: 256
-    command: ["uvicorn", "flowweave.bootstrap.api:create_app", "--host", "0.0.0.0", "--port", "8080", "--factory", "--workers", "4"]
+    command: ["uvicorn", "talos.bootstrap.api:create_app", "--host", "0.0.0.0", "--port", "8080", "--factory", "--workers", "4"]
     environment:
       <<: [*platform-env, *docker-client-env]
       # 4 workers × (4 async + 2 hydration + 1 message + 5 other interactive +
@@ -282,7 +282,7 @@ services:
     cpus: "2.0"
     mem_limit: 1536m
     pids_limit: 256
-    command: ["uvicorn", "flowweave.bootstrap.api:create_app", "--host", "0.0.0.0", "--port", "8080", "--factory", "--workers", "4"]
+    command: ["uvicorn", "talos.bootstrap.api:create_app", "--host", "0.0.0.0", "--port", "8080", "--factory", "--workers", "4"]
     environment:
       <<: [*platform-env, *docker-client-env]
       # 4 workers × (2 async + 1 interactive + 1 history + 1 control) = 20.
@@ -324,7 +324,7 @@ services:
     cpus: "2.0"
     mem_limit: 2g
     pids_limit: 256
-    command: ["python", "-m", "flowweave.bootstrap.worker"]
+    command: ["python", "-m", "talos.bootstrap.worker"]
     environment:
       <<: [*platform-env, *docker-client-env]
       # Hindsight is internal to the control plane.  Only the Worker receives

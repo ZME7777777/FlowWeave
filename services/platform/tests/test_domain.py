@@ -1,21 +1,21 @@
 import pytest
 
-from flowweave.modules.agent_workspaces.presentation.router import (
+from talos.modules.agent_workspaces.presentation.router import (
     AgentConversationBootstrapWrite,
     AgentWorkspaceCapabilitiesWrite,
     _browser_target_unavailable_response,
 )
-from flowweave.modules.flows.domain.rules import validate_flow
-from flowweave.modules.runs.domain.readiness import (
+from talos.modules.flows.domain.rules import validate_flow
+from talos.modules.runs.domain.readiness import (
     Artifact,
     Binding,
     InputField,
     evaluate_readiness,
 )
-from flowweave.modules.runs.domain.state_machine import transition
-from flowweave.shared.errors import DomainError
-from flowweave.shared.models import AttemptState
-from flowweave.shared.schemas import AgentPresetWrite, ExecutorWrite, FlowWrite
+from talos.modules.runs.domain.state_machine import transition
+from talos.shared.errors import DomainError
+from talos.shared.models import AttemptState
+from talos.shared.schemas import AgentPresetWrite, ExecutorWrite, FlowWrite
 
 
 def test_agent_capability_request_models_have_no_flowweave_count_limit():

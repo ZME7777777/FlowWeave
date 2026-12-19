@@ -6,13 +6,13 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from flowweave.bootstrap.settings import Settings
-from flowweave.modules.agent_sessions.application import runtime_config
-from flowweave.modules.agent_sessions.infrastructure.models import AgentConversationBinding
-from flowweave.runtime.base import RuntimeProvider
-from flowweave.runtime.openhands import OpenHandsRuntime
-from flowweave.shared.errors import DomainError
-from flowweave.shared.schemas import AgentPresetWrite
+from talos.bootstrap.settings import Settings
+from talos.modules.agent_sessions.application import runtime_config
+from talos.modules.agent_sessions.infrastructure.models import AgentConversationBinding
+from talos.runtime.base import RuntimeProvider
+from talos.runtime.openhands import OpenHandsRuntime
+from talos.shared.errors import DomainError
+from talos.shared.schemas import AgentPresetWrite
 
 
 @pytest.fixture(autouse=True)

@@ -4,8 +4,8 @@ import pytest
 from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import Session
 
-from flowweave.modules.cases.application import service
-from flowweave.modules.cases.infrastructure.models import (
+from talos.modules.cases.application import service
+from talos.modules.cases.infrastructure.models import (
     Case,
     CaseControlPlan,
     CaseControlRound,
@@ -14,10 +14,10 @@ from flowweave.modules.cases.infrastructure.models import (
     CaseFlowRun,
     CaseStage,
 )
-from flowweave.modules.runs.infrastructure.models import FlowRun, NodeRun
-from flowweave.modules.users.application.security import tenant_user
-from flowweave.shared.errors import DomainError
-from flowweave.shared.schemas import (
+from talos.modules.runs.infrastructure.models import FlowRun, NodeRun
+from talos.modules.users.application.security import tenant_user
+from talos.shared.errors import DomainError
+from talos.shared.schemas import (
     CaseControlPlanWrite,
     CaseDecisionProposalWrite,
     CaseStageExecutionStartWrite,
@@ -358,7 +358,7 @@ def test_legacy_failed_plan_without_decision_reference_can_be_retried(control_db
 
 @pytest.mark.parametrize("entry", ["plan", "suggestion"])
 def test_paused_case_binding_cannot_bypass_action_guard(control_db, monkeypatch, entry):
-    from flowweave.shared.schemas import CaseControlSuggestionWrite
+    from talos.shared.schemas import CaseControlSuggestionWrite
 
     db = control_db
     case = db.get(Case, "case")

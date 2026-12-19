@@ -3,15 +3,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from flowweave.modules.agent_sessions.application import (
+from talos.modules.agent_sessions.application import (
     conversations,
     flow_node_conversations,
     history,
 )
-from flowweave.modules.agent_sessions.presentation import router as node_router
-from flowweave.modules.agent_workspaces.presentation import router
-from flowweave.runtime.base import RuntimeEvent, RuntimeEventBatch, RuntimeHandle
-from flowweave.shared.errors import DomainError
+from talos.modules.agent_sessions.presentation import router as node_router
+from talos.modules.agent_workspaces.presentation import router
+from talos.runtime.base import RuntimeEvent, RuntimeEventBatch, RuntimeHandle
+from talos.shared.errors import DomainError
 
 
 @pytest.fixture(autouse=True)

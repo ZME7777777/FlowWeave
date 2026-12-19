@@ -4,7 +4,7 @@ import zipfile
 
 from sqlalchemy import select
 
-from flowweave.shared.models import (
+from talos.shared.models import (
     CapabilityCollection,
     CapabilityCollectionItem,
 )

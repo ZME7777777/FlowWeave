@@ -4,8 +4,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from flowweave.modules.agent_workspaces.application.service import _relative_root
-from flowweave.shared.errors import DomainError
+from talos.modules.agent_workspaces.application.service import _relative_root
+from talos.shared.errors import DomainError
 
 
 @pytest.mark.parametrize("scope", ["platform-default", "response-spaces"])
@@ -28,7 +28,7 @@ def test_response_recovery_never_resolves_default_agent_image():
     tree = ast.parse(
         (
             Path(__file__).parents[1]
-            / "src/flowweave/modules/agent_workspaces/application/service.py"
+            / "src/talos/modules/agent_workspaces/application/service.py"
         ).read_text()
     )
     guarded = []
@@ -45,7 +45,7 @@ def test_response_recovery_never_resolves_default_agent_image():
 def test_response_provisioning_recovery_uses_dedicated_scope_and_existing_guard():
     from unittest.mock import Mock, patch
 
-    from flowweave.modules.agent_workspaces.application.service import (
+    from talos.modules.agent_workspaces.application.service import (
         recover_response_agent_workspace_runtime_task,
     )
 
@@ -54,7 +54,7 @@ def test_response_provisioning_recovery_uses_dedicated_scope_and_existing_guard(
     db = Mock()
     db.scalar.side_effect = [workspace, runtime]
     with patch(
-        "flowweave.modules.agent_workspaces.application.service._reset_terminal_runtime_task",
+        "talos.modules.agent_workspaces.application.service._reset_terminal_runtime_task",
         return_value=True,
     ) as recover:
         assert recover_response_agent_workspace_runtime_task(db) is True
@@ -66,14 +66,14 @@ def test_response_provisioning_recovery_uses_dedicated_scope_and_existing_guard(
 def test_response_maintenance_runtime_is_not_recovered():
     from unittest.mock import Mock, patch
 
-    from flowweave.modules.agent_workspaces.application.service import (
+    from talos.modules.agent_workspaces.application.service import (
         recover_response_agent_workspace_runtime_task,
     )
 
     db = Mock()
     db.scalar.return_value = SimpleNamespace(desired_state="MAINTENANCE")
     with patch(
-        "flowweave.modules.agent_workspaces.application.service._reset_terminal_runtime_task"
+        "talos.modules.agent_workspaces.application.service._reset_terminal_runtime_task"
     ) as recover:
         assert recover_response_agent_workspace_runtime_task(db) is False
     recover.assert_not_called()

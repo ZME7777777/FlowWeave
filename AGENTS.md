@@ -7,7 +7,7 @@
 ## Agent 工作区浏览器界面
 
 - 浏览器地址栏由 `apps/web/src/components/agent-session/AgentSessionWorkbench.tsx` 的 `WorkspaceBrowser` 渲染；新工作区标签页本身就是浏览器，不要在启动页重复提供“浏览器”工具卡片。
-- 浏览器与启动页视觉样式集中于 `apps/web/src/pages/agent-workbench.css`；修改后至少运行 `pnpm --filter @flowweave/web typecheck`，并运行 `agent-conversation-schedules.spec.ts` 中对应的定向端到端用例。
+- 浏览器与启动页视觉样式集中于 `apps/web/src/pages/agent-workbench.css`；修改后至少运行 `pnpm --filter @talos/web typecheck`，并运行 `agent-conversation-schedules.spec.ts` 中对应的定向端到端用例。
 
 ## Windows 本地开发部署
 

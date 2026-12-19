@@ -4,13 +4,13 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 
-from flowweave.modules.personal_assistant.application import event_pool
-from flowweave.modules.personal_assistant.infrastructure.models import (
+from talos.modules.personal_assistant.application import event_pool
+from talos.modules.personal_assistant.infrastructure.models import (
     PersonalAssistantEvent,
     PersonalAssistantEventEvidence,
     PersonalAssistantSignal,
 )
-from flowweave.modules.users.application.security import USER_USER_ID, tenant_bypass, tenant_user
+from talos.modules.users.application.security import USER_USER_ID, tenant_bypass, tenant_user
 
 
 def _signal(key: str) -> PersonalAssistantSignal:

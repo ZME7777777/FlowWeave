@@ -5,9 +5,9 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from flowweave.modules.tasks.application.handlers import HANDLERS
-from flowweave.modules.tasks.application.service import Lease, TaskDeferred
-from flowweave.shared.errors import DomainError
+from talos.modules.tasks.application.handlers import HANDLERS
+from talos.modules.tasks.application.service import Lease, TaskDeferred
+from talos.shared.errors import DomainError
 
 
 @pytest.mark.parametrize("code", ["RESPONSE_RUNTIME_NOT_READY", "RESPONSE_SPACE_PAUSED"])
@@ -15,7 +15,7 @@ def test_unready_dispatch_defers_without_spending_failure_budget(code):
     db = Mock()
     lease = Lease("task", "worker", 1)
     with patch(
-        "flowweave.modules.response_spaces.application.dispatch_routing.dispatch_batch",
+        "talos.modules.response_spaces.application.dispatch_routing.dispatch_batch",
         side_effect=DomainError(code, "waiting", 409),
     ) as dispatch:
         with pytest.raises(TaskDeferred) as waiting:
@@ -26,7 +26,7 @@ def test_unready_dispatch_defers_without_spending_failure_budget(code):
 
 def test_invalid_configuration_remains_a_failure():
     with patch(
-        "flowweave.modules.response_spaces.application.dispatch_routing.dispatch_batch",
+        "talos.modules.response_spaces.application.dispatch_routing.dispatch_batch",
         side_effect=DomainError("RESPONSE_BATCH_CONFIGURATION_UNKNOWN", "invalid", 409),
     ):
         with pytest.raises(DomainError):
@@ -34,8 +34,8 @@ def test_invalid_configuration_remains_a_failure():
 
 
 def test_worker_uses_task_owner_context():
-    from flowweave.bootstrap.worker import TaskWorker
-    from flowweave.modules.users.application.security import current_user_id
+    from talos.bootstrap.worker import TaskWorker
+    from talos.modules.users.application.security import current_user_id
 
     task = SimpleNamespace(task_type="DISPATCH_RESPONSE_TRIAGE", owner_user_id="response-owner")
     with TaskWorker._task_tenant_context(task):

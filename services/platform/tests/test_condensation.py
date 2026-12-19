@@ -4,10 +4,10 @@ import logging
 
 import pytest
 
-from flowweave.modules.agent_sessions.application import condensation
-from flowweave.runtime.base import RuntimeHandle
-from flowweave.runtime.dependencies import runtime_context
-from flowweave.shared.domain.errors import DomainError
+from talos.modules.agent_sessions.application import condensation
+from talos.runtime.base import RuntimeHandle
+from talos.runtime.dependencies import runtime_context
+from talos.shared.domain.errors import DomainError
 
 
 @pytest.mark.parametrize(

@@ -3,9 +3,9 @@
 import pytest
 from sqlalchemy.dialects import postgresql
 
-from flowweave.modules.response_spaces.application.tool_authorization import identity
-from flowweave.modules.response_spaces.infrastructure.models import ResponseTriageBatch
-from flowweave.shared.errors import DomainError
+from talos.modules.response_spaces.application.tool_authorization import identity
+from talos.modules.response_spaces.infrastructure.models import ResponseTriageBatch
+from talos.shared.errors import DomainError
 
 
 @pytest.mark.parametrize("token", ["", "fwr1.bad.bad.secret", "other.a.b.c", "fwr1." + "x" * 600])
@@ -46,8 +46,8 @@ def test_assigned_batch_pause_and_terminal_authorization(space_status, batch_sta
     from types import SimpleNamespace
     from unittest.mock import Mock, patch
 
-    from flowweave.modules.response_spaces.application.tool_authorization import authenticate
-    from flowweave.shared.database import now
+    from talos.modules.response_spaces.application.tool_authorization import authenticate
+    from talos.shared.database import now
 
     owner = "00000000-0000-0000-0000-000000000001"
     grant_id = "00000000-0000-0000-0000-000000000002"
@@ -81,7 +81,7 @@ def test_assigned_batch_pause_and_terminal_authorization(space_status, batch_sta
         SimpleNamespace(capability_type="MCP", capability_version_id="capability", digest="digest"),
     ]
     with patch(
-        "flowweave.modules.response_spaces.application.tool_authorization.current_user_id",
+        "talos.modules.response_spaces.application.tool_authorization.current_user_id",
         return_value=owner,
     ):
         if accepted:

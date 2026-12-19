@@ -3,10 +3,10 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from flowweave.modules.agent_sessions.application import conversations, history
-from flowweave.modules.agent_sessions.presentation import history_mcp as mcp
-from flowweave.runtime.base import RuntimeEvent, RuntimeEventBatch, RuntimeHandle
-from flowweave.shared.errors import DomainError
+from talos.modules.agent_sessions.application import conversations, history
+from talos.modules.agent_sessions.presentation import history_mcp as mcp
+from talos.runtime.base import RuntimeEvent, RuntimeEventBatch, RuntimeHandle
+from talos.shared.errors import DomainError
 
 
 @pytest.fixture(autouse=True)

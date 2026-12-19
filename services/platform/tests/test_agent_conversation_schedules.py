@@ -7,26 +7,26 @@ from alembic import command
 from alembic.config import Config
 from sqlalchemy import delete, select, text
 
-from flowweave.bootstrap.worker import _DELIVERY_TASK_TYPES
-from flowweave.modules.agent_sessions.application import conversations, schedules
-from flowweave.modules.agent_sessions.infrastructure.models import (
+from talos.bootstrap.worker import _DELIVERY_TASK_TYPES
+from talos.modules.agent_sessions.application import conversations, schedules
+from talos.modules.agent_sessions.infrastructure.models import (
     AgentConversationBinding,
     AgentConversationCommand,
     AgentConversationSchedule,
     AgentConversationScheduleOccurrence,
 )
-from flowweave.modules.agent_workspaces.application import work_directories
-from flowweave.modules.agent_workspaces.application.service import ensure_default_agent_workspace
-from flowweave.modules.credentials.application.service import save_credential
-from flowweave.modules.model_providers.infrastructure.models import ModelProvider, ProviderModel
-from flowweave.modules.tasks.application import handlers
-from flowweave.modules.tasks.infrastructure.models import BackgroundTask
-from flowweave.modules.users.application.security import FLOWWEAVE_USER_ID, tenant_user
-from flowweave.shared.database import now
-from flowweave.shared.errors import DomainError
-from flowweave.shared.models import TaskState
-from flowweave.shared.schemas import WebsiteCredentialWrite
-from flowweave.shared.settings import settings_context
+from talos.modules.agent_workspaces.application import work_directories
+from talos.modules.agent_workspaces.application.service import ensure_default_agent_workspace
+from talos.modules.credentials.application.service import save_credential
+from talos.modules.model_providers.infrastructure.models import ModelProvider, ProviderModel
+from talos.modules.tasks.application import handlers
+from talos.modules.tasks.infrastructure.models import BackgroundTask
+from talos.modules.users.application.security import FLOWWEAVE_USER_ID, tenant_user
+from talos.shared.database import now
+from talos.shared.errors import DomainError
+from talos.shared.models import TaskState
+from talos.shared.schemas import WebsiteCredentialWrite
+from talos.shared.settings import settings_context
 
 
 @pytest.fixture(autouse=True)
@@ -907,8 +907,8 @@ def test_scheduled_files_download_in_bound_scope_without_exposing_other_automati
 ):
     from uuid import uuid4
 
-    from flowweave.modules.agent_sessions.application.conversations import project_sandbox_images
-    from flowweave.modules.agent_workspaces.application import workspace as workspace_files
+    from talos.modules.agent_sessions.application.conversations import project_sandbox_images
+    from talos.modules.agent_workspaces.application import workspace as workspace_files
 
     with db_session_factory() as db:
         workspace = ensure_default_agent_workspace(db)
@@ -1007,7 +1007,7 @@ def test_schedule_conversation_history_pages_all_unique_bindings(client, db_sess
         if sql.lstrip().upper().startswith("SELECT"):
             statements.append(sql)
 
-    from flowweave.modules.agent_sessions.application.schedule_history import list_run_conversations
+    from talos.modules.agent_sessions.application.schedule_history import list_run_conversations
 
     event.listen(engine, "before_cursor_execute", capture)
     try:

@@ -1,6 +1,6 @@
 import pytest
 
-from flowweave.modules.model_providers.domain.protocols import (
+from talos.modules.model_providers.domain.protocols import (
     anthropic_base_url,
     infer_model_protocol,
     openai_base_url,

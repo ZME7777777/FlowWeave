@@ -9,22 +9,22 @@ import pytest
 from sqlalchemy import select, text
 from starlette.websockets import WebSocketDisconnect
 
-from flowweave.bootstrap.worker import TaskWorker
-from flowweave.modules.environments.application import service as environment_service
-from flowweave.modules.environments.infrastructure import docker as environment_docker
-from flowweave.modules.environments.infrastructure.docker import OpenHandsBuild, PublishedImage
-from flowweave.modules.sandboxes.infrastructure.docker import (
+from talos.bootstrap.worker import TaskWorker
+from talos.modules.environments.application import service as environment_service
+from talos.modules.environments.infrastructure import docker as environment_docker
+from talos.modules.environments.infrastructure.docker import OpenHandsBuild, PublishedImage
+from talos.modules.sandboxes.infrastructure.docker import (
     DockerObservation,
     DockerSandboxProvider,
 )
-from flowweave.runtime.base import FLOWWEAVE_LLM_TIMEOUT_POLICY
-from flowweave.runtime.contract import OPENHANDS_PACKAGE_VERSIONS
-from flowweave.shared.domain.openhands import (
+from talos.runtime.base import FLOWWEAVE_LLM_TIMEOUT_POLICY
+from talos.runtime.contract import OPENHANDS_PACKAGE_VERSIONS
+from talos.shared.domain.openhands import (
     OPENHANDS_SOURCE_ARCHIVE_SHA256,
     OPENHANDS_SOURCE_COMMIT,
 )
-from flowweave.shared.errors import DomainError
-from flowweave.shared.models import (
+from talos.shared.errors import DomainError
+from talos.shared.models import (
     BackgroundTask,
     EnvironmentSetupSession,
     EnvironmentVersion,
@@ -389,11 +389,11 @@ def _mock_setup_provider(monkeypatch):
     monkeypatch.setattr(DockerSandboxProvider, "ensure_running", ensure_running)
     monkeypatch.setattr(DockerSandboxProvider, "delete", delete)
     monkeypatch.setattr(
-        "flowweave.modules.environments.infrastructure.docker.resolve_setup_container",
+        "talos.modules.environments.infrastructure.docker.resolve_setup_container",
         lambda resource_name, *, sandbox_id, environment_id: f"immutable-{resource_name}",
     )
     monkeypatch.setattr(
-        "flowweave.modules.environments.infrastructure.docker.publish_setup_container",
+        "talos.modules.environments.infrastructure.docker.publish_setup_container",
         lambda resource_name,
         *,
         sandbox_id,
@@ -921,7 +921,7 @@ def test_terminal_environment_publish_does_not_bind_nodes(client, worker_contain
         )
 
     monkeypatch.setattr(
-        "flowweave.modules.environments.infrastructure.docker.publish_container",
+        "talos.modules.environments.infrastructure.docker.publish_container",
         publish,
     )
 
@@ -1337,7 +1337,7 @@ def test_delete_unused_versions_clears_provenance_and_preserves_version_high_wat
     _created_sandboxes, _removed_sandboxes, _fail_delete = _mock_setup_provider(monkeypatch)
     removed_images: list[str] = []
     monkeypatch.setattr(
-        "flowweave.modules.environments.infrastructure.docker.publish_container",
+        "talos.modules.environments.infrastructure.docker.publish_container",
         lambda container_id, *, environment_id, version_id, version_no, **_base: PublishedImage(
             reference=f"flowweave/environment-{environment_id}:v{version_no}",
             digest="sha256:" + str(version_no) * 64,
@@ -1350,7 +1350,7 @@ def test_delete_unused_versions_clears_provenance_and_preserves_version_high_wat
         ),
     )
     monkeypatch.setattr(
-        "flowweave.modules.environments.infrastructure.docker.remove_image",
+        "talos.modules.environments.infrastructure.docker.remove_image",
         lambda reference, *, expected_digest, **_ownership: removed_images.append(
             (reference, expected_digest)
         ),
@@ -1469,11 +1469,11 @@ def test_environment_credential_cleanup_waits_for_live_sandbox(
     client.delete(f"/api/v1/terminal-environments/{environment['id']}")
     touched: list[str] = []
     monkeypatch.setattr(
-        "flowweave.modules.sandboxes.public.environment_has_live_sandbox",
+        "talos.modules.sandboxes.public.environment_has_live_sandbox",
         lambda _db, *, environment_id: True,
     )
     monkeypatch.setattr(
-        "flowweave.modules.sandboxes.public.delete_environment_credentials",
+        "talos.modules.sandboxes.public.delete_environment_credentials",
         lambda environment_id: touched.append(environment_id),
     )
 
@@ -1671,7 +1671,7 @@ def test_setup_terminal_refuses_attachment_while_image_is_publishing(
 
 
 def test_terminal_opens_bash(monkeypatch):
-    from flowweave.modules.environments.infrastructure import docker
+    from talos.modules.environments.infrastructure import docker
 
     commands: list[list[str]] = []
     events: list[tuple[str, int, int] | tuple[str]] = []
@@ -1720,7 +1720,7 @@ def test_terminal_opens_bash(monkeypatch):
 
 
 def test_agent_runtime_terminal_starts_in_persistent_project_root(monkeypatch):
-    from flowweave.modules.environments.infrastructure import docker
+    from talos.modules.environments.infrastructure import docker
 
     calls: list[dict[str, object]] = []
     monkeypatch.setattr(docker, "require_backend", lambda: None)
@@ -1759,7 +1759,7 @@ def test_agent_runtime_terminal_starts_in_persistent_project_root(monkeypatch):
 
 
 def test_terminal_can_attach_to_persistent_tmux_session(monkeypatch):
-    from flowweave.modules.environments.infrastructure import docker
+    from talos.modules.environments.infrastructure import docker
 
     commands: list[list[str]] = []
     monkeypatch.setattr(docker, "require_backend", lambda: None)
@@ -1820,7 +1820,7 @@ def test_terminal_can_attach_to_persistent_tmux_session(monkeypatch):
 
 
 def test_terminal_resize_notifies_docker_exec_after_ioctl(monkeypatch):
-    from flowweave.modules.environments.infrastructure import docker
+    from talos.modules.environments.infrastructure import docker
 
     events: list[tuple[object, ...]] = []
 
@@ -1999,7 +1999,7 @@ def test_setup_cleanup_failure_retries_without_losing_container_ownership(
 ):
     created_sandboxes, removed, fail_delete = _mock_setup_provider(monkeypatch)
     monkeypatch.setattr(
-        "flowweave.modules.environments.infrastructure.docker.publish_container",
+        "talos.modules.environments.infrastructure.docker.publish_container",
         lambda container_id, *, environment_id, version_id, version_no, **_base: PublishedImage(
             reference=f"flowweave/environment-{environment_id}:v{version_no}",
             digest="sha256:" + "d" * 64,

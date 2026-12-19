@@ -5,8 +5,8 @@ from copy import deepcopy
 import pytest
 from test_child_governance_contract import environment_manifest
 
-from flowweave.modules.environments.application.service import validate_runtime_manifest
-from flowweave.runtime.child_governance_contract import (
+from talos.modules.environments.application.service import validate_runtime_manifest
+from talos.runtime.child_governance_contract import (
     GOVERNED_CONVERSATION_FORK_CAPABILITY,
     GOVERNED_FORK_ARCHIVE_SHA256,
     GOVERNED_FORK_SOURCE_COMMIT,
@@ -16,9 +16,9 @@ from flowweave.runtime.child_governance_contract import (
     child_capability_build_evidence,
     governed_child_capability_manifest,
 )
-from flowweave.runtime.protocol_profiles import runtime_contract_for_protocol_profile
-from flowweave.shared.domain.openhands import OpenHandsServerIdentity
-from flowweave.shared.errors import DomainError
+from talos.runtime.protocol_profiles import runtime_contract_for_protocol_profile
+from talos.shared.domain.openhands import OpenHandsServerIdentity
+from talos.shared.errors import DomainError
 
 
 def test_v5_accepts_deployed_provenance_and_rejects_cross_profile_reinterpretation():

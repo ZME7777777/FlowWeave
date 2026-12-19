@@ -3,8 +3,8 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from flowweave.modules.response_spaces.application.triage_poll import poll_completed_batch
-from flowweave.modules.tasks.application.service import TaskDeferred
+from talos.modules.response_spaces.application.triage_poll import poll_completed_batch
+from talos.modules.tasks.application.service import TaskDeferred
 
 
 def setup_db():
@@ -25,7 +25,7 @@ def setup_db():
 
 def test_running_native_defers_and_preserves_identity():
     db = setup_db()
-    prefix = "flowweave.modules.response_spaces.application.triage_poll."
+    prefix = "talos.modules.response_spaces.application.triage_poll."
     with (
         patch(prefix + "current_user_id", return_value="owner"),
         patch(
@@ -45,7 +45,7 @@ def test_running_native_defers_and_preserves_identity():
 def test_incomplete_batch_does_not_poll_native():
     db = Mock()
     db.scalar.return_value = SimpleNamespace(state="RUNNING")
-    prefix = "flowweave.modules.response_spaces.application.triage_poll."
+    prefix = "talos.modules.response_spaces.application.triage_poll."
     with (
         patch(prefix + "current_user_id", return_value="owner"),
         patch(prefix + "conversations.input_readiness") as read,
@@ -57,10 +57,10 @@ def test_incomplete_batch_does_not_poll_native():
 
 @pytest.mark.parametrize("status", [500, 502, 503, 504])
 def test_readiness_outage_keeps_fence_and_defers(status):
-    from flowweave.shared.errors import DomainError
+    from talos.shared.errors import DomainError
 
     db = setup_db()
-    prefix = "flowweave.modules.response_spaces.application.triage_poll."
+    prefix = "talos.modules.response_spaces.application.triage_poll."
     with (
         patch(prefix + "current_user_id", return_value="owner"),
         patch(
@@ -76,10 +76,10 @@ def test_readiness_outage_keeps_fence_and_defers(status):
 
 
 def test_authorization_error_is_not_hidden_as_observation_outage():
-    from flowweave.shared.errors import DomainError
+    from talos.shared.errors import DomainError
 
     db = setup_db()
-    prefix = "flowweave.modules.response_spaces.application.triage_poll."
+    prefix = "talos.modules.response_spaces.application.triage_poll."
     with (
         patch(prefix + "current_user_id", return_value="owner"),
         patch(

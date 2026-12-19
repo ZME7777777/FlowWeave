@@ -4,9 +4,9 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from flowweave.modules.response_spaces.infrastructure.cli_supervisor import supervise
+from talos.modules.response_spaces.infrastructure.cli_supervisor import supervise
 
-PREFIX = "flowweave.modules.response_spaces.infrastructure.cli_supervisor."
+PREFIX = "talos.modules.response_spaces.infrastructure.cli_supervisor."
 
 
 def test_cancelled_supervisor_never_starts_source():
@@ -64,7 +64,7 @@ def test_invalid_backoff_rejected(delay, maximum):
 def test_subscription_owner_exits_consumer_before_unlock():
     from contextlib import contextmanager
 
-    from flowweave.modules.response_spaces.infrastructure.cli_supervisor import (
+    from talos.modules.response_spaces.infrastructure.cli_supervisor import (
         supervise_owned_subscription,
     )
 
@@ -80,7 +80,7 @@ def test_subscription_owner_exits_consumer_before_unlock():
 
     with (
         patch(
-            "flowweave.modules.response_spaces.infrastructure.collector_lease.subscription_lease",
+            "talos.modules.response_spaces.infrastructure.collector_lease.subscription_lease",
             lease,
         ),
         patch(
@@ -103,13 +103,13 @@ def test_subscription_owner_exits_consumer_before_unlock():
 def test_contended_subscription_never_starts_consumer():
     from contextlib import nullcontext
 
-    from flowweave.modules.response_spaces.infrastructure.cli_supervisor import (
+    from talos.modules.response_spaces.infrastructure.cli_supervisor import (
         supervise_owned_subscription,
     )
 
     with (
         patch(
-            "flowweave.modules.response_spaces.infrastructure.collector_lease.subscription_lease",
+            "talos.modules.response_spaces.infrastructure.collector_lease.subscription_lease",
             return_value=nullcontext(False),
         ),
         patch(PREFIX + "supervise") as consumer,
@@ -127,7 +127,7 @@ def test_contended_subscription_never_starts_consumer():
 
 
 def test_unconfirmed_shutdown_is_fatal_and_never_restarts_consumer():
-    from flowweave.modules.response_spaces.infrastructure.cli_listener import (
+    from talos.modules.response_spaces.infrastructure.cli_listener import (
         ConsumerShutdownUnconfirmed,
     )
 
@@ -164,7 +164,7 @@ def test_changed_configuration_returns_before_opening_another_subscription():
 
 
 def test_provider_listener_is_preserved_across_subscription_cycles():
-    from flowweave.modules.response_spaces.infrastructure.cli_listener import ListenerResult
+    from talos.modules.response_spaces.infrastructure.cli_listener import ListenerResult
 
     stop = Mock()
     stop.is_set.return_value = False

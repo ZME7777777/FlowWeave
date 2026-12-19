@@ -2,7 +2,7 @@
 
 from fastapi import FastAPI
 
-from flowweave.modules.response_spaces.presentation.triggers import router
+from talos.modules.response_spaces.presentation.triggers import router
 
 
 def test_trigger_deletion_routes_register_without_response_bodies():

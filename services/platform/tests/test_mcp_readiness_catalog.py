@@ -5,14 +5,14 @@ from uuid import uuid4
 
 import pytest
 
-from flowweave.bootstrap.settings import Settings
-from flowweave.modules.agent_sessions.application import (
+from talos.bootstrap.settings import Settings
+from talos.modules.agent_sessions.application import (
     conversations,
     history_integration,
     history_probe,
 )
-from flowweave.runtime.base import RuntimeMCP, RuntimeMCPProbeResult
-from flowweave.shared.settings import settings_context
+from talos.runtime.base import RuntimeMCP, RuntimeMCPProbeResult
+from talos.shared.settings import settings_context
 
 
 @pytest.fixture(autouse=True)

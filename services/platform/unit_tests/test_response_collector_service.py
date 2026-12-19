@@ -3,10 +3,10 @@ from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from flowweave.modules.response_spaces.application.collector_service import run_collector
-from flowweave.modules.response_spaces.infrastructure.cli_spool import CliSpool
+from talos.modules.response_spaces.application.collector_service import run_collector
+from talos.modules.response_spaces.infrastructure.cli_spool import CliSpool
 
-PREFIX = "flowweave.modules.response_spaces.application.collector_service."
+PREFIX = "talos.modules.response_spaces.application.collector_service."
 OWNER = "00000000-0000-0000-0000-000000000001"
 SPACE = "00000000-0000-0000-0000-000000000002"
 
@@ -142,7 +142,7 @@ def test_source_is_fenced_before_subscription_unlock_on_consumer_failure(tmp_pat
 
     import pytest
 
-    from flowweave.modules.response_spaces.infrastructure.cli_listener import (
+    from talos.modules.response_spaces.infrastructure.cli_listener import (
         ConsumerShutdownUnconfirmed,
     )
 

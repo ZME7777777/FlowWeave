@@ -7,8 +7,8 @@ from typing import Any
 
 import pytest
 
-from flowweave.shared.infrastructure import dependency_builder as builder_module
-from flowweave.shared.infrastructure.dependency_builder import DockerDependencyBuilder
+from talos.shared.infrastructure import dependency_builder as builder_module
+from talos.shared.infrastructure.dependency_builder import DockerDependencyBuilder
 
 
 def _builder() -> DockerDependencyBuilder:

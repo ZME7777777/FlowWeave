@@ -5,12 +5,12 @@ import sys
 import threading
 from pathlib import Path
 
-from flowweave.modules.response_spaces.infrastructure.cli_fanout import (
+from talos.modules.response_spaces.infrastructure.cli_fanout import (
     SpaceDestination,
     collect_terminal_cycle,
 )
-from flowweave.modules.response_spaces.infrastructure.cli_listener import READY
-from flowweave.modules.response_spaces.infrastructure.cli_spool import CliSpool
+from talos.modules.response_spaces.infrastructure.cli_listener import READY
+from talos.modules.response_spaces.infrastructure.cli_spool import CliSpool
 
 
 def test_real_subprocess_fanout_survives_destination_outage_and_reopen(tmp_path: Path):
@@ -76,7 +76,7 @@ def test_real_subprocess_fanout_survives_destination_outage_and_reopen(tmp_path:
 
 
 def test_provider_listener_uses_same_durable_fanout_without_local_process(tmp_path):
-    from flowweave.modules.response_spaces.infrastructure.cli_listener import ListenerResult
+    from talos.modules.response_spaces.infrastructure.cli_listener import ListenerResult
 
     spool = CliSpool(tmp_path / "provider.sqlite")
     received = []

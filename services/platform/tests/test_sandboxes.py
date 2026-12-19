@@ -12,14 +12,14 @@ import pytest
 from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.orm import sessionmaker
 
-from flowweave.bootstrap.settings import Settings
-from flowweave.modules.agent_workspaces.application.service import ensure_default_agent_workspace
-from flowweave.modules.agent_workspaces.infrastructure.models import (
+from talos.bootstrap.settings import Settings
+from talos.modules.agent_workspaces.application.service import ensure_default_agent_workspace
+from talos.modules.agent_workspaces.infrastructure.models import (
     AgentWorkspaceRuntime,
     AgentWorkspaceRuntimeGeneration,
 )
-from flowweave.modules.sandboxes.application import service as sandbox_service
-from flowweave.modules.sandboxes.application.service import (
+from talos.modules.sandboxes.application import service as sandbox_service
+from talos.modules.sandboxes.application.service import (
     ReconcileReport,
     _owner_is_active,
     create_setup_sandbox,
@@ -30,20 +30,20 @@ from flowweave.modules.sandboxes.application.service import (
     request_delete_durable,
     touch_runtime,
 )
-from flowweave.modules.sandboxes.infrastructure.docker import (
+from talos.modules.sandboxes.infrastructure.docker import (
     DockerObservation,
     DockerSandboxProvider,
 )
-from flowweave.modules.sandboxes.infrastructure.models import FlowRunRuntime, RuntimeGeneration
-from flowweave.runtime.protocol_profiles import DEFAULT_FLOW_RUN_PROTOCOL_PROFILE
-from flowweave.shared.application.transactions import (
+from talos.modules.sandboxes.infrastructure.models import FlowRunRuntime, RuntimeGeneration
+from talos.runtime.protocol_profiles import DEFAULT_FLOW_RUN_PROTOCOL_PROFILE
+from talos.shared.application.transactions import (
     mark_uow_owned,
     run_rollback_actions,
 )
-from flowweave.shared.domain.openhands import CURRENT_OPENHANDS_SERVER_IDENTITY
-from flowweave.shared.errors import DomainError
-from flowweave.shared.infrastructure import docker_control
-from flowweave.shared.infrastructure.docker_control import (
+from talos.shared.domain.openhands import CURRENT_OPENHANDS_SERVER_IDENTITY
+from talos.shared.errors import DomainError
+from talos.shared.infrastructure import docker_control
+from talos.shared.infrastructure.docker_control import (
     DockerOwnershipError,
     FlowWeaveNetworkPlan,
     remove_owned_container,
@@ -51,8 +51,8 @@ from flowweave.shared.infrastructure.docker_control import (
     remove_owned_volume,
     run_docker_with_storage_quota_fallback,
 )
-from flowweave.shared.models import ManagedSandbox
-from flowweave.shared.settings import settings_context
+from talos.shared.models import ManagedSandbox
+from talos.shared.settings import settings_context
 
 
 def test_terminal_runtime_memory_read_hold_is_bounded_and_stopped_only(db_session_factory) -> None:
@@ -318,12 +318,12 @@ def test_provider_refuses_to_delete_a_name_owned_by_another_resource(settings, m
     resource.id = "expected-resource"
 
     def ownership_conflict(*_args, **_kwargs):
-        from flowweave.shared.infrastructure.docker_control import DockerOwnershipError
+        from talos.shared.infrastructure.docker_control import DockerOwnershipError
 
         raise DockerOwnershipError("different owner")
 
     monkeypatch.setattr(
-        "flowweave.modules.sandboxes.infrastructure.docker.remove_owned_container",
+        "talos.modules.sandboxes.infrastructure.docker.remove_owned_container",
         ownership_conflict,
     )
 
@@ -2597,7 +2597,7 @@ def test_reconciler_dispatches_mcp_oauth_authorization_owner(db_session_factory,
     )
     observed: list[str] = []
     monkeypatch.setattr(
-        "flowweave.modules.catalog.public.mcp_oauth_authorization_owner_is_active",
+        "talos.modules.catalog.public.mcp_oauth_authorization_owner_is_active",
         lambda _db, owner_id: observed.append(owner_id) or True,
     )
     with db_session_factory() as db:

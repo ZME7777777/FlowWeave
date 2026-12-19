@@ -1,12 +1,12 @@
 import threading
 from unittest.mock import patch
 
-from flowweave.modules.response_spaces.infrastructure.cli_collector import (
+from talos.modules.response_spaces.infrastructure.cli_collector import (
     collect_cycle,
     source_identity,
 )
-from flowweave.modules.response_spaces.infrastructure.cli_listener import ListenerResult
-from flowweave.modules.response_spaces.infrastructure.cli_spool import CliSpool
+from talos.modules.response_spaces.infrastructure.cli_listener import ListenerResult
+from talos.modules.response_spaces.infrastructure.cli_spool import CliSpool
 
 
 def sample():
@@ -30,7 +30,7 @@ def test_backlog_failure_does_not_prevent_source_reconnection(tmp_path):
     spool = CliSpool(tmp_path / "spool.sqlite")
     spool.append("existing", sample())
     with patch(
-        "flowweave.modules.response_spaces.infrastructure.cli_collector.consume",
+        "talos.modules.response_spaces.infrastructure.cli_collector.consume",
         return_value=ListenerResult(True, 0, 0, "EXITED"),
     ) as listener:
         result = collect_cycle(
@@ -55,7 +55,7 @@ def test_listener_persists_before_delivery_and_replays_retry(tmp_path):
         assert len(spool.pending()) == 1
         raise TimeoutError()
 
-    with patch("flowweave.modules.response_spaces.infrastructure.cli_collector.consume", consume):
+    with patch("talos.modules.response_spaces.infrastructure.cli_collector.consume", consume):
         result = collect_cycle(["authorized-exec"], spool, unavailable, threading.Event())
     assert result.deferred
     spool.close()
@@ -67,7 +67,7 @@ def test_listener_persists_before_delivery_and_replays_retry(tmp_path):
         return {"accepted": True, "duplicate": True, "event_id": "committed-event"}
 
     with patch(
-        "flowweave.modules.response_spaces.infrastructure.cli_collector.consume",
+        "talos.modules.response_spaces.infrastructure.cli_collector.consume",
         return_value=ListenerResult(True, 0, 0, "EXITED"),
     ):
         collect_cycle(["authorized-exec"], spool, accept, threading.Event())
@@ -84,7 +84,7 @@ def test_acknowledged_count_includes_live_events(tmp_path):
         receive(sample())
         return ListenerResult(True, 1, 0, "EXITED")
 
-    with patch("flowweave.modules.response_spaces.infrastructure.cli_collector.consume", consume):
+    with patch("talos.modules.response_spaces.infrastructure.cli_collector.consume", consume):
         result = collect_cycle(
             ["authorized-exec"],
             spool,
@@ -110,7 +110,7 @@ def test_unrelated_group_does_not_block_authorized_group(tmp_path):
         delivered.append(event)
         return {"accepted": True, "event_id": "committed-event"}
 
-    with patch("flowweave.modules.response_spaces.infrastructure.cli_collector.consume", consume):
+    with patch("talos.modules.response_spaces.infrastructure.cli_collector.consume", consume):
         result = collect_cycle(
             ["authorized-exec"],
             spool,
@@ -130,7 +130,7 @@ def test_empty_allowlist_cannot_enable_unscoped_listener(tmp_path):
 
     spool = CliSpool(tmp_path / "spool.sqlite")
     with patch(
-        "flowweave.modules.response_spaces.infrastructure.cli_collector.consume"
+        "talos.modules.response_spaces.infrastructure.cli_collector.consume"
     ) as listener:
         with pytest.raises(ValueError, match="allowlist"):
             collect_cycle(
@@ -158,7 +158,7 @@ def test_live_outage_preserves_later_distinct_events_without_disconnect(tmp_path
         attempted.append(event)
         raise TimeoutError()
 
-    with patch("flowweave.modules.response_spaces.infrastructure.cli_collector.consume", consume):
+    with patch("talos.modules.response_spaces.infrastructure.cli_collector.consume", consume):
         result = collect_cycle(["authorized-exec"], spool, unavailable, threading.Event())
     assert result.listener.received == 3
     assert result.deferred

@@ -3,15 +3,15 @@ from uuid import uuid4
 
 import pytest
 
-from flowweave.modules.agent_sessions.application.capability_snapshots import (
+from talos.modules.agent_sessions.application.capability_snapshots import (
     clone_snapshot,
     read_snapshot,
     snapshot_fields,
 )
-from flowweave.modules.agent_sessions.infrastructure.models import AgentConversationCapability
-from flowweave.shared.artifact_store import artifact_store_context
-from flowweave.shared.errors import DomainError
-from flowweave.shared.infrastructure.artifact_store import LocalArtifactStore
+from talos.modules.agent_sessions.infrastructure.models import AgentConversationCapability
+from talos.shared.artifact_store import artifact_store_context
+from talos.shared.errors import DomainError
+from talos.shared.infrastructure.artifact_store import LocalArtifactStore
 
 
 @pytest.fixture(autouse=True)

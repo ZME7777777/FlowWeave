@@ -3,8 +3,8 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from flowweave.modules.cases.application import coordination
-from flowweave.modules.cases.application.flow_tools import FlowActionArguments
+from talos.modules.cases.application import coordination
+from talos.modules.cases.application.flow_tools import FlowActionArguments
 
 
 def _prompt() -> str:

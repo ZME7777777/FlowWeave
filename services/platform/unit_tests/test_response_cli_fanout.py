@@ -1,8 +1,8 @@
-from flowweave.modules.response_spaces.infrastructure.cli_fanout import (
+from talos.modules.response_spaces.infrastructure.cli_fanout import (
     SpaceDestination,
     TerminalFanout,
 )
-from flowweave.modules.response_spaces.infrastructure.cli_spool import CliSpool
+from talos.modules.response_spaces.infrastructure.cli_spool import CliSpool
 
 
 def test_one_subscription_fans_out_without_cross_space_delivery_blocking(tmp_path):
@@ -59,8 +59,8 @@ def test_one_listener_keeps_healthy_destination_live_during_other_outage(tmp_pat
     import threading
     from unittest.mock import patch
 
-    from flowweave.modules.response_spaces.infrastructure.cli_fanout import collect_terminal_cycle
-    from flowweave.modules.response_spaces.infrastructure.cli_listener import ListenerResult
+    from talos.modules.response_spaces.infrastructure.cli_fanout import collect_terminal_cycle
+    from talos.modules.response_spaces.infrastructure.cli_listener import ListenerResult
 
     first = CliSpool(tmp_path / "first.sqlite")
     second = CliSpool(tmp_path / "second.sqlite")
@@ -82,7 +82,7 @@ def test_one_listener_keeps_healthy_destination_live_during_other_outage(tmp_pat
 
     try:
         with patch(
-            "flowweave.modules.response_spaces.infrastructure.cli_listener.consume",
+            "talos.modules.response_spaces.infrastructure.cli_listener.consume",
             side_effect=listen,
         ) as listener:
             result = collect_terminal_cycle(
@@ -109,8 +109,8 @@ def test_all_pending_pages_replayed_before_source_reconnect(tmp_path):
     import threading
     from unittest.mock import patch
 
-    from flowweave.modules.response_spaces.infrastructure.cli_fanout import collect_terminal_cycle
-    from flowweave.modules.response_spaces.infrastructure.cli_listener import ListenerResult
+    from talos.modules.response_spaces.infrastructure.cli_fanout import collect_terminal_cycle
+    from talos.modules.response_spaces.infrastructure.cli_listener import ListenerResult
 
     spool = CliSpool(tmp_path / "backlog.sqlite")
     try:
@@ -122,7 +122,7 @@ def test_all_pending_pages_replayed_before_source_reconnect(tmp_path):
             return ListenerResult(True, 0, 0, "EXITED")
 
         with patch(
-            "flowweave.modules.response_spaces.infrastructure.cli_listener.consume",
+            "talos.modules.response_spaces.infrastructure.cli_listener.consume",
             side_effect=reconnect,
         ):
             result = collect_terminal_cycle(
@@ -147,7 +147,7 @@ def test_cancelled_cycle_never_replays_or_opens_listener(tmp_path):
     import threading
     from unittest.mock import Mock, patch
 
-    from flowweave.modules.response_spaces.infrastructure.cli_fanout import collect_terminal_cycle
+    from talos.modules.response_spaces.infrastructure.cli_fanout import collect_terminal_cycle
 
     spool = CliSpool(tmp_path / "cancelled.sqlite")
     try:
@@ -156,7 +156,7 @@ def test_cancelled_cycle_never_replays_or_opens_listener(tmp_path):
         stop.set()
         deliver = Mock()
         with patch(
-            "flowweave.modules.response_spaces.infrastructure.cli_listener.consume"
+            "talos.modules.response_spaces.infrastructure.cli_listener.consume"
         ) as listen:
             result = collect_terminal_cycle(
                 ["authorized-exec"],

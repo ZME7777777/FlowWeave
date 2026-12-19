@@ -1,6 +1,6 @@
 import pytest
 
-from flowweave.modules.response_spaces.application.triage_readiness import disposition
+from talos.modules.response_spaces.application.triage_readiness import disposition
 
 
 @pytest.mark.parametrize(

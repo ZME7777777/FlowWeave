@@ -3,12 +3,12 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from flowweave.modules.response_spaces.application.runtime_environment import (
+from talos.modules.response_spaces.application.runtime_environment import (
     selected_environment_digest,
 )
-from flowweave.shared.errors import DomainError
+from talos.shared.errors import DomainError
 
-PREFIX = "flowweave.modules.response_spaces.application.runtime_environment."
+PREFIX = "talos.modules.response_spaces.application.runtime_environment."
 DIGEST = "sha256:" + "a" * 64
 
 
@@ -84,7 +84,7 @@ def test_digest_conflict_rejected():
 
 
 def test_response_protocol_is_resolved_from_matching_published_image():
-    from flowweave.modules.response_spaces.application.runtime_environment import (
+    from talos.modules.response_spaces.application.runtime_environment import (
         selected_environment_profile,
     )
 
@@ -97,7 +97,7 @@ def test_response_protocol_is_resolved_from_matching_published_image():
 
 
 def test_response_generation_spec_freezes_terminal_version_identity():
-    from flowweave.modules.response_spaces.application.runtime_environment import (
+    from talos.modules.response_spaces.application.runtime_environment import (
         selected_environment_spec,
     )
 

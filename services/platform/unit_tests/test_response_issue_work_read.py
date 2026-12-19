@@ -4,10 +4,10 @@ from unittest.mock import Mock, patch
 import pytest
 from sqlalchemy.dialects import postgresql
 
-from flowweave.modules.response_spaces.application.issue_work import read_work
-from flowweave.shared.errors import DomainError
+from talos.modules.response_spaces.application.issue_work import read_work
+from talos.shared.errors import DomainError
 
-PREFIX = "flowweave.modules.response_spaces.application.issue_work."
+PREFIX = "talos.modules.response_spaces.application.issue_work."
 
 
 def test_assignment_exposes_frozen_target_and_pending_changes():
@@ -49,7 +49,7 @@ def test_unrelated_assignment_is_not_found():
 
 
 def test_history_is_scoped_and_paginated():
-    from flowweave.modules.response_spaces.application.issue_work import list_work
+    from talos.modules.response_spaces.application.issue_work import list_work
 
     db = Mock()
 
@@ -80,7 +80,7 @@ def test_history_is_scoped_and_paginated():
 
 @pytest.mark.parametrize("offset,limit", [(-1, 50), (0, 0), (0, 101), (True, 1), (0, True)])
 def test_invalid_history_bounds_rejected_before_database_access(offset, limit):
-    from flowweave.modules.response_spaces.application.issue_work import list_work
+    from talos.modules.response_spaces.application.issue_work import list_work
 
     db = Mock()
     with patch(PREFIX + "issue") as authorize:

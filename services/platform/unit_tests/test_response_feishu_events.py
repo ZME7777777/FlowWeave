@@ -8,7 +8,7 @@ import pytest
 from cryptography.hazmat.primitives import padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
-from flowweave.modules.response_spaces.infrastructure.feishu_events import (
+from talos.modules.response_spaces.infrastructure.feishu_events import (
     InvalidFeishuEvent,
     parse_message,
     verify_envelope,

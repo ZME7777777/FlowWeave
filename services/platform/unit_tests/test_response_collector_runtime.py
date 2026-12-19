@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from flowweave.modules.response_spaces.application.collector_runtime import (
+from talos.modules.response_spaces.application.collector_runtime import (
     collector_resource_payload,
 )
 

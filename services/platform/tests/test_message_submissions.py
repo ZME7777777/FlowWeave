@@ -7,19 +7,19 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import delete, select, text
 
-from flowweave.modules.agent_sessions.application import message_submissions as submissions
-from flowweave.modules.agent_sessions.infrastructure.models import (
+from talos.modules.agent_sessions.application import message_submissions as submissions
+from talos.modules.agent_sessions.infrastructure.models import (
     AgentConversationBinding,
     AgentMessageSubmission,
 )
-from flowweave.modules.users.application.security import (
+from talos.modules.users.application.security import (
     FLOWWEAVE_USER_ID,
     Principal,
     bind_principal,
     reset_principal,
 )
-from flowweave.runtime.base import RuntimeHandle
-from flowweave.shared.errors import DomainError
+from talos.runtime.base import RuntimeHandle
+from talos.shared.errors import DomainError
 
 
 @pytest.fixture
@@ -145,13 +145,13 @@ def test_cancel_http_authorizes_host_and_blocks_delayed_post_without_runtime(
     submission_scope,
     monkeypatch,
 ):
-    from flowweave.modules.agent_sessions.application import conversations
-    from flowweave.modules.agent_workspaces.application.service import (
+    from talos.modules.agent_sessions.application import conversations
+    from talos.modules.agent_workspaces.application.service import (
         ensure_default_agent_workspace,
     )
 
     binding, sessions = submission_scope
-    from flowweave.shared.settings import settings_context
+    from talos.shared.settings import settings_context
 
     with settings_context(settings), sessions() as db:
         workspace = ensure_default_agent_workspace(db)
@@ -205,9 +205,9 @@ def test_http_cancel_wins_during_real_message_worker_preparation(
 ):
     from test_agent_workspaces import _ready_workspace_for_conversation
 
-    from flowweave.modules.agent_sessions.application import conversations
-    from flowweave.runtime.dependencies import runtime_context
-    from flowweave.shared.settings import settings_context
+    from talos.modules.agent_sessions.application import conversations
+    from talos.runtime.dependencies import runtime_context
+    from talos.shared.settings import settings_context
 
     runtime = client.app.state.container.runtime
     with settings_context(settings), db_session_factory() as db, runtime_context(runtime):
@@ -258,7 +258,7 @@ def test_new_cancellation_routes_match_their_published_contract():
     import json
     from pathlib import Path
 
-    from flowweave.bootstrap.api import create_app
+    from talos.bootstrap.api import create_app
 
     actual = create_app().openapi()["paths"]
     published = json.loads((Path(__file__).parents[3] / "contracts/openapi-v1.json").read_text())[
@@ -422,11 +422,11 @@ def test_persisted_event_without_run_capacity_is_delivered(submission_scope):
 def test_message_preflight_failure_allows_http_retry_with_same_key(
     client, settings, submission_scope, monkeypatch
 ):
-    from flowweave.modules.agent_sessions.application import conversations
-    from flowweave.modules.agent_workspaces.application.service import (
+    from talos.modules.agent_sessions.application import conversations
+    from talos.modules.agent_workspaces.application.service import (
         ensure_default_agent_workspace,
     )
-    from flowweave.shared.settings import settings_context
+    from talos.shared.settings import settings_context
 
     binding, sessions = submission_scope
     with settings_context(settings), sessions() as db:
@@ -494,10 +494,10 @@ def test_message_preflight_failure_allows_http_retry_with_same_key(
 
 
 def test_submission_status_http_is_host_authorized(client, settings, submission_scope):
-    from flowweave.modules.agent_workspaces.application.service import (
+    from talos.modules.agent_workspaces.application.service import (
         ensure_default_agent_workspace,
     )
-    from flowweave.shared.settings import settings_context
+    from talos.shared.settings import settings_context
 
     binding, sessions = submission_scope
     with settings_context(settings), sessions() as db:

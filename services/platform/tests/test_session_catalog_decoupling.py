@@ -2,14 +2,14 @@ from uuid import uuid4
 
 from sqlalchemy import select
 
-from flowweave.modules.agent_sessions.application.capability_snapshots import (
+from talos.modules.agent_sessions.application.capability_snapshots import (
     published_snapshot_fields,
 )
-from flowweave.modules.agent_sessions.application.runtime_config import config_from_binding
-from flowweave.modules.catalog.public import resolve_version
-from flowweave.modules.users.application.security import tenant_user
-from flowweave.shared.artifact_store import artifact_store_context
-from flowweave.shared.models import (
+from talos.modules.agent_sessions.application.runtime_config import config_from_binding
+from talos.modules.catalog.public import resolve_version
+from talos.modules.users.application.security import tenant_user
+from talos.shared.artifact_store import artifact_store_context
+from talos.shared.models import (
     AgentConversationBinding,
     AgentConversationCapability,
     AgentWorkDirectory,

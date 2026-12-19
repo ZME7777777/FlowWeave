@@ -3,10 +3,10 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from flowweave.modules.response_spaces.application.handler_continuation import dispatch_continuation
-from flowweave.modules.tasks.application.service import TaskDeferred
+from talos.modules.response_spaces.application.handler_continuation import dispatch_continuation
+from talos.modules.tasks.application.service import TaskDeferred
 
-PREFIX = "flowweave.modules.response_spaces.application.handler_continuation."
+PREFIX = "talos.modules.response_spaces.application.handler_continuation."
 
 
 @pytest.mark.parametrize("phase", ["DELIVERED", "AMBIGUOUS", "DISPATCHING"])

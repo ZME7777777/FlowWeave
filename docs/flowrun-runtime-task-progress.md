@@ -3,7 +3,7 @@
 > 创建日期：2026-08-21
 > 状态：`FORK LOCAL VERIFIED`
 > 当前执行切片：无
-> 下一可执行切片：`TALOS-02`（内部代码与配置命名迁移）
+> 下一可执行切片：`TALOS-02B`（配置变量兼容迁移）
 > 架构设计：`docs/flowrun-openhands-runtime-design.md`
 > Agent 工作台设计：`docs/agent-workbench-technical-design.md`
 > 子会话设计：`docs/agent-child-conversations-design.md`
@@ -95,6 +95,36 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 
 ## 6. 任务清单
 
+### TALOS-02A 源码包、构建与启动入口 — DONE
+
+2026-12-19。依赖 TALOS-01 已 DONE；将过大的 TALOS-02 拆为包／入口与配置兼容两片。
+本片只改 Python 包目录、import／动态模块路径、distribution、开发入口及 Node workspace 名称，
+同步 Dockerfile、Compose 启动命令、Makefile、测试与 source lock 同步脚本的源码路径。
+既有数据库／RLS／Cookie／Runtime 正式字段、镜像和持久目录身份不变，固定 OpenHands
+source lock／归档与 provenance 不推进。配置变量留给 TALOS-02B；无数据库迁移或部署。
+GitHub／npm 只读核对命名可用性与当前权限，不执行仓库改名、scope 创建或发行。
+
+验证：三个服务 uv sync --frozen、独立环境模块／发行元数据读取和 wheel 构建通过；
+940 个 Python 文件 AST 解析、全量 import 排序、Web／管理中心 typecheck、
+source lock 同步检查、git diff --check 与 CURRENT 唯一性通过。Alembic 唯一 head 仍为
+0231_response_listener_bot。699 项不依赖不可用环境或已知失败夹具的单元测试通过，
+9 项原有跳过；管理服务 10 项测试通过，独立于全局数据库 autouse 夹具执行的 Python CLI
+7 项测试通过。启动与兼容 facade 架构用例 3 项通过。
+
+边界：首轮完整 unit_tests 为 737 passed／9 skipped／7 failed／16 errors。
+其中 4 项迁移测试需要本机不可用的 Docker；Git 测试受全局 commit-msg 钩子阻止，
+仅在临时测试子进程禁用该外部钩子后全部通过，未修改用户 Git 配置。
+子会话交互 1 项失败、模型用量夹具 4 项错误，以及领域层 usage_query 引用 Pydantic 的
+1 项架构失败，均在未修改的 87cc5723 基线独立复现。常规 CLI 测试入口触发仓库级数据库
+夹具而受 Docker 缺失阻塞，已用相同测试内容在 .tmp 隔离执行验证；不声称数据库迁移通过。
+固定 source lock／归档／provenance／契约探针内容未改，未部署或替换 Runtime。
+
+GitHub 原仓库管理员权限可用、ZME7777777/talos 查询 404；npm 裸 talos 已有 1.0.1，
+原 CLI 为 @flowweave-ai/cli@0.9.0，拟用 @talos-ai/cli 查询 404，scope 发布权未确认。
+后续部署必须同步受保护 Compose 中的 Python 启动模块名，回退时与旧镜像一起回退；
+对应关系见 docs/talos-rename.md。没有执行远端仓库改名、npm 发布、账户或持久数据迁移。
+
+
 ### TALOS-01 产品展示、CLI 与 Skills 命名 — DONE
 
 2026-12-19。用户要求将平台改名为 Talos，并调整平台登录账户、CLI、Skills 与仓库名称。
@@ -118,8 +148,10 @@ Web 定向 ESLint 的 4 项 unused 错误与 5 项警告同样在该基线复现
 
 后续拆分（依赖按顺序）：
 
-- TALOS-02 — READY，依赖 TALOS-01：Python 包、内部命名与配置变量迁移，保留必要的历史协议读取。
-- TALOS-03 — PENDING，依赖 TALOS-02：固定平台管理员 ID 的账户改名及密码轮换，冲突检查、撤销会话与幂等验证。
+- TALOS-02 — 拆分为 TALOS-02A／02B：包与入口先迁移，配置兼容单独验收。
+- TALOS-02A — DONE，依赖 TALOS-01：源码包、distribution、imports、构建与启动入口。
+- TALOS-02B — READY，依赖 TALOS-02A：配置变量与进程内部命名兼容迁移。
+- TALOS-03 — PENDING，依赖 TALOS-02B：固定平台管理员 ID 的账户改名及密码轮换，冲突检查、撤销会话与幂等验证。
 - TALOS-04 — PENDING，依赖 TALOS-03：受保护 WSL 栈与持久标识迁移、Runtime 基线契约及实际会话恢复验收。
 - TALOS-05 — PENDING，依赖 TALOS-04：GitHub 仓库与 npm 发行切换、所有文档链接及已安装 Skills 同步。
 

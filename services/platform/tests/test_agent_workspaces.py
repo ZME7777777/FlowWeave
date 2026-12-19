@@ -16,39 +16,39 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select
 
-from flowweave.bootstrap.runtime_provider import RuntimeProviderResourceWrite
-from flowweave.bootstrap.settings import Settings
-from flowweave.modules.agent_sessions.application import (
+from talos.bootstrap.runtime_provider import RuntimeProviderResourceWrite
+from talos.bootstrap.settings import Settings
+from talos.modules.agent_sessions.application import (
     history_integration,
     resumable_attachments,
     sidebar_conversations,
 )
-from flowweave.modules.agent_sessions.application import search as conversation_search
-from flowweave.modules.agent_sessions.application.host import (
+from talos.modules.agent_sessions.application import search as conversation_search
+from talos.modules.agent_sessions.application.host import (
     READ_SESSIONS,
     AgentSessionHostContext,
 )
-from flowweave.modules.agent_sessions.infrastructure.models import (
+from talos.modules.agent_sessions.infrastructure.models import (
     AgentAttachmentUpload,
     AgentAttachmentUploadPart,
     AgentConversationMessageAttachment,
 )
-from flowweave.modules.agent_workspaces.application import (
+from talos.modules.agent_workspaces.application import (
     conversations,
     titles,
     work_directories,
     workspace,
 )
-from flowweave.modules.agent_workspaces.application.service import (
+from talos.modules.agent_workspaces.application.service import (
     ensure_default_agent_workspace,
     process_agent_workspace_runtime,
     recover_default_agent_workspace_runtime_task,
     runtime_allocation_for_agent_workspace,
 )
-from flowweave.modules.agent_workspaces.application.session_host import (
+from talos.modules.agent_workspaces.application.session_host import (
     resolve_agent_workspace_session_host,
 )
-from flowweave.modules.agent_workspaces.infrastructure.models import (
+from talos.modules.agent_workspaces.infrastructure.models import (
     AgentConversationBinding,
     AgentConversationCommand,
     AgentWorkDirectory,
@@ -58,22 +58,22 @@ from flowweave.modules.agent_workspaces.infrastructure.models import (
     AgentWorkspaceRuntimeAllocation,
     AgentWorkspaceRuntimeGeneration,
 )
-from flowweave.modules.agent_workspaces.presentation import router as agent_router
-from flowweave.modules.model_providers.infrastructure.models import ModelProvider, ProviderModel
-from flowweave.modules.model_providers.public import TitleProviderSnapshot
-from flowweave.modules.personal_assistant.application import service as personal_assistant_service
-from flowweave.modules.sandboxes.infrastructure.docker import (
+from talos.modules.agent_workspaces.presentation import router as agent_router
+from talos.modules.model_providers.infrastructure.models import ModelProvider, ProviderModel
+from talos.modules.model_providers.public import TitleProviderSnapshot
+from talos.modules.personal_assistant.application import service as personal_assistant_service
+from talos.modules.sandboxes.infrastructure.docker import (
     DockerObservation,
     DockerSandboxProvider,
 )
-from flowweave.modules.tasks.public import Lease
-from flowweave.modules.users.application.security import (
+from talos.modules.tasks.public import Lease
+from talos.modules.users.application.security import (
     FLOWWEAVE_USER_ID,
     USER_USER_ID,
     tenant_user,
     user_runtime_project_root,
 )
-from flowweave.runtime.base import (
+from talos.runtime.base import (
     RuntimeConversationActivity,
     RuntimeConversationIdentity,
     RuntimeEvent,
@@ -85,13 +85,13 @@ from flowweave.runtime.base import (
     RuntimeProvider,
     RuntimeResult,
 )
-from flowweave.runtime.dependencies import runtime_context
-from flowweave.runtime.mock import MockRuntime
-from flowweave.shared.artifact_store import artifact_store_context
-from flowweave.shared.credentials_crypto import encrypt_secret
-from flowweave.shared.errors import DomainError
-from flowweave.shared.models import BackgroundTask, CapabilityVersion, ManagedSandbox, TaskState
-from flowweave.shared.settings import settings_context
+from talos.runtime.dependencies import runtime_context
+from talos.runtime.mock import MockRuntime
+from talos.shared.artifact_store import artifact_store_context
+from talos.shared.credentials_crypto import encrypt_secret
+from talos.shared.errors import DomainError
+from talos.shared.models import BackgroundTask, CapabilityVersion, ManagedSandbox, TaskState
+from talos.shared.settings import settings_context
 
 
 def _agent_project_root(settings, db, workspace):
@@ -674,7 +674,7 @@ def test_agent_work_directory_root_is_implicit_and_versions_are_immutable(
 def test_case_directory_create_rollback_removes_only_uncommitted_directory(
     settings, db_session_factory
 ):
-    from flowweave.shared.application.transactions import run_rollback_actions
+    from talos.shared.application.transactions import run_rollback_actions
 
     with settings_context(settings), tenant_user(FLOWWEAVE_USER_ID), db_session_factory() as db:
         workspace = ensure_default_agent_workspace(db)
@@ -691,7 +691,7 @@ def test_case_directory_create_rollback_removes_only_uncommitted_directory(
 def test_case_directory_delete_waits_for_commit_and_preserves_other_files(
     settings, db_session_factory
 ):
-    from flowweave.shared.application.transactions import finish
+    from talos.shared.application.transactions import finish
 
     with settings_context(settings), tenant_user(FLOWWEAVE_USER_ID), db_session_factory() as db:
         workspace = ensure_default_agent_workspace(db)
@@ -708,7 +708,7 @@ def test_case_directory_delete_waits_for_commit_and_preserves_other_files(
         work_directories.delete_case_work_directory(db, workspace.id, case_id, item["id"])
         assert target.is_dir()
         db.rollback()
-        from flowweave.shared.application.transactions import run_rollback_actions
+        from talos.shared.application.transactions import run_rollback_actions
 
         run_rollback_actions(db)
         assert target.is_dir()
@@ -746,7 +746,7 @@ def test_case_directory_delete_rejects_symlink_ancestors(
 def test_case_directory_delete_revalidates_path_after_database_commit(
     settings, db_session_factory, tmp_path
 ):
-    from flowweave.shared.application.transactions import finish
+    from talos.shared.application.transactions import finish
 
     with settings_context(settings), tenant_user(FLOWWEAVE_USER_ID), db_session_factory() as db:
         workspace = ensure_default_agent_workspace(db)
@@ -967,7 +967,7 @@ def test_unavailable_workspace_runtime_refreshes_missing_deployment_image(
     first_digest = "sha256:" + "1" * 64
     replacement_digest = "sha256:" + "2" * 64
     monkeypatch.setattr(
-        "flowweave.modules.agent_workspaces.application.service.resolve_setup_image",
+        "talos.modules.agent_workspaces.application.service.resolve_setup_image",
         lambda _reference: ("image", first_digest),
     )
     with settings_context(configured), db_session_factory() as db:
@@ -977,7 +977,7 @@ def test_unavailable_workspace_runtime_refreshes_missing_deployment_image(
         )
         assert runtime is not None and runtime.runtime_image_digest == first_digest
         monkeypatch.setattr(
-            "flowweave.modules.agent_workspaces.application.service.resolve_setup_image",
+            "talos.modules.agent_workspaces.application.service.resolve_setup_image",
             lambda _reference: ("image", replacement_digest),
         )
         runtime.active_generation = 1
@@ -1004,7 +1004,7 @@ def test_workspace_runtime_keeps_old_image_only_for_provider_confirmed_resource(
     old_digest = "sha256:" + "4" * 64
     replacement_digest = "sha256:" + "5" * 64
     monkeypatch.setattr(
-        "flowweave.modules.agent_workspaces.application.service.resolve_setup_image",
+        "talos.modules.agent_workspaces.application.service.resolve_setup_image",
         lambda _reference: ("image", old_digest),
     )
     with settings_context(configured), db_session_factory() as db:
@@ -1034,7 +1034,7 @@ def test_workspace_runtime_keeps_old_image_only_for_provider_confirmed_resource(
         )
         db.flush()
         monkeypatch.setattr(
-            "flowweave.modules.agent_workspaces.application.service.resolve_setup_image",
+            "talos.modules.agent_workspaces.application.service.resolve_setup_image",
             lambda _reference: ("image", replacement_digest),
         )
 
@@ -1052,7 +1052,7 @@ def test_dead_workspace_runtime_task_retries_when_resource_is_not_healthy(
     )
     digest = "sha256:" + "3" * 64
     monkeypatch.setattr(
-        "flowweave.modules.agent_workspaces.application.service.resolve_setup_image",
+        "talos.modules.agent_workspaces.application.service.resolve_setup_image",
         lambda _reference: ("image", digest),
     )
     with settings_context(configured), db_session_factory() as db:
@@ -1287,7 +1287,7 @@ def test_workspace_runtime_recovery_refreshes_removed_image_digest(
         )
 
     monkeypatch.setattr(
-        "flowweave.modules.agent_workspaces.application.service.resolve_setup_image",
+        "talos.modules.agent_workspaces.application.service.resolve_setup_image",
         resolve_image,
     )
     monkeypatch.setattr(DockerSandboxProvider, "ensure_running", ensure_running)
@@ -1339,7 +1339,7 @@ def test_workspace_runtime_image_drift_replaces_the_old_generation(
         )
 
     monkeypatch.setattr(
-        "flowweave.modules.agent_workspaces.application.service.resolve_setup_image",
+        "talos.modules.agent_workspaces.application.service.resolve_setup_image",
         resolve_image,
     )
     monkeypatch.setattr(DockerSandboxProvider, "ensure_running", ensure_running)
@@ -3765,10 +3765,10 @@ def test_agent_workspace_bootstrap_explicit_failure_cleans_up_hidden_conversatio
         db_session_factory() as db,
         runtime_context(runtime),
     ):
-        from flowweave.modules.agent_sessions.infrastructure.models import (
+        from talos.modules.agent_sessions.infrastructure.models import (
             AgentConversationCredentialSync,
         )
-        from flowweave.modules.credentials.infrastructure.models import WebsiteCredential
+        from talos.modules.credentials.infrastructure.models import WebsiteCredential
 
         workspace = _ready_workspace_for_conversation(db)
         credential = WebsiteCredential(
@@ -4337,7 +4337,7 @@ def test_agent_workspace_management_lists_selected_conversations_and_skips_runni
 ):
     from cryptography.fernet import Fernet
 
-    from flowweave.modules.users.application.security import tenant_user
+    from talos.modules.users.application.security import tenant_user
 
     monkeypatch.setattr(
         conversations,
@@ -4535,7 +4535,7 @@ def test_agent_workspace_archives_and_restores_directories_and_conversations(
             from alembic.migration import MigrationContext
             from alembic.operations import Operations
 
-            from flowweave.modules.agent_workspaces.infrastructure.models import AgentWorkDirectory
+            from talos.modules.agent_workspaces.infrastructure.models import AgentWorkDirectory
 
             archived_directory = db.get(AgentWorkDirectory, directory["id"])
             archived_directory.archived_at = datetime.now(UTC)
@@ -4593,7 +4593,7 @@ def test_agent_workspace_archives_and_restores_directories_and_conversations(
 def test_agent_workspace_management_lists_case_workspaces_by_case_name(
     settings, db_session_factory
 ):
-    from flowweave.modules.cases.infrastructure.models import Case
+    from talos.modules.cases.infrastructure.models import Case
 
     with settings_context(settings), tenant_user(FLOWWEAVE_USER_ID), db_session_factory() as db:
         workspace = _ready_workspace_for_conversation(db)

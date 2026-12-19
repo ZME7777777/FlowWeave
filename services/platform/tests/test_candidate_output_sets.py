@@ -2,8 +2,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from flowweave.modules.gates.public import GateResult
-from flowweave.modules.orchestration.application import service
+from talos.modules.gates.public import GateResult
+from talos.modules.orchestration.application import service
 
 
 def test_candidate_artifacts_follow_frozen_ids_not_query_order(monkeypatch):

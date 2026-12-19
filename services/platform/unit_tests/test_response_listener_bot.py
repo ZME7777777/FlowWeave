@@ -3,10 +3,10 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from flowweave.modules.response_spaces.application import listener_bot
-from flowweave.shared.errors import DomainError
+from talos.modules.response_spaces.application import listener_bot
+from talos.shared.errors import DomainError
 
-PREFIX = "flowweave.modules.response_spaces.application.listener_bot."
+PREFIX = "talos.modules.response_spaces.application.listener_bot."
 
 
 def test_read_never_exposes_ciphertext_or_plaintext():

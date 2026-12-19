@@ -6,11 +6,11 @@ import pytest
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session
 
-from flowweave.modules.agent_workspaces.application import git_settings, workspace
-from flowweave.modules.users.application.security import tenant_user
-from flowweave.modules.users.infrastructure.models import User
-from flowweave.runtime.base import RuntimeHandle
-from flowweave.shared.errors import DomainError
+from talos.modules.agent_workspaces.application import git_settings, workspace
+from talos.modules.users.application.security import tenant_user
+from talos.modules.users.infrastructure.models import User
+from talos.runtime.base import RuntimeHandle
+from talos.shared.errors import DomainError
 
 
 @pytest.fixture
@@ -135,7 +135,7 @@ def test_profile_sync_propagates_unrelated_runtime_failures(profiles, monkeypatc
 
 
 def test_settings_read_is_read_only_and_sync_uses_current_profile(profiles, monkeypatch):
-    from flowweave.modules.agent_sessions.application import conversations
+    from talos.modules.agent_sessions.application import conversations
 
     calls = []
     monkeypatch.setattr(workspace, "ensure_user_project_root", lambda *args: None)

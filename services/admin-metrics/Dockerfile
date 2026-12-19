@@ -17,4 +17,4 @@ ENV PATH="/app/.venv/bin:$PATH" PYTHONPATH=/app/src
 RUN useradd --create-home --uid 10001 flowweave \
  && chown -R flowweave:flowweave /app
 USER flowweave
-CMD ["python", "-m", "flowweave_admin_metrics.main"]
+CMD ["python", "-m", "talos_admin_metrics.main"]

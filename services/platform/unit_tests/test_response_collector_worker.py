@@ -4,8 +4,8 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from flowweave.bootstrap.settings import Settings
-from flowweave.modules.response_spaces.application.collector_worker import build_collector_runner
+from talos.bootstrap.settings import Settings
+from talos.modules.response_spaces.application.collector_worker import build_collector_runner
 
 
 def test_unconfigured_source_keeps_worker_collector_disabled():
@@ -43,7 +43,7 @@ def test_cancelled_runner_makes_no_database_or_source_requests(tmp_path):
     stop = threading.Event()
     stop.set()
     with patch(
-        "flowweave.modules.response_spaces.application.collector_worker.DockerControllerClient"
+        "talos.modules.response_spaces.application.collector_worker.DockerControllerClient"
     ) as client:
         build_collector_runner(container)(stop)
     container.database.blocking_sessions.assert_not_called()
@@ -54,7 +54,7 @@ def test_cancelled_runner_makes_no_database_or_source_requests(tmp_path):
 def test_running_collector_persists_source_then_reports_deferred_delivery(tmp_path):
     from contextlib import nullcontext
 
-    from flowweave.modules.response_spaces.infrastructure.cli_delivery import DeliveryResult
+    from talos.modules.response_spaces.infrastructure.cli_delivery import DeliveryResult
 
     container = SimpleNamespace(
         settings=Settings(
@@ -77,7 +77,7 @@ def test_running_collector_persists_source_then_reports_deferred_delivery(tmp_pa
         space_id="00000000-0000-0000-0000-000000000002",
         chat_ids=frozenset({"oc_test"}),
     )
-    prefix = "flowweave.modules.response_spaces.application.collector_worker."
+    prefix = "talos.modules.response_spaces.application.collector_worker."
     order = []
     fanout = Mock()
     fanout.flush.side_effect = lambda: (
@@ -121,7 +121,7 @@ def test_worker_preserves_role_scoped_key_in_generic_client_field(tmp_path):
     stop = threading.Event()
     stop.set()
     with patch(
-        "flowweave.modules.response_spaces.application.collector_worker.DockerControllerClient"
+        "talos.modules.response_spaces.application.collector_worker.DockerControllerClient"
     ) as client:
         build_collector_runner(container)(stop)
     assert client.call_args.args[0].docker_controller_api_key == "deployment-worker-principal"
@@ -144,7 +144,7 @@ def test_collector_failure_uses_capped_cancellable_backoff(tmp_path):
     stop = Mock()
     stop.is_set.side_effect = [False, False, False, False, True]
     stop.wait.side_effect = [None, None, None, None]
-    prefix = "flowweave.modules.response_spaces.application.collector_worker."
+    prefix = "talos.modules.response_spaces.application.collector_worker."
     with (
         patch(prefix + "DockerControllerClient"),
         patch(prefix + "bindings_for_application", side_effect=RuntimeError("private")),

@@ -3,7 +3,7 @@ from uuid import uuid4
 
 from sqlalchemy import event
 
-from flowweave.shared.models import FlowRun, NodeRun, RunEvent
+from talos.shared.models import FlowRun, NodeRun, RunEvent
 
 
 def seed_records(client, db_session_factory, count=12):

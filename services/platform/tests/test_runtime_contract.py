@@ -7,28 +7,28 @@ from typing import Any, cast
 
 import pytest
 
-from flowweave.bootstrap.settings import Settings
-from flowweave.runtime.base import (
+from talos.bootstrap.settings import Settings
+from talos.runtime.base import (
     RuntimeAgentSpec,
     RuntimeContract,
     RuntimeProvider,
     RuntimeTool,
     StartAttemptRequest,
 )
-from flowweave.runtime.contract import (
+from talos.runtime.contract import (
     OPTIONAL_HTTP_OPERATIONS,
     compile_runtime_contract,
     governed_runtime_contract,
     normalize_runtime_contract,
     runtime_contract_for_server_identity,
 )
-from flowweave.runtime.openhands import OpenHandsRuntime
-from flowweave.shared.domain.openhands import (
+from talos.runtime.openhands import OpenHandsRuntime
+from talos.shared.domain.openhands import (
     OPENHANDS_SOURCE_COMMIT,
     OPENHANDS_VERSION,
     OpenHandsServerIdentity,
 )
-from flowweave.shared.errors import DomainError
+from talos.shared.errors import DomainError
 
 
 @pytest.fixture(autouse=True)

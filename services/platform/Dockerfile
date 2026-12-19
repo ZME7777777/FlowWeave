@@ -4,7 +4,7 @@ FROM python:3.12.11-slim-bookworm@sha256:519591d6871b7bc437060736b9f7456b8731f14
 WORKDIR /baseline-check
 COPY infra/openhands/sync_baseline.py infra/openhands/fetch_source.py infra/openhands/source.lock.json infra/openhands/Dockerfile infra/openhands/contract_check.py infra/openhands/openhands-source-provenance.json ./infra/openhands/
 COPY infra/openhands/vendor/ ./infra/openhands/vendor/
-COPY services/platform/src/flowweave/shared/domain/openhands.py ./services/platform/src/flowweave/shared/domain/openhands.py
+COPY services/platform/src/talos/shared/domain/openhands.py ./services/platform/src/talos/shared/domain/openhands.py
 RUN python infra/openhands/sync_baseline.py && touch /baseline-verified
 
 FROM python:3.12.11-slim-bookworm@sha256:519591d6871b7bc437060736b9f7456b8731f1499a57e22e6c285135ae657bf7 AS builder
@@ -45,4 +45,4 @@ RUN useradd --create-home --uid 10001 flowweave \
  && chown -R flowweave:flowweave /app /data
 USER flowweave
 EXPOSE 8080
-CMD ["uvicorn", "flowweave.bootstrap.api:create_app", "--host", "0.0.0.0", "--port", "8080", "--factory"]
+CMD ["uvicorn", "talos.bootstrap.api:create_app", "--host", "0.0.0.0", "--port", "8080", "--factory"]

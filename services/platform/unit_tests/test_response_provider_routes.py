@@ -2,8 +2,8 @@
 
 from fastapi.testclient import TestClient
 
-from flowweave.bootstrap.runtime_provider import create_app
-from flowweave.bootstrap.settings import Settings
+from talos.bootstrap.runtime_provider import create_app
+from talos.bootstrap.settings import Settings
 
 API_KEY = "test-api-principal-" + "a" * 32
 WORKER_KEY = "test-worker-principal-" + "b" * 32
@@ -59,8 +59,8 @@ def test_collector_resource_accepts_frozen_identity_without_startup_secret():
     import pytest
     from pydantic import ValidationError
 
-    from flowweave.bootstrap.runtime_provider import ResponseCollectorResourceWrite, _resource
-    from flowweave.modules.sandboxes.infrastructure.docker import backend_name
+    from talos.bootstrap.runtime_provider import ResponseCollectorResourceWrite, _resource
+    from talos.modules.sandboxes.infrastructure.docker import backend_name
 
     owner, identifier = uuid4(), uuid4()
     values = dict(
@@ -100,7 +100,7 @@ def test_collector_resource_accepts_frozen_identity_without_startup_secret():
 def test_worker_ack_reaches_durable_operation_with_validated_arguments(monkeypatch):
     from unittest.mock import Mock
 
-    from flowweave.modules.response_spaces.infrastructure import provider_collector
+    from talos.modules.response_spaces.infrastructure import provider_collector
 
     acknowledge = Mock(return_value={"acknowledged": True})
     monkeypatch.setattr(provider_collector, "acknowledge_events", acknowledge)

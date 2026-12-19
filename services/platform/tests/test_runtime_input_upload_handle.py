@@ -2,13 +2,13 @@ from uuid import uuid4
 
 import pytest
 
-from flowweave.modules.agent_sessions.application.conversations import validate_attachment_owners
-from flowweave.modules.agent_sessions.application.flow_node_conversations import (
+from talos.modules.agent_sessions.application.conversations import validate_attachment_owners
+from talos.modules.agent_sessions.application.flow_node_conversations import (
     validate_attempt_input_attachments,
 )
-from flowweave.modules.orchestration.application.service import _runtime_input_upload_handle
-from flowweave.runtime.base import StartAttemptRequest
-from flowweave.shared.errors import DomainError
+from talos.modules.orchestration.application.service import _runtime_input_upload_handle
+from talos.runtime.base import StartAttemptRequest
+from talos.shared.errors import DomainError
 
 
 @pytest.fixture(autouse=True)

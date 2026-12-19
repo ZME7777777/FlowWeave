@@ -3,8 +3,8 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from flowweave.modules.response_spaces.application.configuration import validate_configuration
-from flowweave.shared.errors import DomainError
+from talos.modules.response_spaces.application.configuration import validate_configuration
+from talos.shared.errors import DomainError
 
 
 def config():
@@ -29,11 +29,11 @@ def validate(value, digest="original"):
     )
     with (
         patch(
-            "flowweave.modules.response_spaces.application.configuration.current_user_id",
+            "talos.modules.response_spaces.application.configuration.current_user_id",
             return_value="owner",
         ),
         patch(
-            "flowweave.modules.response_spaces.application.configuration.resolve_version",
+            "talos.modules.response_spaces.application.configuration.resolve_version",
             return_value=published,
         ),
     ):

@@ -20,12 +20,12 @@ from test_child_sessions import (  # noqa: F401
     parent_profile,
 )
 
-from flowweave.modules.agent_sessions.application import child_capabilities
-from flowweave.modules.agent_sessions.infrastructure.models import AgentConversationCapability
-from flowweave.modules.users.application.security import tenant_user
-from flowweave.runtime.base import RuntimeMCPProbeResult
-from flowweave.runtime.workspace import agent_workspace_capability_marketplace_name
-from flowweave.shared.errors import DomainError
+from talos.modules.agent_sessions.application import child_capabilities
+from talos.modules.agent_sessions.infrastructure.models import AgentConversationCapability
+from talos.modules.users.application.security import tenant_user
+from talos.runtime.base import RuntimeMCPProbeResult
+from talos.runtime.workspace import agent_workspace_capability_marketplace_name
+from talos.shared.errors import DomainError
 
 child_http = child_fixtures.child_http
 
@@ -69,7 +69,7 @@ def publish(client, kind, name, content="first"):
 @pytest.fixture
 def capabilities(child_http, container, tmp_path, monkeypatch):
     x = child_http
-    from flowweave.shared.http import get_db
+    from talos.shared.http import get_db
 
     async def get_test_db():
         async with x.client.app.state.container.database.session() as db:
@@ -241,8 +241,8 @@ def test_shared_marketplace_preserves_simultaneous_parent_and_child_publications
     from threading import Barrier
     from uuid import uuid4
 
-    from flowweave.runtime.workspace import materialize_agent_workspace_capability_marketplace
-    from flowweave.shared.settings import settings_context
+    from talos.runtime.workspace import materialize_agent_workspace_capability_marketplace
+    from talos.shared.settings import settings_context
 
     root = Path(settings.workspace_root) / "concurrent-marketplace" / tmp_path.name
     barrier = Barrier(8)

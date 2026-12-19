@@ -3,9 +3,9 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from flowweave.modules.response_spaces.application.issue_work import prepare_issue_work
+from talos.modules.response_spaces.application.issue_work import prepare_issue_work
 
-PREFIX = "flowweave.modules.response_spaces.application.issue_work."
+PREFIX = "talos.modules.response_spaces.application.issue_work."
 
 
 @pytest.mark.parametrize("existing", [None, SimpleNamespace(id="active-work")])

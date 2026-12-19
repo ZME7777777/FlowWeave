@@ -3,8 +3,8 @@ from __future__ import annotations
 import os
 from types import SimpleNamespace
 
-from flowweave.bootstrap import runtime_provider
-from flowweave.modules.environments.infrastructure import docker
+from talos.bootstrap import runtime_provider
+from talos.modules.environments.infrastructure import docker
 
 
 class _Process:

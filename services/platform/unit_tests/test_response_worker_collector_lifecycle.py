@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from flowweave.bootstrap.worker import TaskWorker
+from talos.bootstrap.worker import TaskWorker
 
 
 @pytest.fixture(autouse=True)

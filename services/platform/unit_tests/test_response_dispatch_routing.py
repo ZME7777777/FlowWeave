@@ -4,7 +4,7 @@ from unittest.mock import Mock, patch
 import pytest
 from sqlalchemy.dialects import postgresql
 
-from flowweave.modules.response_spaces.application.dispatch_routing import dispatch_batch
+from talos.modules.response_spaces.application.dispatch_routing import dispatch_batch
 
 
 @pytest.mark.parametrize("preceding,continuation", [(None, False), ("earlier-batch", True)])
@@ -24,15 +24,15 @@ def test_route_is_durable_segment_lineage(preceding, continuation):
     sessions = Mock()
     with (
         patch(
-            "flowweave.modules.response_spaces.application.dispatch_routing.current_user_id",
+            "talos.modules.response_spaces.application.dispatch_routing.current_user_id",
             return_value="owner",
         ),
         patch(
-            "flowweave.modules.response_spaces.application.triage_dispatch.dispatch_initial_batch",
+            "talos.modules.response_spaces.application.triage_dispatch.dispatch_initial_batch",
             return_value={"kind": "initial"},
         ) as initial,
         patch(
-            "flowweave.modules.response_spaces.application.continuation_dispatch.dispatch_continuation",
+            "talos.modules.response_spaces.application.continuation_dispatch.dispatch_continuation",
             return_value={"kind": "continuation"},
         ) as following,
     ):

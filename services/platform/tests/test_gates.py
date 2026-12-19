@@ -2,27 +2,27 @@ from __future__ import annotations
 
 import json
 
-from flowweave.modules.gates.application.executor import (
+from talos.modules.gates.application.executor import (
     GateExecutionPlan,
     _normalize,
     execute_gate,
     execute_gate_plan,
 )
-from flowweave.modules.orchestration.application.service import (
+from talos.modules.orchestration.application.service import (
     _business_result_contract_review_policies,
     _gate_review_projection,
     _startup_prompt_with_business_result_contract,
     _startup_prompt_with_upstream_gate_audit,
 )
-from flowweave.runtime.base import (
+from talos.runtime.base import (
     RuntimeEventBatch,
     RuntimeResult,
     RuntimeUsageSnapshot,
     StartAttemptRequest,
 )
-from flowweave.runtime.dependencies import runtime_context
-from flowweave.runtime.mock import MockRuntime
-from flowweave.shared.schemas import GateWrite
+from talos.runtime.dependencies import runtime_context
+from talos.runtime.mock import MockRuntime
+from talos.shared.schemas import GateWrite
 
 
 def test_python_gate_executes_in_restricted_runner(db_session_factory):
@@ -768,8 +768,8 @@ def test_javascript_gate_is_rejected(db_session_factory):
 def test_prompt_gate_calls_openai_compatible_provider(monkeypatch, db_session_factory):
     import json
 
-    from flowweave.modules.gates.application import executor
-    from flowweave.shared.models import ModelProvider, ProviderModel
+    from talos.modules.gates.application import executor
+    from talos.shared.models import ModelProvider, ProviderModel
 
     captured = {}
 
@@ -812,7 +812,7 @@ def test_prompt_gate_calls_openai_compatible_provider(monkeypatch, db_session_fa
 
     monkeypatch.setattr(executor.httpx, "Client", Client)
     monkeypatch.setattr(
-        "flowweave.modules.model_providers.application.service.provider_auth_headers",
+        "talos.modules.model_providers.application.service.provider_auth_headers",
         lambda _provider: {"Authorization": "Bearer test-key"},
     )
     with db_session_factory() as db:
@@ -850,9 +850,9 @@ def test_prompt_gate_calls_openai_compatible_provider(monkeypatch, db_session_fa
 def test_prompt_gate_calls_connected_codex_oauth_provider(monkeypatch, db_session_factory):
     import json
 
-    from flowweave.modules.gates.application import executor
-    from flowweave.modules.model_providers.application.service import CodexRuntimeCredentials
-    from flowweave.shared.models import ModelProvider, ProviderModel
+    from talos.modules.gates.application import executor
+    from talos.modules.model_providers.application.service import CodexRuntimeCredentials
+    from talos.shared.models import ModelProvider, ProviderModel
 
     captured = {}
 
@@ -899,7 +899,7 @@ def test_prompt_gate_calls_connected_codex_oauth_provider(monkeypatch, db_sessio
 
     monkeypatch.setattr(executor.httpx, "Client", Client)
     monkeypatch.setattr(
-        "flowweave.modules.model_providers.application.service.codex_runtime_credentials",
+        "talos.modules.model_providers.application.service.codex_runtime_credentials",
         lambda _db, _provider_id: CodexRuntimeCredentials("oauth-token", "account-1"),
     )
     with db_session_factory() as db:
@@ -930,7 +930,7 @@ def test_prompt_gate_calls_connected_codex_oauth_provider(monkeypatch, db_sessio
 
 
 def test_business_result_envelope_survives_truncated_single_object_preview():
-    from flowweave.modules.gates.application.executor import _business_result_envelope
+    from talos.modules.gates.application.executor import _business_result_envelope
 
     body = {
         "flowweave_business_result": {

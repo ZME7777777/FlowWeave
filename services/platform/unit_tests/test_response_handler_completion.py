@@ -3,10 +3,10 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from flowweave.modules.response_spaces.application.handler_completion import complete_work
-from flowweave.shared.errors import DomainError
+from talos.modules.response_spaces.application.handler_completion import complete_work
+from talos.shared.errors import DomainError
 
-PREFIX = "flowweave.modules.response_spaces.application.handler_completion."
+PREFIX = "talos.modules.response_spaces.application.handler_completion."
 
 
 def test_newer_evidence_remains_pending_and_native_fence_stays_active():

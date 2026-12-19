@@ -5,22 +5,22 @@ from types import SimpleNamespace
 
 import pytest
 
-from flowweave.modules.environments.application import service
-from flowweave.modules.environments.infrastructure import docker
-from flowweave.modules.orchestration.application import service as orchestration_service
-from flowweave.runtime.manifest import runtime_manifest_hash, runtime_node
-from flowweave.shared.domain.openhands import (
+from talos.modules.environments.application import service
+from talos.modules.environments.infrastructure import docker
+from talos.modules.orchestration.application import service as orchestration_service
+from talos.runtime.manifest import runtime_manifest_hash, runtime_node
+from talos.shared.domain.openhands import (
     OPENHANDS_SOURCE_ARCHIVE_SHA256,
     OPENHANDS_SOURCE_COMMIT,
     OpenHandsServerIdentity,
 )
-from flowweave.shared.domain.runtime_capabilities import (
+from talos.shared.domain.runtime_capabilities import (
     normalize_runtime_capabilities,
     openhands_install_capabilities,
     runtime_capability_profile,
 )
-from flowweave.shared.errors import DomainError
-from flowweave.shared.schemas import EnvironmentPublishWrite
+from talos.shared.errors import DomainError
+from talos.shared.schemas import EnvironmentPublishWrite
 
 
 @pytest.fixture(autouse=True)

@@ -85,9 +85,9 @@ def check(repo: Path) -> dict[str, object]:
     from openhands.sdk import LLM, Message
     from openhands.sdk.llm.llm_response import LLMResponse
 
-    from flowweave.bootstrap.settings import Settings
-    from flowweave.runtime.base import RuntimeHandle
-    from flowweave.runtime.openhands import OpenHandsRuntime
+    from talos.bootstrap.settings import Settings
+    from talos.runtime.base import RuntimeHandle
+    from talos.runtime.openhands import OpenHandsRuntime
 
     def completion(self, messages, tools=None, **kwargs):
         message = LiteLLMMessage.model_validate(
@@ -121,7 +121,7 @@ def check(repo: Path) -> dict[str, object]:
         return completion(self, messages, tools, **kwargs)
 
     source = (
-        repo / "services/platform/src/flowweave/modules/agent_sessions/application/conversations.py"
+        repo / "services/platform/src/talos/modules/agent_sessions/application/conversations.py"
     )
     definition = next(
         node

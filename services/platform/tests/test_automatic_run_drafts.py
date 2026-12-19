@@ -6,8 +6,8 @@ from uuid import UUID
 import pytest
 from sqlalchemy import delete, select
 
-from flowweave.modules.orchestration.application import service as orchestration_service
-from flowweave.shared.models import (
+from talos.modules.orchestration.application import service as orchestration_service
+from talos.shared.models import (
     BackgroundTask,
     FlowRun,
     FlowRunRuntime,
@@ -18,7 +18,7 @@ from flowweave.shared.models import (
     RunEvent,
     TaskState,
 )
-from flowweave.shared.settings import settings_context
+from talos.shared.settings import settings_context
 
 
 def _create_flow(client, *, context_prompt: str = ""):
@@ -528,7 +528,7 @@ def test_nested_automatic_record_config_export_import_uses_current_parent_enviro
 def test_nested_automatic_records_are_scoped_and_share_parent_runtime(
     worker_client, worker_container, db_session_factory
 ):
-    from flowweave.bootstrap.worker import TaskWorker
+    from talos.bootstrap.worker import TaskWorker
 
     flow = _create_flow(worker_client)
     parent_response = worker_client.post(
@@ -1008,7 +1008,7 @@ def test_stepwise_draft_start_accepts_on_end_gate_and_exposes_downstream_draft(
 
     # The node conversation is titled from its first question like a
     # standalone Agent session, never from the Attempt identity.
-    from flowweave.modules.agent_sessions.public import AgentConversationBinding
+    from talos.modules.agent_sessions.public import AgentConversationBinding
 
     with db_session_factory() as db:
         binding = db.scalar(
@@ -1320,7 +1320,7 @@ def test_stepwise_config_actions_support_legacy_parent_flow_run_record(client):
 def test_schedule_occurrence_stays_in_original_flow_run_as_continuous_record(
     worker_client, worker_container
 ):
-    from flowweave.bootstrap.worker import TaskWorker
+    from talos.bootstrap.worker import TaskWorker
 
     flow = _create_flow(worker_client)
     parent = worker_client.post(
@@ -1410,7 +1410,7 @@ def test_schedule_occurrence_stays_in_original_flow_run_as_continuous_record(
 def test_completed_schedule_occurrence_reaches_the_same_terminal_state(
     worker_client, worker_container
 ):
-    from flowweave.bootstrap.worker import TaskWorker
+    from talos.bootstrap.worker import TaskWorker
 
     flow = _create_flow(worker_client)
     parent = worker_client.post(
@@ -1560,7 +1560,7 @@ def test_automatic_run_draft_freezes_artifact_and_capability_references(client, 
 def test_automatic_run_starts_ready_plan_and_completes_frozen_chain(
     worker_client, worker_container, db_session_factory
 ):
-    from flowweave.bootstrap.worker import TaskWorker
+    from talos.bootstrap.worker import TaskWorker
 
     flow = _create_flow(worker_client)
     created = worker_client.post(
@@ -1653,7 +1653,7 @@ def test_automatic_start_reuses_the_frozen_business_contract_prompt(
 ):
     """Automatic handoff must not overwrite the contract-expanded prompt."""
 
-    from flowweave.bootstrap.worker import TaskWorker
+    from talos.bootstrap.worker import TaskWorker
 
     flow = _create_flow(worker_client)
     business_gate = {
@@ -1747,7 +1747,7 @@ def test_automatic_attempt_self_heals_legacy_human_wait_and_projects_frozen_cont
     worker_skill_capability,
     monkeypatch,
 ):
-    from flowweave.bootstrap.worker import TaskWorker
+    from talos.bootstrap.worker import TaskWorker
 
     context_capability = _import_context_capability(worker_client)
     flow = _create_flow(worker_client, context_prompt="节点快照中的专属上下文")
@@ -2006,7 +2006,7 @@ def test_automatic_run_rejects_start_when_required_unmapped_input_is_missing(cli
 
 
 def _started_automatic_attempt(worker_client, worker_container, *, fanout: bool = False):
-    from flowweave.bootstrap.worker import TaskWorker
+    from talos.bootstrap.worker import TaskWorker
 
     flow = _create_fanout_flow(worker_client) if fanout else _create_flow(worker_client)
     node_plans = {

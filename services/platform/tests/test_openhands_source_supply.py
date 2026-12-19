@@ -133,7 +133,7 @@ def test_release_assets_follow_source_lock_and_detect_partial_upgrade(monkeypatc
         "infra/openhands/contract_check.py",
         "infra/openhands/Dockerfile",
         "infra/openhands/openhands-source-provenance.json",
-        "services/platform/src/flowweave/shared/domain/openhands.py",
+        "services/platform/src/talos/shared/domain/openhands.py",
     ]
     for name in files:
         target = tmp_path / name

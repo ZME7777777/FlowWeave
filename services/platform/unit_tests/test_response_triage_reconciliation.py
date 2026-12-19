@@ -3,14 +3,14 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from flowweave.modules.response_spaces.application.triage_reconciliation import (
+from talos.modules.response_spaces.application.triage_reconciliation import (
     reconcile_completed_batch,
 )
 
 
 def apply(db, readiness):
     with patch(
-        "flowweave.modules.response_spaces.application.triage_reconciliation.current_user_id",
+        "talos.modules.response_spaces.application.triage_reconciliation.current_user_id",
         return_value="owner",
     ):
         return reconcile_completed_batch(

@@ -5,7 +5,7 @@ import sqlite3
 import pytest
 from sqlalchemy import CheckConstraint
 
-from flowweave.modules.response_spaces.infrastructure.models import ResponseTriageBatch
+from talos.modules.response_spaces.infrastructure.models import ResponseTriageBatch
 
 
 @pytest.mark.parametrize(

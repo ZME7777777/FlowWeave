@@ -3,10 +3,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from flowweave.modules.agent_sessions.application import credential_sync
-from flowweave.modules.credentials.application.service import credential_secret_descriptions
-from flowweave.runtime.base import RuntimeHandle
-from flowweave.shared.errors import DomainError
+from talos.modules.agent_sessions.application import credential_sync
+from talos.modules.credentials.application.service import credential_secret_descriptions
+from talos.runtime.base import RuntimeHandle
+from talos.shared.errors import DomainError
 
 
 def summary():

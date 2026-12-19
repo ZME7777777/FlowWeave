@@ -9,17 +9,17 @@ from uuid import uuid4
 import pytest
 import test_child_sessions as child_fixtures
 
-from flowweave.modules.agent_sessions.application import (
+from talos.modules.agent_sessions.application import (
     child_activity,
     conversations,
     flow_node_conversations,
 )
-from flowweave.modules.agent_sessions.infrastructure.models import AgentConversationBinding
-from flowweave.modules.users.application.security import tenant_user
-from flowweave.runtime.base import RuntimeConversationActivity, RuntimeEventBatch, RuntimeResult
-from flowweave.runtime.dependencies import runtime_context
-from flowweave.shared.errors import DomainError
-from flowweave.shared.models import BackgroundTask
+from talos.modules.agent_sessions.infrastructure.models import AgentConversationBinding
+from talos.modules.users.application.security import tenant_user
+from talos.runtime.base import RuntimeConversationActivity, RuntimeEventBatch, RuntimeResult
+from talos.runtime.dependencies import runtime_context
+from talos.shared.errors import DomainError
+from talos.shared.models import BackgroundTask
 
 parent_graph = child_fixtures.parent_graph
 parent_profile = child_fixtures.parent_profile

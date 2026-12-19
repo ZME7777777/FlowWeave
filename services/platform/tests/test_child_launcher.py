@@ -13,38 +13,38 @@ from pydantic import SecretStr
 from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 
-from flowweave.modules.agent_sessions.application import child_launcher, child_parent
-from flowweave.modules.agent_sessions.infrastructure.models import (
+from talos.modules.agent_sessions.application import child_launcher, child_parent
+from talos.modules.agent_sessions.infrastructure.models import (
     AgentChildConversation,
     AgentConversationBinding,
 )
-from flowweave.modules.agent_workspaces.infrastructure.models import (
+from talos.modules.agent_workspaces.infrastructure.models import (
     AgentWorkspace,
     AgentWorkspaceRuntime,
 )
-from flowweave.modules.sandboxes.infrastructure.models import ManagedSandbox
-from flowweave.modules.users.application.security import tenant_user
-from flowweave.runtime.auth import derive_runtime_session_key
-from flowweave.runtime.base import RuntimeAgentSpec, RuntimeTool
-from flowweave.runtime.child_contract import (
+from talos.modules.sandboxes.infrastructure.models import ManagedSandbox
+from talos.modules.users.application.security import tenant_user
+from talos.runtime.auth import derive_runtime_session_key
+from talos.runtime.base import RuntimeAgentSpec, RuntimeTool
+from talos.runtime.child_contract import (
     CHILD_TOOL_NAMES,
     V3_ARCHIVE_SHA256,
     V3_SOURCE_COMMIT,
     child_capability_manifest,
 )
-from flowweave.runtime.child_creation import NativeChildInvocation, NativeChildLaunchRequest
-from flowweave.runtime.child_governance import NativeChildResolution
-from flowweave.runtime.child_governance_contract import (
+from talos.runtime.child_creation import NativeChildInvocation, NativeChildLaunchRequest
+from talos.runtime.child_governance import NativeChildResolution
+from talos.runtime.child_governance_contract import (
     GOVERNED_CHILD_SOURCES,
     V4_SOURCE_COMMIT,
     governed_child_capability_manifest,
 )
-from flowweave.runtime.manifest import runtime_manifest_hash
-from flowweave.runtime.protocol_profiles import runtime_contract_for_protocol_profile
-from flowweave.shared.domain.openhands import OpenHandsServerIdentity
-from flowweave.shared.errors import DomainError
-from flowweave.shared.models import FlowRun, FlowRunRuntime, NodeAttempt, NodeRun, RunSnapshot, User
-from flowweave.shared.settings import settings_context
+from talos.runtime.manifest import runtime_manifest_hash
+from talos.runtime.protocol_profiles import runtime_contract_for_protocol_profile
+from talos.shared.domain.openhands import OpenHandsServerIdentity
+from talos.shared.errors import DomainError
+from talos.shared.models import FlowRun, FlowRunRuntime, NodeAttempt, NodeRun, RunSnapshot, User
+from talos.shared.settings import settings_context
 
 FROZEN_V3_IDENTITY = OpenHandsServerIdentity("1.58.2", V3_SOURCE_COMMIT, V3_SOURCE_COMMIT)
 
@@ -150,7 +150,7 @@ def parent_graph(
                 )
             )
             if browser_mode:
-                from flowweave.modules.agent_workspaces.application import (
+                from talos.modules.agent_workspaces.application import (
                     service as workspace_service,
                 )
 
@@ -185,8 +185,8 @@ def parent_graph(
 
                 from conftest import _seed_ready_environment
 
-                from flowweave.runtime.base import FLOWWEAVE_LLM_TIMEOUT_POLICY
-                from flowweave.shared.models import EnvironmentVersion
+                from talos.runtime.base import FLOWWEAVE_LLM_TIMEOUT_POLICY
+                from talos.shared.models import EnvironmentVersion
 
                 seeded_id = _seed_ready_environment(db_session_factory)
                 seeded = db.get(EnvironmentVersion, seeded_id)
@@ -572,7 +572,7 @@ def launcher_http(parent_graph, monkeypatch, request):
 
     from fastapi.testclient import TestClient
 
-    from flowweave.bootstrap import api as bootstrap
+    from talos.bootstrap import api as bootstrap
 
     g = parent_graph
     calls = []
@@ -633,7 +633,7 @@ def launcher_http(parent_graph, monkeypatch, request):
             os.environ.get("FLOWWEAVE_CHILD_REAL_MODEL_CONFIG")
             and "real_model_native_child" in request.node.name
         ):
-            from flowweave.bootstrap.container import build_container
+            from talos.bootstrap.container import build_container
 
             live_container = build_container(g.config, role="api")
             live_container.runtime = container.runtime
@@ -761,8 +761,8 @@ def _exercise_native_child_transport(
     import httpx
     import uvicorn
 
-    from flowweave.runtime.base import RuntimeProvider, StartAttemptRequest
-    from flowweave.runtime.openhands import OpenHandsRuntime
+    from talos.runtime.base import RuntimeProvider, StartAttemptRequest
+    from talos.runtime.openhands import OpenHandsRuntime
 
     g, client, _ = launcher_http
 
@@ -798,7 +798,7 @@ def _exercise_native_child_transport(
     state = Path(tempfile.mkdtemp(dir=root))
     state.chmod(0o700)
     if runtime_image and g.kind == "AGENT_WORKSPACE":
-        from flowweave.modules.agent_workspaces import public as workspace_host
+        from talos.modules.agent_workspaces import public as workspace_host
 
         monkeypatch.setattr(
             workspace_host,
@@ -808,7 +808,7 @@ def _exercise_native_child_transport(
     if runtime_image and g.kind == "FLOW_NODE":
         from pathlib import PurePosixPath
 
-        from flowweave.modules.sandboxes.application.runtime_allocation import (
+        from talos.modules.sandboxes.application.runtime_allocation import (
             NodeAttemptWorkspaceContext,
         )
 
@@ -875,11 +875,11 @@ def _exercise_native_child_transport(
 
     monkeypatch.setattr(child_launcher, "project_launcher", record_authorization)
     if model_config and os.environ.get("FLOWWEAVE_CHILD_BROWSER_BASE_URL"):
-        from flowweave.modules.agent_sessions.application.conversation_cache import (
+        from talos.modules.agent_sessions.application.conversation_cache import (
             ConversationHydrationCache,
         )
-        from flowweave.modules.model_providers.application import service as model_providers
-        from flowweave.shared.schemas import ModelProviderWrite, ProviderModelWrite
+        from talos.modules.model_providers.application import service as model_providers
+        from talos.shared.schemas import ModelProviderWrite, ProviderModelWrite
 
         with tenant_user(g.owner):
             provider = model_providers.save_provider(
@@ -1285,8 +1285,8 @@ def _exercise_native_child_transport(
                         }
                         assert configuration["parent_conversation_id"] == handle.conversation_id
             if g.profile in {"OH_FW_V4", "OH_FW_V5"}:
-                from flowweave.bootstrap import api as bootstrap_api
-                from flowweave.modules.users.application.security import Principal
+                from talos.bootstrap import api as bootstrap_api
+                from talos.modules.users.application.security import Principal
 
                 monkeypatch.setattr(
                     bootstrap_api.users,
@@ -1324,8 +1324,8 @@ def _exercise_native_child_transport(
                         time.sleep(0.1)
                     assert native.read_active_events(child_handle).events
                 if runtime_image:
-                    from flowweave.modules.agent_sessions.application import child_recovery
-                    from flowweave.runtime.dependencies import runtime_context
+                    from talos.modules.agent_sessions.application import child_recovery
+                    from talos.runtime.dependencies import runtime_context
 
                     families = child_recovery.collect(g.db, g.runtime_id)
                     g.db.commit()
@@ -1443,7 +1443,7 @@ def _exercise_native_child_transport(
                         [
                             "pnpm",
                             "--filter",
-                            "@flowweave/web",
+                            "@talos/web",
                             "exec",
                             "playwright",
                             "test",
@@ -1496,12 +1496,12 @@ def _exercise_real_child_family_deletion(g, native, state, monkeypatch):
     """Lose a real delete acknowledgement, then resume the same durable Worker job."""
     import httpx
 
-    from flowweave.modules.agent_sessions.application import child_deletion
-    from flowweave.modules.tasks.application import handlers
-    from flowweave.modules.tasks.application import service as tasks
-    from flowweave.runtime.base import RuntimeHandle
-    from flowweave.runtime.dependencies import runtime_context
-    from flowweave.shared.models import BackgroundTask
+    from talos.modules.agent_sessions.application import child_deletion
+    from talos.modules.tasks.application import handlers
+    from talos.modules.tasks.application import service as tasks
+    from talos.runtime.base import RuntimeHandle
+    from talos.runtime.dependencies import runtime_context
+    from talos.shared.models import BackgroundTask
 
     parent_id = g.binding.id
     parent_native_id = g.binding.openhands_conversation_id
@@ -1658,9 +1658,9 @@ def test_fork_cannot_copy_parent_bound_authority(parent_graph):
 
 @pytest.mark.parametrize("parent_profile", ["OH_FW_V5"], indirect=True)
 def test_fork_freezes_independent_authority_and_reuses_exact_request(parent_graph, monkeypatch):
-    from flowweave.modules.agent_sessions.application import conversations, flow_node_conversations
-    from flowweave.runtime.base import RuntimeConversationIdentity, RuntimeForkResult, RuntimeHandle
-    from flowweave.runtime.dependencies import runtime_context
+    from talos.modules.agent_sessions.application import conversations, flow_node_conversations
+    from talos.runtime.base import RuntimeConversationIdentity, RuntimeForkResult, RuntimeHandle
+    from talos.runtime.dependencies import runtime_context
 
     g = parent_graph
     source = g.binding
@@ -1787,10 +1787,10 @@ def test_concurrent_fork_lock_is_per_source_and_released_on_rollback(parent_grap
 def test_workspace_native_creation_attaches_only_explicit_parent_capability(
     parent_graph, monkeypatch, tmp_path, allow_children
 ):
-    from flowweave.modules.agent_sessions.application import conversations
-    from flowweave.modules.agent_sessions.application.runtime_config import FrozenSessionConfig
-    from flowweave.runtime.base import RuntimeConversationIdentity, RuntimeProvider
-    from flowweave.runtime.dependencies import runtime_context
+    from talos.modules.agent_sessions.application import conversations
+    from talos.modules.agent_sessions.application.runtime_config import FrozenSessionConfig
+    from talos.runtime.base import RuntimeConversationIdentity, RuntimeProvider
+    from talos.runtime.dependencies import runtime_context
 
     g = parent_graph
     binding = AgentConversationBinding(
@@ -1951,9 +1951,9 @@ def test_empty_manifest_migration_roundtrip_preserves_legacy_binding(parent_grap
 def test_worker_freezes_parent_before_releasing_database_transaction(
     parent_graph, monkeypatch, leased
 ):
-    from flowweave.modules.orchestration.application import service
-    from flowweave.runtime.base import StartAttemptRequest
-    from flowweave.runtime.dependencies import runtime_context
+    from talos.modules.orchestration.application import service
+    from talos.runtime.base import StartAttemptRequest
+    from talos.runtime.dependencies import runtime_context
 
     g = parent_graph
     attempt = g.db.get(NodeAttempt, g.binding.conversation_scope_id)
@@ -2045,7 +2045,7 @@ def test_worker_freezes_parent_before_releasing_database_transaction(
 def resolution(invocation):
     from uuid import uuid5
 
-    from flowweave.runtime.child_creation import NativeChildIdentity
+    from talos.runtime.child_creation import NativeChildIdentity
 
     parent = invocation.policy.parent_conversation_id
     creation = uuid5(
@@ -2136,10 +2136,10 @@ def test_v4_provisioning_revocation_between_native_phases_is_denied(parent_graph
 def test_v4_manual_node_entries_commit_parent_before_native_create(
     parent_graph, monkeypatch, tmp_path, entry
 ):
-    from flowweave.modules.agent_sessions.application import flow_node_conversations as node
-    from flowweave.modules.agent_sessions.application.runtime_config import FrozenSessionConfig
-    from flowweave.runtime.base import StartAttemptRequest
-    from flowweave.runtime.dependencies import runtime_context
+    from talos.modules.agent_sessions.application import flow_node_conversations as node
+    from talos.modules.agent_sessions.application.runtime_config import FrozenSessionConfig
+    from talos.runtime.base import StartAttemptRequest
+    from talos.runtime.dependencies import runtime_context
 
     g = parent_graph
     attempt = g.db.get(NodeAttempt, g.binding.conversation_scope_id)
@@ -2282,9 +2282,9 @@ def test_frozen_parent_cannot_change_protocol_or_capability_version(parent_graph
 
 def fake_creation_runtime(g, verify, resolve):
     """Stateful formal-port fixture; native lifecycle is proved separately over TCP."""
-    from flowweave.modules.agent_sessions.application import child_creation
-    from flowweave.runtime.child_creation import NativeChildConfiguration, NativeChildReceipt
-    from flowweave.runtime.child_governance import (
+    from talos.modules.agent_sessions.application import child_creation
+    from talos.runtime.child_creation import NativeChildConfiguration, NativeChildReceipt
+    from talos.runtime.child_governance import (
         NativeGovernedChildPreparation,
         NativeParentConfiguration,
     )
@@ -2536,7 +2536,7 @@ def test_child_native_capacity_and_expired_proof_keep_reservation(launcher_http,
 def test_concurrent_native_identity_reserves_one_child(parent_graph):
     from concurrent.futures import ThreadPoolExecutor
 
-    from flowweave.modules.agent_sessions.application import child_creation
+    from talos.modules.agent_sessions.application import child_creation
 
     g = parent_graph
     parent = prepare(g)
@@ -2592,7 +2592,7 @@ def test_governed_creation_audit_is_immutable_and_cannot_be_downgraded(launcher_
 
 @pytest.mark.parametrize("parent_profile", ["OH_FW_V4", "OH_FW_V5"], indirect=True)
 def test_child_copies_capability_provenance_without_false_credential_sync(launcher_http):
-    from flowweave.modules.agent_sessions.infrastructure.models import (
+    from talos.modules.agent_sessions.infrastructure.models import (
         AgentConversationCapability,
         AgentConversationCredentialSync,
     )

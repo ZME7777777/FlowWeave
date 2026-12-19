@@ -12,12 +12,12 @@ from test_case_event_inbox import emit, event_case  # noqa: F401
 from test_case_flow_tools import flow_case  # noqa: F401
 from test_case_native_tools import native_case  # noqa: F401
 
-from flowweave.bootstrap.worker import _DELIVERY_TASK_TYPES, TaskWorker
-from flowweave.modules.cases.application import coordination, feedback, native_tools, service
-from flowweave.modules.cases.infrastructure.models import CaseExecutionEvent, CaseFeedbackDelivery
-from flowweave.modules.model_providers.infrastructure.models import ProviderModel
-from flowweave.modules.tasks.application.handlers import handle, record_terminal_failure
-from flowweave.modules.tasks.application.service import (
+from talos.bootstrap.worker import _DELIVERY_TASK_TYPES, TaskWorker
+from talos.modules.cases.application import coordination, feedback, native_tools, service
+from talos.modules.cases.infrastructure.models import CaseExecutionEvent, CaseFeedbackDelivery
+from talos.modules.model_providers.infrastructure.models import ProviderModel
+from talos.modules.tasks.application.handlers import handle, record_terminal_failure
+from talos.modules.tasks.application.service import (
     TaskDeferred,
     claim,
     defer,
@@ -25,12 +25,12 @@ from flowweave.modules.tasks.application.service import (
     recover_expired,
     succeed,
 )
-from flowweave.modules.users.application.security import tenant_bypass, tenant_user
-from flowweave.runtime.base import RuntimeHandle, RuntimeInputReadiness, RuntimeResult
-from flowweave.shared.database import now
-from flowweave.shared.errors import DomainError
-from flowweave.shared.models import BackgroundTask, TaskState
-from flowweave.shared.schemas import CaseSessionConfigWrite, CaseUpdateWrite
+from talos.modules.users.application.security import tenant_bypass, tenant_user
+from talos.runtime.base import RuntimeHandle, RuntimeInputReadiness, RuntimeResult
+from talos.shared.database import now
+from talos.shared.errors import DomainError
+from talos.shared.models import BackgroundTask, TaskState
+from talos.shared.schemas import CaseSessionConfigWrite, CaseUpdateWrite
 
 
 def event_payload(message: str) -> dict:
@@ -614,7 +614,7 @@ def test_feedback_registration_preparation_is_local_and_rejects_revoked_grants(
     flow_case,  # noqa: F811
     monkeypatch,
 ):
-    from flowweave.modules.cases.infrastructure.models import CaseMaterialToolGrant
+    from talos.modules.cases.infrastructure.models import CaseMaterialToolGrant
 
     g = flow_case
     native_tools.prepare_coordinator_tools(g.db, g.entry.id, g.binding)

@@ -1,6 +1,6 @@
 import pytest
 
-from flowweave.shared.domain.event_automation import (
+from talos.shared.domain.event_automation import (
     ActionType,
     EventSource,
     EventTrigger,

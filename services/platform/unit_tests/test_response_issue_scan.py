@@ -4,8 +4,8 @@ from unittest.mock import Mock, patch
 
 from sqlalchemy.dialects import postgresql
 
-from flowweave.modules.response_spaces.application.scan import prepare_pending_issue_work
-from flowweave.modules.users.application.security import current_user_id
+from talos.modules.response_spaces.application.scan import prepare_pending_issue_work
+from talos.modules.users.application.security import current_user_id
 
 
 def test_scan_restores_owner_and_only_prepares_pending_issues():
@@ -21,9 +21,9 @@ def test_scan_restores_owner_and_only_prepares_pending_issues():
         return "work"
 
     with patch(
-        "flowweave.modules.response_spaces.application.issue_work.prepare_issue_work", prepare
+        "talos.modules.response_spaces.application.issue_work.prepare_issue_work", prepare
     ):
-        with patch("flowweave.modules.response_spaces.application.scan.enqueue") as enqueue:
+        with patch("talos.modules.response_spaces.application.scan.enqueue") as enqueue:
             assert prepare_pending_issue_work(db) == 1
         assert enqueue.call_args.kwargs["task_type"] == "DISPATCH_RESPONSE_HANDLER"
         assert enqueue.call_args.kwargs["idempotency_key"] == "response-handler:work"
@@ -47,10 +47,10 @@ def test_one_issue_failure_does_not_prevent_next_issue():
     ]
     db.begin_nested.side_effect = [nullcontext(), nullcontext()]
     with patch(
-        "flowweave.modules.response_spaces.application.issue_work.prepare_issue_work",
+        "talos.modules.response_spaces.application.issue_work.prepare_issue_work",
         side_effect=[RuntimeError("failure"), "work"],
     ):
-        with patch("flowweave.modules.response_spaces.application.scan.enqueue") as enqueue:
+        with patch("talos.modules.response_spaces.application.scan.enqueue") as enqueue:
             assert prepare_pending_issue_work(db) == 1
         assert enqueue.call_args.kwargs["task_type"] == "DISPATCH_RESPONSE_HANDLER"
         assert enqueue.call_args.kwargs["idempotency_key"] == "response-handler:work"

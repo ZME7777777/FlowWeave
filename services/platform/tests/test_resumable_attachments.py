@@ -5,8 +5,8 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.orm import Session, sessionmaker
 
-from flowweave.modules.agent_sessions.application import resumable_attachments
-from flowweave.shared.errors import DomainError
+from talos.modules.agent_sessions.application import resumable_attachments
+from talos.shared.errors import DomainError
 
 
 def _upload(db: Session, *, total_size: int):

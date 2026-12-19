@@ -17,18 +17,18 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, inspect
 from sqlalchemy.orm import Session, sessionmaker
 
-from flowweave.bootstrap.api import create_app
-from flowweave.bootstrap.container import Container, build_container
-from flowweave.bootstrap.settings import Settings
-from flowweave.runtime.contract import OPENHANDS_PACKAGE_VERSIONS
-from flowweave.shared import models as _models  # noqa: F401
-from flowweave.shared.database import create_sync_session_factory
-from flowweave.shared.domain.openhands import (
+from talos.bootstrap.api import create_app
+from talos.bootstrap.container import Container, build_container
+from talos.bootstrap.settings import Settings
+from talos.runtime.contract import OPENHANDS_PACKAGE_VERSIONS
+from talos.shared import models as _models  # noqa: F401
+from talos.shared.database import create_sync_session_factory
+from talos.shared.domain.openhands import (
     OPENHANDS_SOURCE_ARCHIVE_SHA256,
     OPENHANDS_SOURCE_COMMIT,
 )
-from flowweave.shared.models import EnvironmentVersion, TerminalEnvironment
-from flowweave.shared.sandbox import sandbox_context
+from talos.shared.models import EnvironmentVersion, TerminalEnvironment
+from talos.shared.sandbox import sandbox_context
 
 _OPENHANDS_SOURCE_ARCHIVE_DIGEST = OPENHANDS_SOURCE_ARCHIVE_SHA256
 

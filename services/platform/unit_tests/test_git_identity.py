@@ -9,7 +9,7 @@ import sys
 
 import pytest
 
-from flowweave.runtime.git_identity import GIT_IDENTITY_SCRIPT
+from talos.runtime.git_identity import GIT_IDENTITY_SCRIPT
 
 
 def operation(root, home, **values):

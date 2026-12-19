@@ -2,7 +2,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from flowweave.modules.response_spaces.infrastructure.sdk_receiver import persist_sdk_event
+from talos.modules.response_spaces.infrastructure.sdk_receiver import persist_sdk_event
 
 
 def envelope():
@@ -52,7 +52,7 @@ def test_official_sdk_event_serialization_survives_durable_queue_reopen(tmp_path
     import lark_oapi as lark
     from lark_oapi.api.im.v1 import P2ImMessageReceiveV1
 
-    from flowweave.modules.response_spaces.infrastructure.cli_spool import CliSpool
+    from talos.modules.response_spaces.infrastructure.cli_spool import CliSpool
 
     original = envelope()
     original["schema"] = "2.0"
@@ -85,14 +85,14 @@ def test_separate_receiver_process_commits_before_worker_ack(tmp_path):
     import subprocess
     import sys
 
-    from flowweave.modules.response_spaces.infrastructure.cli_spool import CliSpool
+    from talos.modules.response_spaces.infrastructure.cli_spool import CliSpool
 
     path = tmp_path / "source.sqlite3"
     consumer = CliSpool(path)
     script = """import json,sys
 from pathlib import Path
-from flowweave.modules.response_spaces.infrastructure.cli_spool import CliSpool
-from flowweave.modules.response_spaces.infrastructure.sdk_receiver import persist_sdk_event
+from talos.modules.response_spaces.infrastructure.cli_spool import CliSpool
+from talos.modules.response_spaces.infrastructure.sdk_receiver import persist_sdk_event
 queue=CliSpool(Path(sys.argv[1]))
 try:
  persist_sdk_event(json.loads(sys.stdin.read()),app_id='cli_test',spool=queue)
@@ -134,7 +134,7 @@ def test_official_dispatcher_keeps_every_distinct_message_in_a_burst(tmp_path):
 
     import lark_oapi as lark
 
-    from flowweave.modules.response_spaces.infrastructure.cli_spool import CliSpool
+    from talos.modules.response_spaces.infrastructure.cli_spool import CliSpool
 
     spool = CliSpool(tmp_path / "burst.sqlite3")
 
@@ -165,8 +165,8 @@ def test_official_dispatcher_keeps_every_distinct_message_in_a_burst(tmp_path):
 
 
 def test_diagnostics_count_success_and_failure_without_recording_payload(tmp_path):
-    from flowweave.modules.response_spaces.infrastructure.cli_spool import CliSpool
-    from flowweave.modules.response_spaces.infrastructure.sdk_receiver import (
+    from talos.modules.response_spaces.infrastructure.cli_spool import CliSpool
+    from talos.modules.response_spaces.infrastructure.sdk_receiver import (
         receive_with_diagnostics,
     )
 

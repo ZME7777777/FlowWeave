@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import pytest
 
-from flowweave.modules.model_providers.application.service import provider_has_runtime_credentials
-from flowweave.shared.models import ModelProvider
+from talos.modules.model_providers.application.service import provider_has_runtime_credentials
+from talos.shared.models import ModelProvider
 
 
 @pytest.fixture(autouse=True)

@@ -9,21 +9,21 @@ import httpx
 import pytest
 from sqlalchemy import select
 
-from flowweave.modules.agent_sessions.public import AgentConversationMessageAttachment
-from flowweave.modules.agent_workspaces.public import (
+from talos.modules.agent_sessions.public import AgentConversationMessageAttachment
+from talos.modules.agent_workspaces.public import (
     AgentWorkDirectory,
     AgentWorkDirectoryPath,
     AgentWorkDirectoryVersion,
 )
-from flowweave.modules.orchestration.application import service as orchestration_service
-from flowweave.modules.sandboxes.infrastructure.docker import DockerSandboxProvider
-from flowweave.runtime.base import RuntimeEvent, RuntimeEventBatch
-from flowweave.runtime.dependencies import runtime_context
-from flowweave.runtime.mock import MockRuntime
-from flowweave.runtime.protocol_profiles import DEFAULT_FLOW_RUN_PROTOCOL_PROFILE
-from flowweave.shared.artifact_store import artifact_store_context
-from flowweave.shared.errors import DomainError
-from flowweave.shared.models import (
+from talos.modules.orchestration.application import service as orchestration_service
+from talos.modules.sandboxes.infrastructure.docker import DockerSandboxProvider
+from talos.runtime.base import RuntimeEvent, RuntimeEventBatch
+from talos.runtime.dependencies import runtime_context
+from talos.runtime.mock import MockRuntime
+from talos.runtime.protocol_profiles import DEFAULT_FLOW_RUN_PROTOCOL_PROFILE
+from talos.shared.artifact_store import artifact_store_context
+from talos.shared.errors import DomainError
+from talos.shared.models import (
     AgentConversationBinding,
     AgentConversationCapability,
     AgentConversationCommand,
@@ -49,7 +49,7 @@ from flowweave.shared.models import (
     TaskState,
     TerminalEnvironment,
 )
-from flowweave.shared.settings import settings_context
+from talos.shared.settings import settings_context
 
 
 def asset_payload(name="方案生成", skill=None):
@@ -149,8 +149,8 @@ def test_case_delete_removes_control_plane_but_preserves_linked_flow_run(client,
 def test_case_delete_removes_owned_execution_copy_but_keeps_template(
     client, skill_capability, db_session_factory, monkeypatch
 ):
-    from flowweave.modules.cases.infrastructure.models import CaseFlowRun, CaseStage
-    from flowweave.modules.sandboxes.infrastructure.docker import DockerSandboxProvider
+    from talos.modules.cases.infrastructure.models import CaseFlowRun, CaseStage
+    from talos.modules.sandboxes.infrastructure.docker import DockerSandboxProvider
 
     # Physical Runtime cleanup is the provider's concern; this test covers record ownership.
     monkeypatch.setattr(
@@ -208,7 +208,7 @@ def test_case_delete_removes_owned_execution_copy_but_keeps_template(
 
 
 def test_case_delete_rejects_active_execution(client, skill_capability, db_session_factory):
-    from flowweave.modules.cases.infrastructure.models import CaseStage
+    from talos.modules.cases.infrastructure.models import CaseStage
 
     asset = create_asset(client, skill_capability, "事项执行保护节点")
     flow = create_flow(client, asset["id"])
@@ -240,8 +240,8 @@ def test_case_delete_rejects_active_execution(client, skill_capability, db_sessi
 def test_case_delete_removes_active_execution_after_runtime_is_paused(
     client, skill_capability, db_session_factory, monkeypatch
 ):
-    from flowweave.modules.cases.infrastructure.models import CaseFlowRun, CaseStage
-    from flowweave.modules.sandboxes.infrastructure.docker import DockerSandboxProvider
+    from talos.modules.cases.infrastructure.models import CaseFlowRun, CaseStage
+    from talos.modules.sandboxes.infrastructure.docker import DockerSandboxProvider
 
     monkeypatch.setattr(
         DockerSandboxProvider, "delete_flow_run_runtime_network", lambda self, run_id: None
@@ -259,7 +259,7 @@ def test_case_delete_removes_active_execution_after_runtime_is_paused(
     )
     assert case.status_code == 201, case.text
     with db_session_factory() as db:
-        from flowweave.shared.models import FlowRun, FlowRunRuntime
+        from talos.shared.models import FlowRun, FlowRunRuntime
 
         stage = db.get(CaseStage, case.json()["stages"][0]["id"])
         run = db.get(FlowRun, execution.json()["id"])
@@ -288,8 +288,8 @@ def test_case_delete_removes_active_execution_after_runtime_is_paused(
 def test_case_delete_requests_stop_for_active_owned_execution_then_deletes_after_fence(
     client, skill_capability, db_session_factory, monkeypatch
 ):
-    from flowweave.modules.cases.infrastructure.models import CaseFlowRun, CaseStage
-    from flowweave.modules.sandboxes.infrastructure.docker import DockerSandboxProvider
+    from talos.modules.cases.infrastructure.models import CaseFlowRun, CaseStage
+    from talos.modules.sandboxes.infrastructure.docker import DockerSandboxProvider
 
     monkeypatch.setattr(
         DockerSandboxProvider, "delete_flow_run_runtime_network", lambda self, run_id: None
@@ -309,7 +309,7 @@ def test_case_delete_requests_stop_for_active_owned_execution_then_deletes_after
     run_id = execution.json()["id"]
     case_id = case.json()["id"]
     with db_session_factory() as db:
-        from flowweave.shared.models import FlowRun, FlowRunRuntime
+        from talos.shared.models import FlowRun, FlowRunRuntime
 
         stage = db.get(CaseStage, case.json()["stages"][0]["id"])
         run = db.get(FlowRun, run_id)
@@ -335,7 +335,7 @@ def test_case_delete_requests_stop_for_active_owned_execution_then_deletes_after
     assert client.get(f"/api/v1/flow-runs/{run_id}").json()["state"] == "CANCELLED"
 
     with db_session_factory() as db:
-        from flowweave.shared.models import BackgroundTask
+        from talos.shared.models import BackgroundTask
 
         stop_task = db.scalar(
             select(BackgroundTask).where(
@@ -485,9 +485,9 @@ def test_case_stage_launch_copies_configured_continuous_template(
     for removed in ("launch", "execution/start"):
         gone = client.post(f"/api/v1/cases/{case_id}/stages/{stage['id']}/{removed}", json={})
         assert gone.status_code in {404, 405}, gone.text
-    from flowweave.modules.cases.application import service as case_service
-    from flowweave.modules.users.application.security import tenant_user
-    from flowweave.shared.schemas import CaseStageLaunchWrite
+    from talos.modules.cases.application import service as case_service
+    from talos.modules.users.application.security import tenant_user
+    from talos.shared.schemas import CaseStageLaunchWrite
 
     owner = client.get("/api/v1/auth/me").json()["id"]
     with tenant_user(owner), db_session_factory() as db:
@@ -510,7 +510,7 @@ def test_case_stage_launch_copies_configured_continuous_template(
     }
     assert execution_plan["node_plans"][first_node_key]["artifact_ids"] == {}
 
-    from flowweave.shared.schemas import CaseStageExecutionStartWrite
+    from talos.shared.schemas import CaseStageExecutionStartWrite
 
     with tenant_user(owner), db_session_factory() as db:
         started = case_service.start_case_stage_execution(
@@ -761,7 +761,7 @@ def test_control_binding_plan_is_limited_to_its_active_case_stage(
         },
     )
     assert provider.status_code == 201, provider.text
-    from flowweave.modules.model_providers.presentation import router as provider_router
+    from talos.modules.model_providers.presentation import router as provider_router
 
     async def discover(*_args):
         return ["case-control"]
@@ -787,8 +787,8 @@ def test_control_binding_plan_is_limited_to_its_active_case_stage(
     second_stage = second.json()["stages"][0]
     # The binding authorization assertions must run beyond current bootstrap
     # readiness, using an actual reusable template and saved Agent configuration.
-    from flowweave.modules.cases.infrastructure.models import CaseStage
-    from flowweave.modules.users.application.security import tenant_user
+    from talos.modules.cases.infrastructure.models import CaseStage
+    from talos.modules.users.application.security import tenant_user
 
     owner = client.get("/api/v1/auth/me").json()["id"]
     with tenant_user(owner), db_session_factory() as db:
@@ -822,8 +822,8 @@ def test_control_binding_plan_is_limited_to_its_active_case_stage(
 
     from test_case_native_tools import publish_case_tools
 
-    from flowweave.modules.cases.application import native_tools
-    from flowweave.shared.artifact_store import artifact_store_context
+    from talos.modules.cases.application import native_tools
+    from talos.shared.artifact_store import artifact_store_context
 
     with settings_context(settings), db_session_factory() as db:
         publish_case_tools(db, settings, client.app.state.container.artifact_store, monkeypatch)
@@ -860,7 +860,7 @@ def test_control_binding_plan_is_limited_to_its_active_case_stage(
         assert request.conversation_secrets[native_tools.MATERIALS.secret_name].startswith("fwcm1.")
         assert "fwcm1." not in request.agent_spec.agent_context.system_message_suffix
         if fail_first_native and len(native_calls) == 1:
-            from flowweave.shared.errors import DomainError
+            from talos.shared.errors import DomainError
 
             raise DomainError("CASE_NATIVE_TEST_FAILURE", "controlled creation failure", 503)
         return create_runtime(runtime, request)
@@ -879,8 +879,8 @@ def test_control_binding_plan_is_limited_to_its_active_case_stage(
         headers={"Idempotency-Key": "case-control-binding-one"},
     )
     assert conversation.status_code == 201, conversation.text
-    from flowweave.modules.cases.application.coordination import deliver_control_round
-    from flowweave.modules.users.application.security import tenant_user
+    from talos.modules.cases.application.coordination import deliver_control_round
+    from talos.modules.users.application.security import tenant_user
 
     owner_id = client.get("/api/v1/auth/me").json()["id"]
     with (
@@ -896,11 +896,11 @@ def test_control_binding_plan_is_limited_to_its_active_case_stage(
         if fail_first_native:
             from sqlalchemy import select
 
-            from flowweave.modules.agent_sessions.infrastructure.models import (
+            from talos.modules.agent_sessions.infrastructure.models import (
                 AgentConversationCapability,
             )
-            from flowweave.modules.cases.application.coordination import retry_control_round
-            from flowweave.modules.cases.infrastructure.models import (
+            from talos.modules.cases.application.coordination import retry_control_round
+            from talos.modules.cases.infrastructure.models import (
                 CaseControlRound,
                 CaseToolGrant,
             )
@@ -1355,8 +1355,8 @@ def test_flow_template_does_not_bind_environment_and_each_run_freezes_its_select
 def test_flow_run_can_start_empty_and_activate_any_node_later(
     client, skill_capability, db_session_factory, settings, monkeypatch
 ):
-    from flowweave.modules.conversations.application import locator
-    from flowweave.modules.conversations.application import service as conversation_service
+    from talos.modules.conversations.application import locator
+    from talos.modules.conversations.application import service as conversation_service
 
     asset = create_asset(client, skill_capability)
     flow = create_flow(client, asset["id"])
@@ -2700,7 +2700,7 @@ def test_models_frozen_by_agent_conversations_cannot_be_disabled(client, db_sess
         },
     ).json()
     with db_session_factory() as db:
-        from flowweave.modules.model_providers.application import service as model_providers
+        from talos.modules.model_providers.application import service as model_providers
 
         model_providers.mark_provider_connection_state(db, provider["id"], "CONNECTED")
         db.commit()
@@ -2778,7 +2778,7 @@ def test_removed_provider_model_repoints_workspace_sessions_to_primary_default(
         },
     ).json()
     with db_session_factory() as db:
-        from flowweave.modules.model_providers.application import service as model_providers
+        from talos.modules.model_providers.application import service as model_providers
 
         model_providers.mark_provider_connection_state(db, replacement["id"], "CONNECTED")
         db.commit()
@@ -2912,9 +2912,9 @@ def test_api_key_runtime_provider_preserves_reasoning_effort(client, db_session_
     )
     assert provider.status_code == 201, provider.text
 
-    from flowweave.runtime.request import runtime_provider
-    from flowweave.shared.models import ProviderModel
-    from flowweave.shared.settings import settings_context
+    from talos.runtime.request import runtime_provider
+    from talos.shared.models import ProviderModel
+    from talos.shared.settings import settings_context
 
     node = {
         "asset": {
@@ -3025,8 +3025,8 @@ def test_api_key_provider_responses_protocol_reaches_runtime_and_title_snapshot(
     assert provider.status_code == 201, provider.text
     assert provider.json()["api_protocol"] == "RESPONSES"
 
-    from flowweave.modules.model_providers.application.service import title_provider_snapshot
-    from flowweave.runtime.request import runtime_provider
+    from talos.modules.model_providers.application.service import title_provider_snapshot
+    from talos.runtime.request import runtime_provider
 
     with db_session_factory() as db:
         snapshot = title_provider_snapshot(db, provider.json()["id"], "gpt-responses")
@@ -3046,8 +3046,8 @@ async def test_model_discovery_performs_network_io_outside_database_transaction(
 ):
     import httpx
 
-    from flowweave.modules.model_providers.presentation import router as provider_router
-    from flowweave.shared.application.transactions import mark_uow_owned
+    from talos.modules.model_providers.presentation import router as provider_router
+    from talos.shared.application.transactions import mark_uow_owned
 
     response = client.post(
         "/api/v1/model-providers",
@@ -3079,8 +3079,8 @@ async def test_model_discovery_performs_network_io_outside_database_transaction(
 
 
 def test_model_provider_connection_test_reports_result_and_persists_failure(monkeypatch, client):
-    from flowweave.modules.model_providers.presentation import router as provider_router
-    from flowweave.shared.errors import DomainError
+    from talos.modules.model_providers.presentation import router as provider_router
+    from talos.shared.errors import DomainError
 
     provider = _create_model_provider(client, "连接测试模型服务")
 
@@ -3107,9 +3107,9 @@ def test_model_provider_connection_test_reports_result_and_persists_failure(monk
 async def test_model_provider_discovery_reports_expired_subscription_without_upstream_body():
     import httpx
 
-    from flowweave.modules.model_providers.application.service import ProviderConnectionSnapshot
-    from flowweave.modules.model_providers.infrastructure.client import discover_provider_models
-    from flowweave.shared.errors import DomainError
+    from talos.modules.model_providers.application.service import ProviderConnectionSnapshot
+    from talos.modules.model_providers.infrastructure.client import discover_provider_models
+    from talos.shared.errors import DomainError
 
     def handler(_request: httpx.Request) -> httpx.Response:
         return httpx.Response(
@@ -3135,9 +3135,9 @@ async def test_model_provider_discovery_reports_expired_subscription_without_ups
 async def test_model_provider_discovery_distinguishes_bad_credentials_and_timeouts():
     import httpx
 
-    from flowweave.modules.model_providers.application.service import ProviderConnectionSnapshot
-    from flowweave.modules.model_providers.infrastructure.client import discover_provider_models
-    from flowweave.shared.errors import DomainError
+    from talos.modules.model_providers.application.service import ProviderConnectionSnapshot
+    from talos.modules.model_providers.infrastructure.client import discover_provider_models
+    from talos.shared.errors import DomainError
 
     snapshot = ProviderConnectionSnapshot(
         provider_id="provider-1",
@@ -3165,8 +3165,8 @@ async def test_model_provider_discovery_distinguishes_bad_credentials_and_timeou
 async def test_model_provider_budget_probe_supports_litellm_root_after_v1():
     import httpx
 
-    from flowweave.modules.model_providers.application.service import ProviderConnectionSnapshot
-    from flowweave.modules.model_providers.infrastructure.client import read_provider_budget
+    from talos.modules.model_providers.application.service import ProviderConnectionSnapshot
+    from talos.modules.model_providers.infrastructure.client import read_provider_budget
 
     requests: list[str] = []
 
@@ -3198,7 +3198,7 @@ async def test_model_provider_budget_probe_supports_litellm_root_after_v1():
 
 
 def test_model_provider_budget_endpoint_is_read_only_and_safe(monkeypatch, client):
-    from flowweave.modules.model_providers.presentation import router as provider_router
+    from talos.modules.model_providers.presentation import router as provider_router
 
     provider = _create_model_provider(client, "预算模型服务")
 
@@ -3220,7 +3220,7 @@ def test_model_provider_budget_endpoint_is_read_only_and_safe(monkeypatch, clien
 def test_model_provider_preview_discovery_uses_unsaved_connection_without_persisting(
     monkeypatch, client
 ):
-    from flowweave.modules.model_providers.presentation import router as provider_router
+    from talos.modules.model_providers.presentation import router as provider_router
 
     captured = {}
 
@@ -3250,7 +3250,7 @@ def test_model_provider_preview_discovery_uses_unsaved_connection_without_persis
 
 
 def test_model_provider_preview_discovery_can_reuse_saved_api_key(monkeypatch, client):
-    from flowweave.modules.model_providers.presentation import router as provider_router
+    from talos.modules.model_providers.presentation import router as provider_router
 
     provider = _create_model_provider(client, "复用凭据模型服务")
     captured = {}
@@ -3277,13 +3277,13 @@ def test_model_provider_preview_discovery_can_reuse_saved_api_key(monkeypatch, c
 def test_codex_oauth_device_flow_encrypts_tokens_and_never_returns_them(
     monkeypatch, client, db_session_factory
 ):
-    from flowweave.modules.model_providers.infrastructure.codex_oauth import (
+    from talos.modules.model_providers.infrastructure.codex_oauth import (
         CodexModelProfile,
         DeviceAuthorization,
         OAuthTokens,
     )
-    from flowweave.modules.model_providers.presentation import router as provider_router
-    from flowweave.shared.models import ModelProvider
+    from talos.modules.model_providers.presentation import router as provider_router
+    from talos.shared.models import ModelProvider
 
     created = client.post(
         "/api/v1/model-providers",
@@ -3385,7 +3385,7 @@ def test_codex_oauth_device_flow_encrypts_tokens_and_never_returns_them(
 
 @pytest.mark.asyncio
 async def test_codex_model_discovery_uses_account_headers_and_parses_slugs():
-    from flowweave.modules.model_providers.infrastructure.codex_oauth import (
+    from talos.modules.model_providers.infrastructure.codex_oauth import (
         discover_codex_models,
     )
 
@@ -4002,7 +4002,7 @@ def test_hard_delete_ignores_stale_node_conversation_without_active_runtime(
         )
 
     monkeypatch.setattr(
-        "flowweave.modules.agent_sessions.application.flow_node_conversations.active_runtime_handle",
+        "talos.modules.agent_sessions.application.flow_node_conversations.active_runtime_handle",
         stale_runtime,
     )
 
@@ -4227,7 +4227,7 @@ def test_hard_delete_detaches_active_runtime_generation(
 def test_failed_runtime_cancel_is_visible_and_can_be_retried(
     client, skill_capability, db_session_factory
 ):
-    from flowweave.modules.tasks.application.handlers import record_terminal_failure
+    from talos.modules.tasks.application.handlers import record_terminal_failure
 
     asset = create_asset(client, skill_capability, "取消失败重试节点")
     flow = create_flow(client, asset["id"])
@@ -4288,7 +4288,7 @@ def test_failed_runtime_cancel_is_visible_and_can_be_retried(
 def test_manual_runtime_output_projection_failure_becomes_visible_block(
     client, skill_capability, db_session_factory
 ):
-    from flowweave.modules.tasks.application.handlers import record_terminal_failure
+    from talos.modules.tasks.application.handlers import record_terminal_failure
 
     asset = create_asset(client, skill_capability, "逐步运行产物投影失败节点")
     flow = create_flow(client, asset["id"])
@@ -4364,9 +4364,9 @@ def test_one_api_key_provider_serves_each_model_with_its_own_protocol(
     }
     assert body["protocols"] == ["ANTHROPIC", "CHAT_COMPLETIONS", "RESPONSES"]
 
-    from flowweave.modules.model_providers.application import service
-    from flowweave.runtime.request import runtime_provider
-    from flowweave.shared.settings import settings_context
+    from talos.modules.model_providers.application import service
+    from talos.runtime.request import runtime_provider
+    from talos.shared.settings import settings_context
 
     node = {"asset": {"executor": {"model_provider_id": body["id"]}}}
     with settings_context(settings), db_session_factory() as db:
@@ -4407,7 +4407,7 @@ def test_legacy_anthropic_provider_payload_maps_to_per_model_protocol(client):
 
 
 def test_primary_provider_is_exclusive_and_orders_first(client, db_session_factory):
-    from flowweave.modules.model_providers.application import service
+    from talos.modules.model_providers.application import service
 
     ids = []
     for name in ("乙供应商", "甲供应商"):
@@ -4443,8 +4443,8 @@ def test_primary_provider_is_exclusive_and_orders_first(client, db_session_facto
 def test_model_change_divider_is_recorded_only_when_the_sent_model_differs(db_session_factory):
     from sqlalchemy import select
 
-    from flowweave.modules.agent_sessions.application import conversations
-    from flowweave.modules.agent_sessions.infrastructure.models import (
+    from talos.modules.agent_sessions.application import conversations
+    from talos.modules.agent_sessions.infrastructure.models import (
         AgentConversationBinding,
         AgentMessageModelChange,
     )

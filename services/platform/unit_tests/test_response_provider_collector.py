@@ -2,8 +2,8 @@ import hashlib
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from flowweave.modules.response_spaces.infrastructure.cli_spool import CliSpool
-from flowweave.modules.response_spaces.infrastructure.provider_collector import collect_cycle
+from talos.modules.response_spaces.infrastructure.cli_spool import CliSpool
+from talos.modules.response_spaces.infrastructure.provider_collector import collect_cycle
 
 
 def test_pending_source_events_are_replayed_without_opening_another_subscription(tmp_path):
@@ -19,7 +19,7 @@ def test_pending_source_events_are_replayed_without_opening_another_subscription
         sandbox_manager_scope="manager",
     )
     with patch(
-        "flowweave.modules.response_spaces.infrastructure.provider_collector.consume_collector_source"
+        "talos.modules.response_spaces.infrastructure.provider_collector.consume_collector_source"
     ) as consume:
         first = collect_cycle(provider, Mock(), app_id="cli_test")
         second = collect_cycle(provider, Mock(), app_id="cli_test")
@@ -35,7 +35,7 @@ def test_pending_source_events_are_replayed_without_opening_another_subscription
 
 
 def test_explicit_ack_is_durable_idempotent_and_preserves_unacknowledged_events(tmp_path):
-    from flowweave.modules.response_spaces.infrastructure.provider_collector import (
+    from talos.modules.response_spaces.infrastructure.provider_collector import (
         acknowledge_events,
     )
 
@@ -64,7 +64,7 @@ def test_explicit_ack_is_durable_idempotent_and_preserves_unacknowledged_events(
 
 
 def test_empty_queue_collects_and_persists_before_returning(tmp_path):
-    from flowweave.modules.response_spaces.infrastructure.cli_listener import ListenerResult
+    from talos.modules.response_spaces.infrastructure.cli_listener import ListenerResult
 
     tmp_path.chmod(0o700)
     provider = Mock()
@@ -84,11 +84,11 @@ def test_empty_queue_collects_and_persists_before_returning(tmp_path):
 
     with (
         patch(
-            "flowweave.modules.response_spaces.infrastructure.provider_collector.consume_collector_source",
+            "talos.modules.response_spaces.infrastructure.provider_collector.consume_collector_source",
             side_effect=consume,
         ) as source,
         patch(
-            "flowweave.modules.response_spaces.infrastructure.provider_collector.verify_cli_application"
+            "talos.modules.response_spaces.infrastructure.provider_collector.verify_cli_application"
         ),
     ):
         result = collect_cycle(provider, Mock(), app_id="cli_test")
@@ -102,7 +102,7 @@ def test_empty_queue_collects_and_persists_before_returning(tmp_path):
 def test_ambiguous_collection_failure_survives_restart_and_blocks_new_source(tmp_path):
     import pytest
 
-    from flowweave.shared.errors import DomainError
+    from talos.shared.errors import DomainError
 
     tmp_path.chmod(0o700)
     provider = Mock()
@@ -114,11 +114,11 @@ def test_ambiguous_collection_failure_survives_restart_and_blocks_new_source(tmp
     )
     with (
         patch(
-            "flowweave.modules.response_spaces.infrastructure.provider_collector.consume_collector_source",
+            "talos.modules.response_spaces.infrastructure.provider_collector.consume_collector_source",
             side_effect=RuntimeError("remote outcome unknown"),
         ) as source,
         patch(
-            "flowweave.modules.response_spaces.infrastructure.provider_collector.verify_cli_application"
+            "talos.modules.response_spaces.infrastructure.provider_collector.verify_cli_application"
         ),
     ):
         with pytest.raises(RuntimeError):
@@ -141,7 +141,7 @@ def test_invalid_duration_cannot_leave_a_false_active_marker(tmp_path):
         sandbox_manager_scope="manager",
     )
     with patch(
-        "flowweave.modules.response_spaces.infrastructure.provider_collector.consume_collector_source"
+        "talos.modules.response_spaces.infrastructure.provider_collector.consume_collector_source"
     ) as source:
         for duration in (0, 61, True, 1.5):
             with pytest.raises(ValueError):
@@ -155,7 +155,7 @@ def test_contending_collection_cannot_start_second_source(tmp_path):
 
     import pytest
 
-    from flowweave.shared.errors import DomainError
+    from talos.shared.errors import DomainError
 
     tmp_path.chmod(0o700)
     key = hashlib.sha256(b"manager:cli_test").hexdigest()
@@ -168,7 +168,7 @@ def test_contending_collection_cannot_start_second_source(tmp_path):
     with (tmp_path / (key + ".lock")).open("a") as owner:
         fcntl.flock(owner, fcntl.LOCK_EX | fcntl.LOCK_NB)
         with patch(
-            "flowweave.modules.response_spaces.infrastructure.provider_collector.consume_collector_source"
+            "talos.modules.response_spaces.infrastructure.provider_collector.consume_collector_source"
         ) as source:
             with pytest.raises(DomainError) as failure:
                 collect_cycle(provider, Mock(), app_id="cli_test")
@@ -180,10 +180,10 @@ def test_contending_collection_cannot_start_second_source(tmp_path):
 def test_wrong_app_cannot_read_or_ack_another_source_queue(tmp_path):
     import pytest
 
-    from flowweave.modules.response_spaces.infrastructure.provider_collector import (
+    from talos.modules.response_spaces.infrastructure.provider_collector import (
         acknowledge_events,
     )
-    from flowweave.shared.errors import DomainError
+    from talos.shared.errors import DomainError
 
     provider = Mock()
     provider.settings = SimpleNamespace(response_collector_app_id="cli_owned")
@@ -200,16 +200,16 @@ def test_cli_identity_mismatch_blocks_subscription_without_logging_credentials()
 
     import pytest
 
-    from flowweave.modules.response_spaces.infrastructure.provider_collector import (
+    from talos.modules.response_spaces.infrastructure.provider_collector import (
         verify_cli_application,
     )
-    from flowweave.shared.errors import DomainError
+    from talos.shared.errors import DomainError
 
     provider = Mock()
     provider.settings.response_workspace_environment_version_id = "version"
     with (
         patch(
-            "flowweave.modules.response_spaces.infrastructure.collector_target.collector_execution_prefix",
+            "talos.modules.response_spaces.infrastructure.collector_target.collector_execution_prefix",
             return_value=["docker", "exec", "-i", "verified-container"],
         ),
         patch(
@@ -226,8 +226,8 @@ def test_cli_identity_mismatch_blocks_subscription_without_logging_credentials()
 
 
 def test_returned_startup_failure_clears_marker_after_supervisor_reaped(tmp_path):
-    from flowweave.modules.response_spaces.infrastructure.cli_listener import ListenerResult
-    from flowweave.modules.response_spaces.infrastructure.provider_collector import collect_cycle
+    from talos.modules.response_spaces.infrastructure.cli_listener import ListenerResult
+    from talos.modules.response_spaces.infrastructure.provider_collector import collect_cycle
 
     tmp_path.chmod(0o700)
     provider = Mock()
@@ -240,10 +240,10 @@ def test_returned_startup_failure_clears_marker_after_supervisor_reaped(tmp_path
     result_value = ListenerResult(ready=False, received=0, exit_code=2, reason="STARTUP_FAILED")
     with (
         patch(
-            "flowweave.modules.response_spaces.infrastructure.provider_collector.verify_cli_application"
+            "talos.modules.response_spaces.infrastructure.provider_collector.verify_cli_application"
         ),
         patch(
-            "flowweave.modules.response_spaces.infrastructure.provider_collector.consume_collector_source",
+            "talos.modules.response_spaces.infrastructure.provider_collector.consume_collector_source",
             return_value=result_value,
         ) as consume,
     ):

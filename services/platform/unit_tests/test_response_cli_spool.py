@@ -1,6 +1,6 @@
 import pytest
 
-from flowweave.modules.response_spaces.infrastructure.cli_spool import CliSpool
+from talos.modules.response_spaces.infrastructure.cli_spool import CliSpool
 
 
 def test_unacknowledged_events_survive_reopen(tmp_path):

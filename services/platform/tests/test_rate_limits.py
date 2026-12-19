@@ -1,8 +1,8 @@
 import pytest
 
-from flowweave.bootstrap.api import _rate_limit_policy
-from flowweave.bootstrap.settings import Settings
-from flowweave.shared.observability import Metrics, RateLimiter
+from talos.bootstrap.api import _rate_limit_policy
+from talos.bootstrap.settings import Settings
+from talos.shared.observability import Metrics, RateLimiter
 
 
 @pytest.fixture(autouse=True)

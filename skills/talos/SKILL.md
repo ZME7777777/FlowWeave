@@ -49,7 +49,7 @@ talos config show
 
 `--base-url` 必须包含实际部署前缀，例如当前 `/flowweave`（以实际部署为准）。基础配置只保存 URL；登录会话单独保存在权限为 `0600`、且与该 URL 精确绑定的本地认证文件中。默认交互式登录会隐藏密码；非交互环境只用 `--password-stdin`，不得把密码、会话 Cookie 或 token 写进命令参数、Skill、请求文件或日志。用 `talos auth status` 核对当前身份，用 `talos auth logout` 撤销会话。若 CLI 尚未可从 npm 获取，先确认包的发布可见性；不要改用未审计的本地脚本替代发行包。
 
-本文命令对应 `@talos-ai/cli` 的 Node.js 客户端。先检查 `talos --help` 是否包含 `auth`，并确认 PATH 命中已审核的 Node.js 安装入口；仓库中的旧 Python 开发入口仍为 `flowweave`，其命名将在内部包迁移时处理。已安装版本缺少新增快捷命令时，按在线 OpenAPI 使用已登录 Node.js 客户端的 `api`、`upload` 或 `ws` 调用对应公开路径。
+本文命令对应 `@talos-ai/cli` 的 Node.js 客户端。先检查 `talos --help` 是否包含 `auth`，并确认 PATH 命中已审核的 Node.js 安装入口；Python 开发入口单独命名为 `talos-dev`，不与 npm 的 `talos` 命令争用 PATH。已安装版本缺少新增快捷命令时，按在线 OpenAPI 使用已登录 Node.js 客户端的 `api`、`upload` 或 `ws` 调用对应公开路径。
 
 ## 统一调用方式
 

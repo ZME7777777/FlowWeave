@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from flowweave.modules.response_spaces.infrastructure.cli_listener import READY, consume
+from talos.modules.response_spaces.infrastructure.cli_listener import READY, consume
 
 
 def runner(tmp_path: Path, source: str) -> list[str]:

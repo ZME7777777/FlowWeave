@@ -13,15 +13,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from flowweave.bootstrap.settings import Settings
-from flowweave.modules.agent_workspaces.application import workspace
-from flowweave.runtime.base import RuntimeHandle
-from flowweave.runtime.dependencies import runtime_context
-from flowweave.runtime.openhands import OpenHandsRuntime
-from flowweave.runtime.workspace_git import WORKSPACE_GIT_SCRIPT
-from flowweave.shared.errors import DomainError
-from flowweave.shared.schemas import WorkspaceGitSwitchWrite
-from flowweave.shared.settings import settings_context
+from talos.bootstrap.settings import Settings
+from talos.modules.agent_workspaces.application import workspace
+from talos.runtime.base import RuntimeHandle
+from talos.runtime.dependencies import runtime_context
+from talos.runtime.openhands import OpenHandsRuntime
+from talos.runtime.workspace_git import WORKSPACE_GIT_SCRIPT
+from talos.shared.errors import DomainError
+from talos.shared.schemas import WorkspaceGitSwitchWrite
+from talos.shared.settings import settings_context
 
 
 def git(repository, *args):
@@ -341,7 +341,7 @@ def test_adapter_reports_errors_without_exposing_git_output(monkeypatch, error):
 
 @pytest.mark.parametrize("host", ["agent_workspaces", "agent_sessions"])
 def test_branch_routes_forward_the_exact_authorized_host_and_scope(monkeypatch, host):
-    router = importlib.import_module(f"flowweave.modules.{host}.presentation.router")
+    router = importlib.import_module(f"talos.modules.{host}.presentation.router")
     application = (
         router.workspace
         if host == "agent_workspaces"

@@ -5,7 +5,7 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
-from flowweave.bootstrap.runtime_provider import RuntimeProviderSpec
+from talos.bootstrap.runtime_provider import RuntimeProviderSpec
 
 
 @pytest.mark.parametrize("scope", ["platform-default", "response-spaces"])
@@ -45,7 +45,7 @@ def test_arbitrary_shared_allocation_is_rejected(path):
 def test_response_workspace_accepts_complete_published_environment_identity():
     from types import SimpleNamespace
 
-    from flowweave.modules.sandboxes.infrastructure.docker import DockerSandboxProvider
+    from talos.modules.sandboxes.infrastructure.docker import DockerSandboxProvider
 
     workspace_id, environment_id, version_id = uuid4(), uuid4(), uuid4()
     value = RuntimeProviderSpec(

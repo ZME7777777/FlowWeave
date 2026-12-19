@@ -28,7 +28,7 @@ def baseline_assets(root: Path) -> dict[Path, str]:
         "SOURCE_COMMIT": lock["source_commit"],
         "SOURCE_ARCHIVE_SHA256": lock["archive_sha256"],
     }
-    domain = root / "services/platform/src/flowweave/shared/domain/openhands.py"
+    domain = root / "services/platform/src/talos/shared/domain/openhands.py"
     text = domain.read_text()
     for key, value in identities.items():
         text, count = re.subn(

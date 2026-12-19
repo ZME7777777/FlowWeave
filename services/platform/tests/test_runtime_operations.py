@@ -1,8 +1,8 @@
 from pathlib import Path
 from types import SimpleNamespace
 
-from flowweave.modules.sandboxes.application import runtime_operations
-from flowweave.modules.sandboxes.application.runtime_operations import (
+from talos.modules.sandboxes.application import runtime_operations
+from talos.modules.sandboxes.application.runtime_operations import (
     _host_project_mount_path,
     flow_run_terminal_details,
 )

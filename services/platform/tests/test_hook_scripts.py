@@ -8,18 +8,18 @@ from types import SimpleNamespace
 
 import pytest
 
-from flowweave.bootstrap.settings import Settings
-from flowweave.runtime import workspace as runtime_workspace
-from flowweave.runtime.workspace import (
+from talos.bootstrap.settings import Settings
+from talos.runtime import workspace as runtime_workspace
+from talos.runtime.workspace import (
     materialize_hook_config,
     materialize_node_workspace,
     materialize_runtime_memory,
 )
-from flowweave.shared.artifact_store import artifact_store_context
-from flowweave.shared.domain.openhands import OPENHANDS_SOURCE_COMMIT
-from flowweave.shared.errors import DomainError
-from flowweave.shared.infrastructure.artifact_store import LocalArtifactStore
-from flowweave.shared.settings import settings_context
+from talos.shared.artifact_store import artifact_store_context
+from talos.shared.domain.openhands import OPENHANDS_SOURCE_COMMIT
+from talos.shared.errors import DomainError
+from talos.shared.infrastructure.artifact_store import LocalArtifactStore
+from talos.shared.settings import settings_context
 
 
 def _bundle(filename: str, content: bytes) -> bytes:

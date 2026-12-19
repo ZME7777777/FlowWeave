@@ -1,7 +1,7 @@
 import httpx
 import pytest
 
-from flowweave.modules.response_spaces.infrastructure.cli_http_delivery import CliHttpDelivery
+from talos.modules.response_spaces.infrastructure.cli_http_delivery import CliHttpDelivery
 
 SPACE = "00000000-0000-0000-0000-000000000001"
 

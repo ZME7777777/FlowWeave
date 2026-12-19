@@ -15,21 +15,21 @@ from typing import cast
 import httpx
 import pytest
 
-from flowweave.bootstrap.settings import Settings
-from flowweave.modules.agent_sessions.application import runtime_config
-from flowweave.modules.agent_sessions.application.event_branch import complete_active_branch
-from flowweave.modules.agent_sessions.application.flow_node_conversations import (
+from talos.bootstrap.settings import Settings
+from talos.modules.agent_sessions.application import runtime_config
+from talos.modules.agent_sessions.application.event_branch import complete_active_branch
+from talos.modules.agent_sessions.application.flow_node_conversations import (
     _accepts_queued_user_message,
 )
-from flowweave.modules.agent_workspaces.application import work_directories
-from flowweave.modules.credentials.application import service as credential_service
-from flowweave.modules.sandboxes.application.runtime_allocation import (
+from talos.modules.agent_workspaces.application import work_directories
+from talos.modules.credentials.application import service as credential_service
+from talos.modules.sandboxes.application.runtime_allocation import (
     flow_run_record_id,
     openhands_flow_run_record_path,
 )
-from flowweave.runtime import openhands as openhands_module
-from flowweave.runtime.auth import derive_runtime_session_key
-from flowweave.runtime.base import (
+from talos.runtime import openhands as openhands_module
+from talos.runtime.auth import derive_runtime_session_key
+from talos.runtime.base import (
     RuntimeAgentContext,
     RuntimeAgentDefinition,
     RuntimeAgentProfile,
@@ -57,19 +57,19 @@ from flowweave.runtime.base import (
     RuntimeTool,
     StartAttemptRequest,
 )
-from flowweave.runtime.openhands import OpenHandsRuntime
-from flowweave.runtime.read_budget import hydration_read_budget
-from flowweave.runtime.request import build_runtime_request
-from flowweave.shared.errors import DomainError
-from flowweave.shared.infrastructure import docker_controller as docker_controller_module
-from flowweave.shared.infrastructure.docker_controller import DockerControllerClient
-from flowweave.shared.infrastructure.http_transport import (
+from talos.runtime.openhands import OpenHandsRuntime
+from talos.runtime.read_budget import hydration_read_budget
+from talos.runtime.request import build_runtime_request
+from talos.shared.errors import DomainError
+from talos.shared.infrastructure import docker_controller as docker_controller_module
+from talos.shared.infrastructure.docker_controller import DockerControllerClient
+from talos.shared.infrastructure.http_transport import (
     HttpTransportPool,
     register_http_transport,
     unregister_http_transport,
 )
-from flowweave.shared.observability import Metrics, bind_metrics, reset_metrics
-from flowweave.shared.schemas import WebsiteCredentialWrite
+from talos.shared.observability import Metrics, bind_metrics, reset_metrics
+from talos.shared.schemas import WebsiteCredentialWrite
 
 
 @pytest.fixture(autouse=True)
@@ -269,7 +269,7 @@ def test_collaboration_request_keeps_host_scoped_credentials_without_node_execut
 ):
     shared_spec = RuntimeAgentSpec(tools=(RuntimeTool(name="terminal"),))
     monkeypatch.setattr(
-        "flowweave.runtime.request.credentials_for_agent",
+        "talos.runtime.request.credentials_for_agent",
         lambda _db: (
             {"FLOWWEAVE_AUTH_ES_USERNAME": "secret-user"},
             '# 受控认证协议\n\n```json\n{"schema_version": 1, "credentials": []}\n```',
@@ -540,35 +540,35 @@ def test_shared_flow_run_runtime_uses_attempt_record_workspace(
         runtime_working_directory=record_root,
     )
     monkeypatch.setattr(
-        "flowweave.runtime.request.node_attempt_workspace_context",
+        "talos.runtime.request.node_attempt_workspace_context",
         lambda _db, *, flow_run_id, node_attempt_id: (
             workspace_calls.append((flow_run_id, node_attempt_id)) or workspace
         ),
     )
     monkeypatch.setattr(
-        "flowweave.runtime.request.runtime_allocation_for_flow_run",
+        "talos.runtime.request.runtime_allocation_for_flow_run",
         lambda _db, flow_run_id, **_kwargs: allocation_calls.append(flow_run_id) or object(),
     )
     monkeypatch.setattr(
-        "flowweave.runtime.request.runtime_allocation_for_node_attempt",
+        "talos.runtime.request.runtime_allocation_for_node_attempt",
         lambda *_args, **_kwargs: pytest.fail("shared Attempt must not allocate a private Runtime"),
     )
     monkeypatch.setattr(
-        "flowweave.runtime.request.capability_materialization_lock",
+        "talos.runtime.request.capability_materialization_lock",
         lambda _allocation: nullcontext(),
     )
     monkeypatch.setattr(
-        "flowweave.runtime.request.materialize_node_workspace",
+        "talos.runtime.request.materialize_node_workspace",
         lambda _asset, *, flow_run_id, **_kwargs: (
             materialization_calls.append(flow_run_id)
             or ((), (), (), "/runtime/workspace/nodes/asset-1")
         ),
     )
     monkeypatch.setattr(
-        "flowweave.runtime.request.materialize_hook_config",
+        "talos.runtime.request.materialize_hook_config",
         lambda _asset, *, flow_run_id, **_kwargs: materialization_calls.append(flow_run_id) or {},
     )
-    monkeypatch.setattr("flowweave.runtime.request.credentials_for_agent", lambda _db: ({}, ""))
+    monkeypatch.setattr("talos.runtime.request.credentials_for_agent", lambda _db: ({}, ""))
 
     request = build_runtime_request(
         SimpleNamespace(get=lambda *_args: None),  # type: ignore[arg-type]
@@ -1015,7 +1015,7 @@ def test_openhands_lists_every_native_running_conversation(openhands_settings, m
 
 
 def test_runtime_provider_separates_control_build_and_observation_capacity() -> None:
-    source = Path("src/flowweave/bootstrap/runtime_provider.py").read_text()
+    source = Path("src/talos/bootstrap/runtime_provider.py").read_text()
 
     for executor in ("control_executor", "build_executor", "observe_executor"):
         assert executor in source
@@ -4206,7 +4206,7 @@ def test_openhands_image_message_follows_active_model(
 ):
     from uuid import uuid4
 
-    from flowweave.modules.agent_sessions.application.conversations import _message_payload
+    from talos.modules.agent_sessions.application.conversations import _message_payload
 
     runtime = OpenHandsRuntime(openhands_settings)
     handle = _handle(protocol_profile="OH_FW_V5")
@@ -5709,7 +5709,7 @@ def test_openhands_pending_question_bounds_history_and_rejects_cycles(
 def test_openhands_pending_question_shares_one_deadline_across_reads(
     openhands_settings, monkeypatch
 ):
-    from flowweave.runtime import read_budget
+    from talos.runtime import read_budget
 
     runtime = OpenHandsRuntime(openhands_settings)
     clock = [0.0]
@@ -6116,7 +6116,7 @@ def test_governed_fork_refuses_a_runtime_without_the_native_contract(
 ):
     from uuid import UUID
 
-    from flowweave.runtime.child_creation import NativeChildPolicy, NativeForkChildAuthority
+    from talos.runtime.child_creation import NativeChildPolicy, NativeForkChildAuthority
 
     runtime = OpenHandsRuntime(openhands_settings)
     target = UUID("10000000-0000-4000-8000-000000000003")
@@ -6159,7 +6159,7 @@ def test_governed_fork_refuses_a_runtime_without_the_native_contract(
 def test_governed_fork_accepts_current_locked_source(openhands_settings, monkeypatch):
     from unittest.mock import Mock
 
-    from flowweave.runtime.child_creation import NativeForkChildAuthority
+    from talos.runtime.child_creation import NativeForkChildAuthority
 
     runtime = OpenHandsRuntime(openhands_settings)
     source = "c281b6b0088fa4c33a4e9707f5b1ac5b8e0a06c5"
@@ -7840,7 +7840,7 @@ def test_openhands_background_search_finishes_when_native_pagination_ends(
 
 
 def test_nested_formal_read_budget_never_renews_parent(monkeypatch):
-    from flowweave.runtime import read_budget
+    from talos.runtime import read_budget
 
     now = [100.0]
     monkeypatch.setattr(read_budget, "monotonic", lambda: now[0])
@@ -7860,7 +7860,7 @@ def test_nested_formal_read_budget_never_renews_parent(monkeypatch):
 
 
 def test_native_formal_operation_bounds_serial_default_http_calls(openhands_settings, monkeypatch):
-    from flowweave.runtime import read_budget
+    from talos.runtime import read_budget
 
     runtime = OpenHandsRuntime(openhands_settings)
     now = [100.0]
@@ -7962,7 +7962,7 @@ def test_git_identity_uses_native_bash_without_conversation_or_user_message(
 ):
     import shlex
 
-    from flowweave.runtime.git_identity import GIT_IDENTITY_SCRIPT
+    from talos.runtime.git_identity import GIT_IDENTITY_SCRIPT
 
     runtime = OpenHandsRuntime(openhands_settings)
     calls = []
@@ -8014,7 +8014,7 @@ def test_git_credential_registration_accepts_unconfigured_identity(openhands_set
     import subprocess
     import tempfile
 
-    from flowweave.runtime.git_identity import GIT_IDENTITY_SCRIPT
+    from talos.runtime.git_identity import GIT_IDENTITY_SCRIPT
 
     with tempfile.TemporaryDirectory() as runtime_home, tempfile.TemporaryDirectory() as wrong_home:
         runtime_root = Path(runtime_home) / "runtime" / "workspace" / "project" / "users" / "user-a"
@@ -8407,13 +8407,13 @@ def _payload_with_tools(openhands_settings, monkeypatch, tools, runtime_contract
 
 
 def test_openhands_appends_v6_child_policy_for_governed_parents(openhands_settings, monkeypatch):
-    from flowweave.runtime.child_contract import (
+    from talos.runtime.child_contract import (
         CHILD_POLICY_PROMPT_V6,
         CHILD_TOOL_NAMES,
         V3_SOURCE_COMMIT,
     )
-    from flowweave.runtime.protocol_profiles import runtime_contract_for_protocol_profile
-    from flowweave.shared.domain.openhands import OpenHandsServerIdentity
+    from talos.runtime.protocol_profiles import runtime_contract_for_protocol_profile
+    from talos.shared.domain.openhands import OpenHandsServerIdentity
 
     identity = OpenHandsServerIdentity("1.58.2", V3_SOURCE_COMMIT, V3_SOURCE_COMMIT)
     tools = (RuntimeTool(name="terminal"), *(RuntimeTool(name=n) for n in CHILD_TOOL_NAMES))
@@ -8429,7 +8429,7 @@ def test_openhands_appends_v6_child_policy_for_governed_parents(openhands_settin
 
 
 def test_openhands_appends_v6_task_policy_for_task_only_parents(openhands_settings, monkeypatch):
-    from flowweave.runtime.child_contract import TASK_POLICY_PROMPT_V6
+    from talos.runtime.child_contract import TASK_POLICY_PROMPT_V6
 
     tools = (RuntimeTool(name="terminal"), RuntimeTool(name="task_tool_set"))
     suffix = _payload_with_tools(openhands_settings, monkeypatch, tools)

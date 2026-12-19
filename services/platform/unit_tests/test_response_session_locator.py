@@ -3,10 +3,10 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from flowweave.modules.response_spaces.application.session_locator import locate
-from flowweave.shared.errors import DomainError
+from talos.modules.response_spaces.application.session_locator import locate
+from talos.shared.errors import DomainError
 
-PREFIX = "flowweave.modules.response_spaces.application.session_locator."
+PREFIX = "talos.modules.response_spaces.application.session_locator."
 
 
 def test_foreign_binding_is_rejected_before_workspace_read():
