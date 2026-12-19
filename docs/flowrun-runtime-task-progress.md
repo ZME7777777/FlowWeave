@@ -95,6 +95,17 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 
 ## 6. 任务清单
 
+### TALOS-SKILL-SCOPE 仓库移除非项目 XXL-JOB 技能 — DONE
+
+2026-12-19。用户明确要求删除不属于 Talos 项目的 skills/hq-xxljob。
+移除 SKILL.md、scripts/xxljob.py 及 tests/test_xxljob.py 三个版本化文件；
+仓库内未发现其他文件引用该技能路径或名称，无额外源码调整。
+此前 TALOS-01 的 HQ Skill 验证记录仅表示当时历史，不追溯改写。
+本次仅清理仓库，不操作平台已导入能力、其他项目或本机全局技能。
+验证：全仓版本化文本引用检查、git diff --check、staged 范围与 CURRENT 唯一性核对通过。
+Alembic head 保持 0231_response_listener_bot；无运行行为变更，不新增或执行业务测试。
+
+
 ### TALOS-CLI-DOC 使用与维护手册 — DONE
 
 2026-12-19。用户要求记录后续 CLI 维护、npm 命令及 Talos 操作命令。
