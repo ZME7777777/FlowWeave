@@ -5,7 +5,7 @@ from ipaddress import IPv4Network
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -209,6 +209,7 @@ class Settings(BaseSettings):
     response_workspace_runtime_image: str = ""
     response_workspace_environment_version_id: str = ""
     response_collector_cli_profile: str = Field(default="", max_length=100, pattern=r"^[A-Za-z0-9_.-]*$")
+    response_collector_app_secret: SecretStr = SecretStr("")
     response_collector_app_id: str = ""
     response_collector_spool_root: str = ""
     # Keep the interactive Agent Workspace capacity independent from generic
