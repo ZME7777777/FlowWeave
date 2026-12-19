@@ -86,7 +86,10 @@ def test_acknowledged_count_includes_live_events(tmp_path):
 
     with patch("flowweave.modules.response_spaces.infrastructure.cli_collector.consume", consume):
         result = collect_cycle(
-            ["authorized-exec"], spool, lambda _: {"accepted": True, "event_id": "committed-event"}, threading.Event()
+            ["authorized-exec"],
+            spool,
+            lambda _: {"accepted": True, "event_id": "committed-event"},
+            threading.Event(),
         )
     assert result.acknowledged == 1
     assert not result.deferred

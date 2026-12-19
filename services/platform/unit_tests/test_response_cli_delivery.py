@@ -55,9 +55,7 @@ def test_accepted_without_committed_identity_retains_event(tmp_path):
     try:
         spool.append("a", {"message_id": "a"})
         for event_id in (None, "", "   ", 123):
-            result = drain(spool, lambda _, value=event_id: {
-                "accepted": True, "event_id": value
-            })
+            result = drain(spool, lambda _, value=event_id: {"accepted": True, "event_id": value})
             assert result.deferred
             assert result.acknowledged == 0
             assert len(spool.pending()) == 1

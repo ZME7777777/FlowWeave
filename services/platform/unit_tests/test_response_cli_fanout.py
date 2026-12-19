@@ -129,7 +129,10 @@ def test_all_pending_pages_replayed_before_source_reconnect(tmp_path):
                 ["authorized-exec"],
                 (
                     SpaceDestination(
-                        "space", frozenset({"oc_group"}), spool, lambda _: {"accepted": True, "event_id": "committed-event"}
+                        "space",
+                        frozenset({"oc_group"}),
+                        spool,
+                        lambda _: {"accepted": True, "event_id": "committed-event"},
                     ),
                 ),
                 threading.Event(),
