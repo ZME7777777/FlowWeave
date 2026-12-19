@@ -42,6 +42,10 @@ def consume(
 ) -> ListenerResult:
     if not execution_prefix or not 1 <= timeout_seconds <= 300:
         raise ValueError("Invalid listener execution bounds")
+    # Cancellation may race with a supervisor retry or backlog replay. Do not
+    # start a new remote subscription after its owning Worker has stopped.
+    if stop.is_set():
+        return ListenerResult(False, 0, 0, "STOPPED")
     argv = [
         *execution_prefix,
         "lark-cli",

@@ -143,3 +143,17 @@ def test_clean_exit_without_ready_is_not_successful_startup(tmp_path):
     assert result.ready is False
     assert result.exit_code == 0
     assert result.reason == "STARTUP_FAILED"
+
+
+def test_cancelled_owner_does_not_launch_a_new_subscription(monkeypatch):
+    stop = threading.Event()
+    stop.set()
+
+    def unexpected_launch(*args, **kwargs):
+        pytest.fail("cancelled collector launched a subscription")
+
+    monkeypatch.setattr("subprocess.Popen", unexpected_launch)
+    result = consume(["authorized-relay"], lambda _: None, stop)
+    assert result.reason == "STOPPED"
+    assert not result.ready
+    assert result.received == 0
