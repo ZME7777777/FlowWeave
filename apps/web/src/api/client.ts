@@ -792,7 +792,7 @@ export const api = {
     request<Case>(`/cases/${encodeURIComponent(id)}/path`, json('PUT', { expected_row_version, cards })),
   saveCaseSessionConfig: (id: string, expected_row_version: number, config: import('../types').CaseSessionConfig) =>
     request<Case>(`/cases/${encodeURIComponent(id)}/session-config`, json('PUT', { expected_row_version, ...config })),
-  deleteCase: (id: string) => request<void>(`/cases/${encodeURIComponent(id)}`, json('DELETE', undefined, true)),
+  deleteCase: (id: string) => request<{ deleted: boolean; stopping: boolean }>(`/cases/${encodeURIComponent(id)}`, json('DELETE', undefined, true)),
   deleteCaseControlConversation: (id: string, bindingId?: string) => request<void>(`/cases/${encodeURIComponent(id)}/control-conversation${bindingId ? `?binding_id=${encodeURIComponent(bindingId)}` : ''}`, json('DELETE', undefined, true)),
   case: (id: string) => request<Case>(`/cases/${encodeURIComponent(id)}`),
   caseArtifactMaterials: (id: string, offset = 0, limit = 50) =>

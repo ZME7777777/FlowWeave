@@ -32,10 +32,13 @@ from flowweave.modules.runs.infrastructure.models import (
     NodeAttempt,
     NodeRun,
 )
+from flowweave.modules.sandboxes.infrastructure.models import FlowRunRuntime
+from flowweave.modules.tasks.application.service import enqueue
 from flowweave.modules.users.application.security import tenant_user
 from flowweave.shared.application.transactions import finish, savepoint
 from flowweave.shared.database import now
 from flowweave.shared.errors import DomainError, conflict, illegal, not_found
+from flowweave.shared.models import TaskState
 from flowweave.shared.schemas import (
     AttemptStartWrite,
     AttemptVersionWrite,
@@ -1210,18 +1213,6 @@ def save_case_path(db: Session, case_id: str, payload: CasePathWrite) -> dict[st
     return _case_dict(db, item)
 
 
-def _case_has_active_execution(db: Session, case_id: str) -> bool:
-    execution_ids = list(
-        db.scalars(
-            select(CaseStage.current_execution_flow_run_id).where(
-                CaseStage.case_id == case_id,
-                CaseStage.current_execution_flow_run_id.is_not(None),
-            )
-        )
-    )
-    return bool(orchestration.case_execution_run_delete_blocker(db, execution_ids))
-
-
 def _case_has_unresolved_control_plan(db: Session, case_id: str) -> bool:
     return (
         db.scalar(
@@ -1338,10 +1329,16 @@ def _case_owned_execution_run_ids(db: Session, case_id: str) -> list[str]:
     ]
 
 
-def delete_case(db: Session, case_id: str) -> None:
+def delete_case(db: Session, case_id: str) -> dict[str, bool]:
     item = _case(db, case_id, lock=True)
-    if _case_has_active_execution(db, item.id):
-        raise DomainError("CASE_EXECUTION_RUNNING", "事项仍有进行中的执行，停止后才能删除", 409)
+    # A paused Case only pauses coordinator autonomy. Retire plans that have
+    # not begun dispatch; an executing plan must finish its atomic action first.
+    plans = list(db.scalars(select(CaseControlPlan).where(CaseControlPlan.case_id == item.id)))
+    if any(plan.state == "EXECUTING" for plan in plans):
+        raise DomainError("CASE_CONTROL_PLAN_PENDING", "场景控制动作正在提交，请稍后重试删除", 409)
+    for plan in plans:
+        if plan.state in {"PENDING", "VALIDATED"}:
+            plan.state = "CANCELLED"
     if _case_has_unresolved_control_plan(db, item.id):
         raise DomainError(
             "CASE_CONTROL_PLAN_PENDING", "事项仍有未完成的受控计划，完成或取消后才能删除", 409
@@ -1349,12 +1346,35 @@ def delete_case(db: Session, case_id: str) -> None:
     execution_run_ids = _case_owned_execution_run_ids(db, item.id)
     blocker = orchestration.case_execution_run_delete_blocker(db, execution_run_ids)
     if blocker:
-        raise DomainError(
-            "CASE_EXECUTION_RUNNING",
-            "事项的执行记录仍在运行，停止后才能删除",
-            409,
-            {"flow_run_id": blocker},
-        )
+        # A Case's paused state only stops its coordinator from starting more
+        # work. Deletion owns its private execution copies, so stop the blocked
+        # FlowRun through its normal lifecycle and let the client retry after
+        # the cancellation worker has fenced its Attempts and Runtime.
+        for run_id in execution_run_ids:
+            run = db.get(FlowRun, run_id)
+            runtime_statuses = set(
+                db.scalars(
+                    select(FlowRunRuntime.status).where(FlowRunRuntime.flow_run_id == run_id)
+                )
+            )
+            if any(status not in {"STOPPED", "DELETING"} for status in runtime_statuses):
+                if run is not None and run.state in {"ACTIVE", "WAITING_HUMAN"}:
+                    orchestration.cancel_run(db, run_id, f"case-delete-stop:{item.id}:{run_id}")
+                stop_task = enqueue(
+                    db,
+                    task_type="STOP_FLOW_RUN_RUNTIMES",
+                    aggregate_type="FLOW_RUN",
+                    aggregate_id=run_id,
+                    idempotency_key=f"stop-flow-run-runtimes:{run_id}",
+                )
+                if stop_task.state in {TaskState.DEAD, TaskState.SUCCEEDED}:
+                    stop_task.state = TaskState.RETRY
+                    stop_task.attempts = 0
+                    stop_task.available_at = now()
+                    stop_task.last_error = None
+                stop_task.max_attempts = max(stop_task.max_attempts, 20)
+        finish(db)
+        return {"deleted": False, "stopping": True}
     workspace = agent_workspaces.ensure_default_agent_workspace(db)
     rounds = list(db.scalars(select(CaseControlRound).where(CaseControlRound.case_id == item.id)))
     if any(entry.state == "PENDING" for entry in rounds):
@@ -1363,10 +1383,25 @@ def delete_case(db: Session, case_id: str) -> None:
     if item.control_conversation_binding_id:
         binding_ids.add(item.control_conversation_binding_id)
     work_directory_id = item.control_work_directory_id
+    conversation_stopping = False
     for binding_id in binding_ids:
         binding = db.get(AgentConversationBinding, binding_id)
         if binding is not None:
-            conversations.assert_conversation_stopped(db, workspace.id, binding.id)
+            readiness = conversations.input_readiness(db, workspace.id, binding.id)
+            if str(readiness.get("execution_status") or "").strip().lower() in {
+                "starting",
+                "running",
+                "executing",
+                "stopping",
+                "waiting_for_confirmation",
+                "pausing",
+                "resuming",
+            }:
+                conversations.interrupt(db, workspace.id, binding.id)
+                conversation_stopping = True
+    if conversation_stopping:
+        finish(db)
+        return {"deleted": False, "stopping": True}
     for binding_id in binding_ids:
         binding = db.get(AgentConversationBinding, binding_id)
         if binding is not None:
@@ -1392,6 +1427,7 @@ def delete_case(db: Session, case_id: str) -> None:
     db.execute(delete(CaseStage).where(CaseStage.case_id == item.id))
     db.delete(item)
     finish(db)
+    return {"deleted": True, "stopping": False}
 
 
 def set_case_stage_state(

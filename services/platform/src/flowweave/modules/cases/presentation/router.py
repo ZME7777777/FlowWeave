@@ -132,10 +132,9 @@ async def save_session_config(
     )
 
 
-@router.delete("/cases/{case_id}", status_code=204, response_class=Response)
-async def delete_case(case_id: str, db: Db) -> Response:
-    await run_sync(db, lambda session: service.delete_case(session, case_id))
-    return Response(status_code=204)
+@router.delete("/cases/{case_id}")
+async def delete_case(case_id: str, db: Db) -> dict[str, bool]:
+    return await run_sync(db, lambda session: service.delete_case(session, case_id))
 
 
 @router.delete("/cases/{case_id}/control-conversation", status_code=204, response_class=Response)

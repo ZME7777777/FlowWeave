@@ -285,6 +285,77 @@ def test_case_delete_removes_active_execution_after_runtime_is_paused(
     assert client.get(f"/api/v1/flow-runs/{execution.json()['id']}").status_code == 404
 
 
+def test_case_delete_requests_stop_for_active_owned_execution_then_deletes_after_fence(
+    client, skill_capability, db_session_factory, monkeypatch
+):
+    from flowweave.modules.cases.infrastructure.models import CaseFlowRun, CaseStage
+    from flowweave.modules.sandboxes.infrastructure.docker import DockerSandboxProvider
+
+    monkeypatch.setattr(
+        DockerSandboxProvider, "delete_flow_run_runtime_network", lambda self, run_id: None
+    )
+    asset = create_asset(client, skill_capability, "删除时自动停止节点")
+    flow = create_flow(client, asset["id"])
+    execution = client.post(
+        f"/api/v1/flows/{flow['id']}/runs",
+        json={"environment_version_id": client.environment_version_id},
+    )
+    assert execution.status_code == 201, execution.text
+    case = client.post(
+        "/api/v1/cases",
+        json={"name": "删除时自动停止", "stages": [{"stage_key": "run", "name": "执行"}]},
+    )
+    assert case.status_code == 201, case.text
+    run_id = execution.json()["id"]
+    case_id = case.json()["id"]
+    with db_session_factory() as db:
+        from flowweave.shared.models import FlowRun, FlowRunRuntime
+
+        stage = db.get(CaseStage, case.json()["stages"][0]["id"])
+        run = db.get(FlowRun, run_id)
+        runtime = db.scalar(select(FlowRunRuntime).where(FlowRunRuntime.flow_run_id == run_id))
+        assert stage is not None and run is not None and runtime is not None
+        stage.current_execution_flow_run_id = run.id
+        run.state = "ACTIVE"
+        runtime.status = "ACTIVE"
+        db.add(
+            CaseFlowRun(
+                owner_user_id=stage.owner_user_id,
+                case_id=case_id,
+                flow_run_id=run.id,
+                ownership="EXECUTION",
+            )
+        )
+        db.commit()
+
+    stopping = client.delete(f"/api/v1/cases/{case_id}")
+    assert stopping.status_code == 200, stopping.text
+    assert stopping.json() == {"deleted": False, "stopping": True}
+    assert client.get(f"/api/v1/cases/{case_id}").status_code == 200
+    assert client.get(f"/api/v1/flow-runs/{run_id}").json()["state"] == "CANCELLED"
+
+    with db_session_factory() as db:
+        from flowweave.shared.models import BackgroundTask
+
+        stop_task = db.scalar(
+            select(BackgroundTask).where(
+                BackgroundTask.task_type == "STOP_FLOW_RUN_RUNTIMES",
+                BackgroundTask.aggregate_id == run_id,
+            )
+        )
+        assert stop_task is not None
+        runtime = db.scalar(select(FlowRunRuntime).where(FlowRunRuntime.flow_run_id == run_id))
+        assert runtime is not None
+        runtime.status = "STOPPED"
+        db.commit()
+
+    deleted = client.delete(f"/api/v1/cases/{case_id}")
+    assert deleted.status_code == 200, deleted.text
+    assert deleted.json() == {"deleted": True, "stopping": False}
+    assert client.get(f"/api/v1/cases/{case_id}").status_code == 404
+    assert client.get(f"/api/v1/flow-runs/{run_id}").status_code == 404
+
+
 def test_case_attaches_top_level_flow_run_and_projects_idempotently(client, skill_capability):
     asset = create_asset(client, skill_capability, "事项观察节点")
     flow = create_flow(client, asset["id"])
