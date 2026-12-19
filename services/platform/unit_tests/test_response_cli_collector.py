@@ -64,7 +64,7 @@ def test_listener_persists_before_delivery_and_replays_retry(tmp_path):
 
     def accept(event):
         received.append(event)
-        return {"accepted": True, "duplicate": True}
+        return {"accepted": True, "duplicate": True, "event_id": "committed-event"}
 
     with patch(
         "flowweave.modules.response_spaces.infrastructure.cli_collector.consume",
@@ -86,7 +86,7 @@ def test_acknowledged_count_includes_live_events(tmp_path):
 
     with patch("flowweave.modules.response_spaces.infrastructure.cli_collector.consume", consume):
         result = collect_cycle(
-            ["authorized-exec"], spool, lambda _: {"accepted": True}, threading.Event()
+            ["authorized-exec"], spool, lambda _: {"accepted": True, "event_id": "committed-event"}, threading.Event()
         )
     assert result.acknowledged == 1
     assert not result.deferred
@@ -105,7 +105,7 @@ def test_unrelated_group_does_not_block_authorized_group(tmp_path):
 
     def deliver(event):
         delivered.append(event)
-        return {"accepted": True}
+        return {"accepted": True, "event_id": "committed-event"}
 
     with patch("flowweave.modules.response_spaces.infrastructure.cli_collector.consume", consume):
         result = collect_cycle(

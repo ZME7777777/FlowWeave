@@ -25,7 +25,11 @@ def drain(
             return DeliveryResult(acknowledged, True)
         if not isinstance(response, dict):
             return DeliveryResult(acknowledged, True)
-        accepted = response.get("accepted") is True
+        accepted = (
+            response.get("accepted") is True
+            and isinstance(response.get("event_id"), str)
+            and bool(response["event_id"].strip())
+        )
         explicitly_skipped = (
             response.get("accepted") is False and response.get("reason") == "UNSUPPORTED_EVENT"
         )

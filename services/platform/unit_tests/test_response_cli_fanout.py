@@ -73,7 +73,7 @@ def test_one_listener_keeps_healthy_destination_live_during_other_outage(tmp_pat
 
     def accepted(event):
         delivered.append(event)
-        return {"accepted": True}
+        return {"accepted": True, "event_id": "committed-event"}
 
     def listen(prefix, receive, stop, **kwargs):
         for index in range(3):
@@ -129,7 +129,7 @@ def test_all_pending_pages_replayed_before_source_reconnect(tmp_path):
                 ["authorized-exec"],
                 (
                     SpaceDestination(
-                        "space", frozenset({"oc_group"}), spool, lambda _: {"accepted": True}
+                        "space", frozenset({"oc_group"}), spool, lambda _: {"accepted": True, "event_id": "committed-event"}
                     ),
                 ),
                 threading.Event(),
