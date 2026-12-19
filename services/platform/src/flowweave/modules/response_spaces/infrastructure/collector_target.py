@@ -37,3 +37,19 @@ def resolve_collector_container(provider, resource, *, environment_version_id: s
     if not observation.resource_identifier:
         raise DomainError("RESPONSE_COLLECTOR_TARGET_UNAVAILABLE", "采集目标缺少容器身份", 409)
     return observation.resource_identifier
+
+
+def collector_execution_prefix(provider, resource, *, environment_version_id: str) -> list[str]:
+    """Provider-only argv; the listener appends its fixed bounded CLI command.
+
+    Do not grant this operation to API clients or return the argv to Worker.
+    Docker access remains within the Runtime Provider process.
+    """
+    if provider.settings.docker_controller_mode != "local":
+        raise DomainError(
+            "RESPONSE_COLLECTOR_PROVIDER_REQUIRED", "采集命令只能在运行环境提供方执行", 409
+        )
+    identifier = resolve_collector_container(
+        provider, resource, environment_version_id=environment_version_id
+    )
+    return [provider.settings.docker_binary, "exec", "-i", identifier]

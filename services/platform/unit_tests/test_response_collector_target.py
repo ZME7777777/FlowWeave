@@ -130,3 +130,39 @@ def test_lowercase_state_is_not_provider_running_contract():
     with pytest.raises(DomainError):
         resolve_collector_container(provider, resource, environment_version_id=VERSION)
     provider._verify_resource_contract.assert_not_called()
+
+
+def test_execution_prefix_uses_verified_id_without_shell_or_requested_command():
+    from unittest.mock import Mock
+
+    from flowweave.modules.response_spaces.infrastructure.collector_target import (
+        collector_execution_prefix,
+    )
+
+    resource = target()
+    resource.backend_resource_name = "fw-sbx-test"
+    provider = Mock()
+    provider.settings = SimpleNamespace(docker_controller_mode="local", docker_binary="docker")
+    provider.inspect.return_value = SimpleNamespace(
+        state="RUNNING", resource_identifier="immutable-container-id"
+    )
+    assert collector_execution_prefix(provider, resource, environment_version_id=VERSION) == [
+        "docker",
+        "exec",
+        "-i",
+        "immutable-container-id",
+    ]
+
+
+def test_remote_worker_cannot_build_docker_execution_prefix():
+    from unittest.mock import Mock
+
+    from flowweave.modules.response_spaces.infrastructure.collector_target import (
+        collector_execution_prefix,
+    )
+
+    provider = Mock()
+    provider.settings = SimpleNamespace(docker_controller_mode="remote")
+    with pytest.raises(DomainError):
+        collector_execution_prefix(provider, target(), environment_version_id=VERSION)
+    provider.inspect.assert_not_called()
