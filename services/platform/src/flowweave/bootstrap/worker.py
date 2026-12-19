@@ -5,7 +5,8 @@ import contextvars
 import logging
 import signal
 import threading
-from collections.abc import Coroutine
+from collections.abc import Callable, Coroutine
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
@@ -282,8 +283,15 @@ class LeaseHeartbeat:
 class TaskWorker:
     """Worker process shell with AsyncSession-owned transactions and graceful stop."""
 
-    def __init__(self, container: Container) -> None:
+    def __init__(
+        self,
+        container: Container,
+        *,
+        collector_runner: Callable[[threading.Event], None] | None = None,
+    ) -> None:
         self.container = container
+        self._collector_runner = collector_runner
+        self._collector_stopping = threading.Event()
         self.owner = container.settings.worker_id or f"worker-{uuid4()}"
         self._stopping = asyncio.Event()
         self._sync_loop: asyncio.AbstractEventLoop | None = None
@@ -292,6 +300,7 @@ class TaskWorker:
 
     def stop(self) -> None:
         self._stopping.set()
+        self._collector_stopping.set()
 
     def _contexts(self):
         return (
@@ -1044,6 +1053,36 @@ class TaskWorker:
             except TimeoutError:
                 pass
 
+    async def _run_response_collector(self) -> None:
+        """Drain an authorized collector before shared DB/Runtime resources close.
+
+        No source is inferred here. Bootstrap must supply an ownership-verified
+        runner; without one this lifecycle is disabled. A separate executor
+        keeps a persistent source out of task delivery and polling capacity.
+        """
+        runner = self._collector_runner
+        if runner is None:
+            return
+        context = contextvars.copy_context()
+        executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="response-collector")
+        future = asyncio.get_running_loop().run_in_executor(
+            executor, context.run, runner, self._collector_stopping
+        )
+        cancelled = False
+        try:
+            try:
+                await asyncio.shield(future)
+            except asyncio.CancelledError:
+                cancelled = True
+            finally:
+                self._collector_stopping.set()
+                cancelled |= await _await_settled(future)
+                future.result()
+        finally:
+            await asyncio.to_thread(executor.shutdown, wait=True, cancel_futures=True)
+        if cancelled:
+            raise asyncio.CancelledError
+
     async def run_until_stopped(self) -> None:
         await self.recover_startup()
         workers = [
@@ -1055,15 +1094,25 @@ class TaskWorker:
         personal_memory = asyncio.create_task(
             self._personal_memory_loop(), name="worker-personal-memory"
         )
+        collector = asyncio.create_task(
+            self._run_response_collector(), name="worker-response-collector"
+        )
         try:
             await self._stopping.wait()
         finally:
             self.stop()
+            collector_done = asyncio.gather(collector, return_exceptions=True)
+            collector_cancelled = await _await_settled(collector_done)
+            collector_results = collector_done.result()
+            if any(isinstance(result, BaseException) for result in collector_results):
+                logger.error(
+                    "Response collector stopped with an error; inspect protected diagnostics"
+                )
             # Let claimed work settle and stop its lease heartbeat before the
             # process disposes the bounded executor. The loops see _stopping
             # after the current task and do not claim another one.
             workers_done = asyncio.gather(*workers, return_exceptions=True)
-            cancelled = await _await_settled(workers_done)
+            cancelled = collector_cancelled | await _await_settled(workers_done)
             workers_done.result()
             maintenance.cancel()
             maintenance_done = asyncio.gather(maintenance, return_exceptions=True)
