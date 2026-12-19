@@ -56,3 +56,41 @@ async def test_no_authorized_source_means_no_collection():
     worker = TaskWorker(SimpleNamespace(settings=SimpleNamespace(worker_id="audit")))
     await worker._run_response_collector()
     assert not worker._collector_stopping.is_set()
+
+
+@pytest.mark.asyncio
+async def test_collector_failure_is_observed_without_restarting_or_logging_private_error(caplog):
+    from unittest.mock import Mock
+
+    metrics = Mock()
+    runner = Mock()
+    worker = TaskWorker(
+        SimpleNamespace(settings=SimpleNamespace(worker_id="audit"), metrics=metrics),
+        collector_runner=runner,
+    )
+
+    async def fail():
+        raise RuntimeError("private source details")
+
+    task = asyncio.create_task(fail())
+    await asyncio.wait({task})
+    worker._observe_response_collector(task)
+    metrics.gauge.assert_called_once_with("flowweave_response_collector_failed", 1)
+    assert "private source details" not in caplog.text
+    assert "Response collector failed" in caplog.text
+    runner.assert_not_called()
+    assert not worker._stopping.is_set()
+
+
+@pytest.mark.asyncio
+async def test_disabled_collector_exit_is_not_failure():
+    from unittest.mock import Mock
+
+    metrics = Mock()
+    worker = TaskWorker(
+        SimpleNamespace(settings=SimpleNamespace(worker_id="audit"), metrics=metrics)
+    )
+    task = asyncio.create_task(worker._run_response_collector())
+    await task
+    worker._observe_response_collector(task)
+    metrics.gauge.assert_not_called()

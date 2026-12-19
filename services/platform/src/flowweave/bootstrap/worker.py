@@ -1083,6 +1083,24 @@ class TaskWorker:
         if cancelled:
             raise asyncio.CancelledError
 
+    def _observe_response_collector(self, task: asyncio.Task[None]) -> None:
+        """Observe collector failure immediately without exposing source details.
+
+        Do not restart here: the Provider may still be fencing a remote process.
+        Other delivery lanes remain available for already persisted events.
+        """
+        if task.cancelled():
+            return
+        error = task.exception()
+        if error is not None:
+            logger.error(
+                "Response collector failed; source fencing must complete before restart"
+            )
+            self.container.metrics.gauge("flowweave_response_collector_failed", 1)
+        elif self._collector_runner is not None and not self._stopping.is_set():
+            logger.warning("Response collector exited before Worker shutdown")
+            self.container.metrics.gauge("flowweave_response_collector_failed", 1)
+
     async def run_until_stopped(self) -> None:
         await self.recover_startup()
         workers = [
@@ -1097,6 +1115,7 @@ class TaskWorker:
         collector = asyncio.create_task(
             self._run_response_collector(), name="worker-response-collector"
         )
+        collector.add_done_callback(self._observe_response_collector)
         try:
             await self._stopping.wait()
         finally:
