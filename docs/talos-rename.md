@@ -167,3 +167,10 @@ npm 登录认证现已恢复（账号 flowweave），但 npm org ls talos-ai 与
 均返回 E404 Scope not found。当前阻塞为缺少目标组织／scope，而非登录失效。
 需要在 npm 网站创建 talos-ai 组织或取得其发布权限，随后再执行 npm publish ./packages/cli
 --access public。未擅自把包名切换到其他 scope，未把失败发布描述为成功。
+
+
+本次产品定位页面已随 fbb78bb7 发布到 Windows／WSL Web 服务，仅重建 Web，
+实际部署资源已验证包含“一站式解决方案”和 ALL-IN-ONE AGENT PLATFORM；
+旧 Web 回滚标签保留。Web typecheck／build／定向 ESLint 与两项品牌 E2E 通过。
+平台最终复核 95 项当前 Skills、旧 flowweave Skill 版本为 0，五个组合均无旧成员或
+过期成员。当前技能内容中的真实 URL、物理兼容路径与注入变量按原契约保留。

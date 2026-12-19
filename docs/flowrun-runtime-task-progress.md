@@ -2,7 +2,7 @@
 
 > 创建日期：2026-08-21
 > 状态：`FORK LOCAL VERIFIED`
-> 当前执行切片：`TALOS-POLISH`（产品定位、旧技能清理与发行复核）
+> 当前执行切片：无
 > 下一可执行切片：npm 认证恢复后发布 @talos-ai/cli（用户登录门禁）
 > 架构设计：`docs/flowrun-openhands-runtime-design.md`
 > Agent 工作台设计：`docs/agent-workbench-technical-design.md`
@@ -95,7 +95,7 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 
 ## 6. 任务清单
 
-### TALOS-POLISH 一站式 Agent 定位与旧技能清理 — CURRENT
+### TALOS-POLISH 一站式 Agent 定位与旧技能清理 — DONE
 
 2026-12-19。用户要求登录标语突出智能化 Agent 一站式解决方案，删除平台旧 flowweave
 Skills，重命名组合及其他 Skills 依赖，修复本地 IDE 模块名并重试 npm 发布。
@@ -104,6 +104,14 @@ Skills，重命名组合及其他 Skills 依赖，修复本地 IDE 模块名并�
 旧版本，旧 flowweave Skill 版本剩余 0。其他组合成员以最新公开版本复核。
 IDE 旧标识来自 .idea/FlowWeave.iml 及 modules.xml，已改为 talos.iml；保留注册 SDK 引用。
 npm whoami 已恢复，但实际 publish 返回 E404 Scope not found，尚未公开发布。
+
+验证与发布：Web typecheck、完整 build、改动文件 ESLint 及 talos-brand 两项 Chromium
+用例通过；正式平台复核 95 项当前 Skills，旧 flowweave 版本 0、普通依赖旧文本 0，
+五个组合成员均与最新公开版本一致。fbb78bb7 已推送 master／feat/refactor 并按正式
+WSL 预检与受保护配置仅重建 Web，实际静态资源包含新中文标语与英文定位；旧镜像回滚
+标签保留，WSL 工作树干净。IDE 本地配置属于忽略文件，未提交或上传用户工作区元数据。
+npm 当前阻塞为缺少 talos-ai scope，用户无需重复登录；发布未成功，也未更换目标包名。
+
 
 
 ### TALOS-APPLY 实际环境与客户端改名 — DONE
