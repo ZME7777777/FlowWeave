@@ -41,7 +41,10 @@ def test_failed_commit_never_acknowledges_and_runs_artifact_cleanup():
     db = Mock()
     db.commit.side_effect = RuntimeError("database commit failed")
     with (
-        patch(PREFIX + "deliver_cli_event", return_value={"accepted": True}),
+        patch(
+            PREFIX + "deliver_cli_event",
+            return_value={"accepted": True, "space_id": "space", "event_id": "event"},
+        ),
         patch(PREFIX + "run_rollback_actions") as cleanup,
         patch(PREFIX + "run_commit_actions") as completed,
     ):
@@ -63,7 +66,7 @@ def test_privileged_scan_context_is_not_inherited_by_owned_delivery():
     def intake(session, space_id, payload):
         assert current_user_id() == "destination-owner"
         assert not tenant_filter_bypassed()
-        return {"accepted": True}
+        return {"accepted": True, "space_id": "space", "event_id": "event"}
 
     with tenant_bypass():
         with patch(PREFIX + "deliver_cli_event", intake):
@@ -105,7 +108,8 @@ def test_application_delivery_locks_space_before_connection_and_commit():
         patch(PREFIX + "read_space", side_effect=lambda *a, **k: order.append("space")),
         patch(
             PREFIX + "deliver_cli_event",
-            side_effect=lambda *a: order.append("intake") or {"accepted": True},
+            side_effect=lambda *a: order.append("intake")
+            or {"accepted": True, "space_id": "space", "event_id": "event"},
         ),
     ):
         deliver = CommittedCollectorDelivery(
@@ -115,3 +119,31 @@ def test_application_delivery_locks_space_before_connection_and_commit():
     assert order == ["space", "connection", "intake", "commit"]
     sql = str(db.scalar.call_args.args[0].compile(dialect=postgresql.dialect()))
     assert "FOR UPDATE" in sql
+
+
+@pytest.mark.parametrize(
+    "receipt",
+    [
+        {"accepted": True, "space_id": "other-space", "event_id": "event"},
+        {"accepted": True, "space_id": "space", "event_id": ""},
+        {"accepted": True, "space_id": "space", "event_id": "   "},
+        {"accepted": True, "space_id": "space"},
+    ],
+)
+def test_invalid_committed_identity_rolls_back_instead_of_acknowledging(receipt):
+    from flowweave.shared.errors import DomainError
+
+    db = Mock()
+    with (
+        patch(PREFIX + "deliver_cli_event", return_value=receipt),
+        patch(PREFIX + "run_rollback_actions") as cleanup,
+    ):
+        deliver = CommittedCollectorDelivery(
+            lambda: nullcontext(db), owner_user_id="owner", space_id="space"
+        )
+        with pytest.raises(DomainError) as error:
+            deliver({"message_id": "source"})
+    assert error.value.code == "RESPONSE_COLLECTOR_ACK_INVALID"
+    db.commit.assert_not_called()
+    db.rollback.assert_called_once()
+    cleanup.assert_called_once_with(db)

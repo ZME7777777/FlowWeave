@@ -59,6 +59,16 @@ class CommittedCollectorDelivery:
                             409,
                         )
                 result = deliver_cli_event(db, self.space_id, payload)
+                if result.get("accepted") is True and (
+                    result.get("space_id") != self.space_id
+                    or not isinstance(result.get("event_id"), str)
+                    or not result["event_id"].strip()
+                ):
+                    raise DomainError(
+                        "RESPONSE_COLLECTOR_ACK_INVALID",
+                        "事件入库回执与目标空间不一致，待投递事件已保留",
+                        409,
+                    )
                 db.commit()
             except BaseException:
                 db.rollback()
