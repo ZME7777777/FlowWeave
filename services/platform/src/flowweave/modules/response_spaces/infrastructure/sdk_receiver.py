@@ -14,13 +14,45 @@ from flowweave.modules.response_spaces.infrastructure.cli_spool import CliSpool
 from flowweave.modules.response_spaces.infrastructure.feishu_events import parse_message
 
 
-def persist_sdk_event(envelope: dict, *, app_id: str, spool: CliSpool) -> None:
+def receive_with_diagnostics(envelope: dict, *, app_id: str, spool: CliSpool) -> None:
+    """Persist bounded counters without retaining payloads or private exceptions."""
+    connection = spool.connection
+    connection.execute("""CREATE TABLE IF NOT EXISTS receiver_diagnostics (
+        category TEXT PRIMARY KEY,
+        count INTEGER NOT NULL,
+        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )""")
+    connection.commit()
+
+    def count(category):
+        with connection:
+            connection.execute(
+                "INSERT INTO receiver_diagnostics(category,count) VALUES (?,1) "
+                "ON CONFLICT(category) DO UPDATE SET count=count+1,updated_at=CURRENT_TIMESTAMP",
+                (category,),
+            )
+
+    count("callback_entered")
+    try:
+        stored = persist_sdk_event(envelope, app_id=app_id, spool=spool)
+    except Exception:
+        # A diagnostic write must never replace or swallow the original failure;
+        # propagating it is what causes the official SDK to negatively ACK.
+        try:
+            count("callback_failed")
+        except Exception:
+            pass
+        raise
+    count("callback_persisted" if stored else "callback_ignored")
+
+
+def persist_sdk_event(envelope: dict, *, app_id: str, spool: CliSpool) -> bool:
     header = envelope.get("header")
     if not isinstance(header, dict) or header.get("app_id") != app_id:
         raise ValueError("SDK event application identity mismatch")
     message = parse_message(envelope)
     if message is None:
-        return
+        return False
     # Callback authentication metadata is not business evidence. Never expose
     # it through the original-event tools available to processing Agents.
     envelope = {
@@ -44,6 +76,7 @@ def persist_sdk_event(envelope: dict, *, app_id: str, spool: CliSpool) -> None:
         "original_event": envelope,
     }
     spool.append(source_identity(payload), payload)
+    return True
 
 
 def main() -> None:
@@ -74,7 +107,7 @@ def main() -> None:
 
     def receive(event) -> None:
         envelope = json.loads(lark.JSON.marshal(event))
-        persist_sdk_event(envelope, app_id=app_id, spool=spool)
+        receive_with_diagnostics(envelope, app_id=app_id, spool=spool)
 
     handler = (
         lark.EventDispatcherHandler.builder("", "")

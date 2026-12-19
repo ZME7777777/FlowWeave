@@ -102,7 +102,10 @@ finally:
     try:
         result = subprocess.run(
             [sys.executable, "-c", script, str(path)],
-            input=json.dumps(envelope()), text=True, capture_output=True, timeout=10,
+            input=json.dumps(envelope()),
+            text=True,
+            capture_output=True,
+            timeout=10,
         )
         assert result.returncode == 0, result.stderr
         records = consumer.pending()
@@ -124,3 +127,60 @@ def test_callback_authentication_metadata_is_not_agent_evidence():
     assert "private-secret" not in repr(saved)
     assert saved["original_event"]["header"]["app_id"] == "cli_test"
     assert original["header"]["token"] == "private-token"
+
+
+def test_official_dispatcher_keeps_every_distinct_message_in_a_burst(tmp_path):
+    import json
+
+    import lark_oapi as lark
+
+    from flowweave.modules.response_spaces.infrastructure.cli_spool import CliSpool
+
+    spool = CliSpool(tmp_path / "burst.sqlite3")
+
+    def receive(native):
+        persist_sdk_event(json.loads(lark.JSON.marshal(native)), app_id="cli_test", spool=spool)
+
+    dispatcher = (
+        lark.EventDispatcherHandler.builder("", "")
+        .register_p2_im_message_receive_v1(receive)
+        .build()
+    )
+    try:
+        for index in range(50):
+            event = envelope()
+            event["schema"] = "2.0"
+            event["header"]["event_id"] = f"event-burst-{index}"
+            event["event"]["message"]["message_id"] = f"om_burst_{index}"
+            # Same business symptom still represents distinct source messages.
+            dispatcher.do_without_validation(json.dumps(event).encode())
+        rows = spool.pending(100)
+        assert len(rows) == 50
+        assert {row["payload"]["message_id"] for row in rows} == {
+            f"om_burst_{index}" for index in range(50)
+        }
+        assert len({row["source_key"] for row in rows}) == 50
+    finally:
+        spool.close()
+
+
+def test_diagnostics_count_success_and_failure_without_recording_payload(tmp_path):
+    from flowweave.modules.response_spaces.infrastructure.cli_spool import CliSpool
+    from flowweave.modules.response_spaces.infrastructure.sdk_receiver import (
+        receive_with_diagnostics,
+    )
+
+    spool = CliSpool(tmp_path / "diagnostics.sqlite3")
+    try:
+        receive_with_diagnostics(envelope(), app_id="cli_test", spool=spool)
+        with pytest.raises(ValueError):
+            receive_with_diagnostics(envelope(), app_id="cli_wrong", spool=spool)
+        rows = dict(
+            spool.connection.execute("SELECT category,count FROM receiver_diagnostics").fetchall()
+        )
+        assert rows == {"callback_entered": 2, "callback_persisted": 1, "callback_failed": 1}
+        assert len(spool.pending()) == 1
+        assert "ERROR sample" not in repr(rows)
+        assert "cli_wrong" not in repr(rows)
+    finally:
+        spool.close()
