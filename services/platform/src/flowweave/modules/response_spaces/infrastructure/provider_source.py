@@ -10,6 +10,12 @@ def collect_provider_page(client, resource: dict[str, Any], app_id: str, fanout:
     """Keep command execution in Provider; never transmit runtime secrets here."""
     if "runtime_secret_key" in resource:
         raise ValueError("Collector requests must not carry Runtime secrets")
+    scope = client.manager_scope
+    if not isinstance(scope, str) or not scope:
+        raise ValueError("Provider manager scope is required")
+    if resource.get("manager_scope", scope) != scope:
+        raise ValueError("Collector resource manager scope mismatch")
+    resource = {**resource, "manager_scope": scope}
     page = client.post(
         "/v1/response-collector/collect",
         {"resource": resource, "app_id": app_id, "timeout_seconds": 30},
