@@ -277,6 +277,7 @@ async def test_repeated_shutdown_cancel_waits_for_worker_lane(monkeypatch) -> No
     monkeypatch.setattr(worker, "recover_startup", no_op)
     monkeypatch.setattr(worker, "run_once", blocked_run_once)
     monkeypatch.setattr(worker, "_maintenance_loop", maintenance)
+    monkeypatch.setattr(worker, "_personal_memory_loop", maintenance)
     monkeypatch.setattr(worker, "_lane_specs", lambda: (("delivery", frozenset(), 1),))
     pending = asyncio.create_task(worker.run_until_stopped())
     try:
