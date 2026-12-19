@@ -1162,7 +1162,9 @@ class TaskWorker:
 
 async def run_worker(settings: Settings) -> None:
     container = build_container(settings, role="worker")
-    worker = TaskWorker(container)
+    from flowweave.modules.response_spaces.application.collector_worker import build_collector_runner
+
+    worker = TaskWorker(container, collector_runner=build_collector_runner(container))
     loop = asyncio.get_running_loop()
     for signal_name in (signal.SIGTERM, signal.SIGINT):
         loop.add_signal_handler(signal_name, worker.stop)
