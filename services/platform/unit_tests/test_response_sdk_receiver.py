@@ -78,3 +78,37 @@ def test_official_sdk_event_serialization_survives_durable_queue_reopen(tmp_path
         assert len(reopened.pending()) == 1
     finally:
         reopened.close()
+
+
+def test_separate_receiver_process_commits_before_worker_ack(tmp_path):
+    import json
+    import subprocess
+    import sys
+
+    from flowweave.modules.response_spaces.infrastructure.cli_spool import CliSpool
+
+    path = tmp_path / "source.sqlite3"
+    consumer = CliSpool(path)
+    script = """import json,sys
+from pathlib import Path
+from flowweave.modules.response_spaces.infrastructure.cli_spool import CliSpool
+from flowweave.modules.response_spaces.infrastructure.sdk_receiver import persist_sdk_event
+queue=CliSpool(Path(sys.argv[1]))
+try:
+ persist_sdk_event(json.loads(sys.stdin.read()),app_id='cli_test',spool=queue)
+finally:
+ queue.close()
+"""
+    try:
+        result = subprocess.run(
+            [sys.executable, "-c", script, str(path)],
+            input=json.dumps(envelope()), text=True, capture_output=True, timeout=10,
+        )
+        assert result.returncode == 0, result.stderr
+        records = consumer.pending()
+        assert len(records) == 1
+        assert records[0]["payload"]["message_id"] == "om_test"
+        consumer.acknowledge([records[0]["sequence"]])
+        assert consumer.pending() == []
+    finally:
+        consumer.close()
