@@ -39,6 +39,7 @@ def consume(
     *,
     timeout_seconds: int = 60,
     startup_seconds: float = 30,
+    supervised: bool = False,
 ) -> ListenerResult:
     if not execution_prefix or not 1 <= timeout_seconds <= 300:
         raise ValueError("Invalid listener execution bounds")
@@ -57,6 +58,19 @@ def consume(
         "--timeout",
         f"{timeout_seconds}s",
     ]
+    if supervised:
+        from flowweave.modules.response_spaces.infrastructure.collector_process import (
+            REMOTE_COLLECTOR_SUPERVISOR,
+        )
+
+        argv = [
+            *execution_prefix,
+            "/runtime/.venv/bin/python",
+            "-u",
+            "-c",
+            REMOTE_COLLECTOR_SUPERVISOR,
+            str(timeout_seconds),
+        ]
     # No shell interpolation, app secrets or raw event logging.
     process = subprocess.Popen(
         argv,
@@ -165,15 +179,17 @@ def consume(
         # Bounded consumers ignore EOF, so use graceful SIGTERM as well.
         if process.stdin:
             process.stdin.close()
-        if process.poll() is None:
+        if process.poll() is None and not supervised:
             process.terminate()
         try:
-            process.wait(timeout=10)
+            process.wait(timeout=15 if supervised else 10)
         except subprocess.TimeoutExpired:
             # Do not SIGKILL subscription consumers: cleanup must run.
             raise ConsumerShutdownUnconfirmed("CLI listener did not stop gracefully") from None
         for thread in threads:
             thread.join(timeout=1)
+        if supervised and process.returncode == 75:
+            raise ConsumerShutdownUnconfirmed("Remote CLI child termination was not confirmed")
     if reason == "EXITED":
         if not ready:
             reason = "STARTUP_FAILED"

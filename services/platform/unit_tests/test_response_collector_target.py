@@ -195,7 +195,7 @@ def test_provider_source_executes_only_after_target_resolution():
         )
     assert result is consume.return_value
     consume.assert_called_once_with(
-        ["docker", "exec", "-i", "immutable-id"], deliver, stop, timeout_seconds=30
+        ["docker", "exec", "-i", "immutable-id"], deliver, stop, timeout_seconds=30, supervised=True
     )
     provider._verify_resource_contract.assert_called_once()
 

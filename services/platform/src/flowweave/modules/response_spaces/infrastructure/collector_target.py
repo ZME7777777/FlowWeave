@@ -75,7 +75,7 @@ def consume_collector_source(
     prefix = collector_execution_prefix(
         provider, resource, environment_version_id=environment_version_id
     )
-    return consume(prefix, deliver, stop, timeout_seconds=timeout_seconds)
+    return consume(prefix, deliver, stop, timeout_seconds=timeout_seconds, supervised=True)
 
 
 def consume_fenced_collector_source(
