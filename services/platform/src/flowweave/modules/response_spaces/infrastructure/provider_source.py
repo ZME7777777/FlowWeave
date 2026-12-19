@@ -31,4 +31,16 @@ def collect_provider_page(client, resource: dict[str, Any], app_id: str, fanout:
         if receipt.get("acknowledged") is not True:
             raise RuntimeError("Provider source acknowledgement was not confirmed")
 
-    return persist_provider_page(page, fanout, acknowledge)
+    persisted = persist_provider_page(page, fanout, acknowledge)
+    listener = page.get("listener")
+    if listener is not None and (
+        not isinstance(listener, dict)
+        or listener.get("ready") is not True
+        or type(listener.get("exit_code")) is not int
+        or listener["exit_code"] != 0
+        or listener.get("reason") != "EXITED"
+    ):
+        # The received page is durable even when the subscription failed.
+        # Never echo source diagnostics or report this cycle as healthy.
+        raise RuntimeError("Provider subscription did not complete successfully")
+    return persisted

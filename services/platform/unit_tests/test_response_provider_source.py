@@ -53,7 +53,37 @@ def test_conflicting_resource_scope_rejected_before_network():
     client = Mock()
     client.manager_scope = "trusted-manager"
     with pytest.raises(ValueError, match="scope mismatch"):
-        collect_provider_page(
-            client, {"manager_scope": "other-manager"}, "cli_test", Mock()
-        )
+        collect_provider_page(client, {"manager_scope": "other-manager"}, "cli_test", Mock())
     client.post.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "listener",
+    [
+        {"ready": False, "exit_code": 2, "reason": "STARTUP_FAILED"},
+        {"ready": True, "exit_code": 1, "reason": "PROCESS_FAILED"},
+        {"ready": True, "exit_code": False, "reason": "EXITED"},
+        "invalid",
+    ],
+)
+def test_subscription_failure_is_reported_after_durable_page_ack(listener):
+    client, fanout = Mock(), Mock()
+    client.manager_scope = "trusted-manager"
+    client.post.side_effect = [
+        {"events": [{"sequence": 1, "payload": {"message_id": "om_test"}}], "listener": listener},
+        {"acknowledged": True},
+    ]
+    with pytest.raises(RuntimeError, match="subscription"):
+        collect_provider_page(client, {}, "cli_test", fanout)
+    fanout.persist.assert_called_once_with({"message_id": "om_test"})
+    assert client.post.call_count == 2
+
+
+def test_healthy_subscription_returns_persisted_count():
+    client, fanout = Mock(), Mock()
+    client.manager_scope = "trusted-manager"
+    client.post.return_value = {
+        "events": [],
+        "listener": {"ready": True, "exit_code": 0, "reason": "EXITED"},
+    }
+    assert collect_provider_page(client, {}, "cli_test", fanout) == 0
