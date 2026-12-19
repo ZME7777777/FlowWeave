@@ -138,8 +138,15 @@ def consume(
             if not ready:
                 # stdout/stderr reader threads may enqueue in opposite order.
                 # Require the real marker, but allow its reader to catch up.
-                remaining = max(0, startup_seconds - (monotonic() - started))
-                if not ready_signal.wait(timeout=remaining):
+                while not ready_signal.is_set() and not stop.is_set():
+                    remaining = max(0, startup_seconds - (monotonic() - started))
+                    if remaining == 0:
+                        break
+                    ready_signal.wait(timeout=min(0.1, remaining))
+                if stop.is_set():
+                    reason = "STOPPED"
+                    break
+                if not ready_signal.is_set():
                     raise RuntimeError("CLI event arrived without readiness")
                 ready = True
             if line == "__oversized__":

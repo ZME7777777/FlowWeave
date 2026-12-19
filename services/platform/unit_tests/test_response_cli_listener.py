@@ -157,3 +157,30 @@ def test_cancelled_owner_does_not_launch_a_new_subscription(monkeypatch):
     assert result.reason == "STOPPED"
     assert not result.ready
     assert result.received == 0
+
+
+def test_stop_cancels_wait_for_readiness_after_early_stdout(tmp_path):
+    from time import monotonic
+
+    argv = runner(
+        tmp_path,
+        f"import time\nprint({json.dumps(message())!r}, flush=True)\ntime.sleep(20)\n",
+    )
+    stop = threading.Event()
+    timer = threading.Timer(0.3, stop.set)
+    timer.start()
+    started = monotonic()
+    try:
+        result = consume(
+            argv,
+            lambda _: pytest.fail("event delivered before readiness"),
+            stop,
+            startup_seconds=10,
+        )
+    finally:
+        timer.cancel()
+        timer.join()
+    assert result.reason == "STOPPED"
+    assert not result.ready
+    assert result.received == 0
+    assert monotonic() - started < 3
