@@ -2,7 +2,7 @@ import type { NodeDraftState } from './components/NodeEditor';
 import { TopbarTabs, type TemporaryTab } from './components/TopbarTabs';
 import { RetainedPages } from './components/RetainedPages';
 import { ViewportPopover } from './components/ViewportPopover';
-import { AudioLines, Box, BrainCircuit, CalendarClock, ChevronDown, Component, GitFork, Hexagon, KeyRound, Library, LogOut, MessagesSquare, PlayCircle, Settings, SlidersHorizontal, TerminalSquare, UsersRound } from 'lucide-react';
+import { AudioLines, Box, BrainCircuit, CalendarClock, ChevronDown, Component, GitFork, Hexagon, KeyRound, Library, LogOut, MessagesSquare, PlayCircle, Rss, Settings, SlidersHorizontal, TerminalSquare, UsersRound } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useWorkbenchStore } from './store/workbench';
@@ -47,7 +47,7 @@ const nav = [
   { view: 'runs' as const, label: '流程运行', icon: AudioLines },
   { view: 'schedules' as const, label: '定时调度', icon: CalendarClock },
   { view: 'cases' as const, label: '场景空间', icon: Box },
-  { view: 'response-spaces' as const, label: '事件中心', icon: Hexagon },
+  { view: 'response-spaces' as const, label: '事件中心', icon: Rss },
   { view: 'capabilities' as const, label: '能力仓库', icon: Library },
   { view: 'agent-workbench' as const, label: 'AI 工作台', icon: MessagesSquare },
 ];

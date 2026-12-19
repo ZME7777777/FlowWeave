@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from sqlalchemy import select
 
@@ -13,6 +13,36 @@ from talos.shared.errors import DomainError
 from talos.shared.http import Db, run_sync
 
 router = APIRouter()
+
+
+@router.get("/response-spaces/list-page")
+async def response_list_page(
+    db: Db,
+    resource: Literal[
+        "spaces", "triggers", "issues", "events", "triage", "evidence", "linked-events"
+    ],
+    space_id: str | None = None,
+    issue_id: str | None = None,
+    query: str = Query(default="", max_length=200),
+    status: str = Query(default="", max_length=30),
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=20, ge=1, le=100),
+) -> dict:
+    from talos.modules.response_spaces.application.list_pages import list_page
+
+    return await run_sync(
+        db,
+        lambda session: list_page(
+            session,
+            resource,
+            space_id=space_id,
+            issue_id=issue_id,
+            query=query,
+            status=status,
+            offset=offset,
+            limit=limit,
+        ),
+    )
 
 
 @router.get("/response-spaces/agent-workspace")
@@ -47,11 +77,16 @@ async def get_listener_bot(db: Db) -> dict:
 async def save_listener_bot(payload: ListenerBotWrite, db: Db) -> dict:
     from talos.modules.response_spaces.application import listener_bot
 
-    return await run_sync(db, lambda session: listener_bot.save(
-        session, app_id=payload.app_id,
-        app_secret=payload.app_secret.get_secret_value() if payload.app_secret else None,
-        enabled=payload.enabled, expected_row_version=payload.expected_row_version,
-    ))
+    return await run_sync(
+        db,
+        lambda session: listener_bot.save(
+            session,
+            app_id=payload.app_id,
+            app_secret=payload.app_secret.get_secret_value() if payload.app_secret else None,
+            enabled=payload.enabled,
+            expected_row_version=payload.expected_row_version,
+        ),
+    )
 
 
 class SpaceCreate(BaseModel):
