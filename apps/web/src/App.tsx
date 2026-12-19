@@ -42,12 +42,12 @@ function PageLoading() {
 }
 
 const nav = [
-  { view: 'nodes' as const, label: '节点中心', icon: Component },
+  { view: 'nodes' as const, label: '节点管理', icon: Component },
   { view: 'flows' as const, label: '流程编排', icon: GitFork },
   { view: 'runs' as const, label: '流程运行', icon: AudioLines },
   { view: 'schedules' as const, label: '定时调度', icon: CalendarClock },
   { view: 'cases' as const, label: '场景空间', icon: Box },
-  { view: 'response-spaces' as const, label: '响应空间', icon: Hexagon },
+  { view: 'response-spaces' as const, label: '事件中心', icon: Hexagon },
   { view: 'capabilities' as const, label: '能力仓库', icon: Library },
   { view: 'agent-workbench' as const, label: 'AI 工作台', icon: MessagesSquare },
 ];
