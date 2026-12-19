@@ -1,7 +1,7 @@
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import DataError
 
-from flowweave.bootstrap.api import create_app
+from talos.bootstrap.api import create_app
 
 
 def _assert_error_shape(response, code: str, status_code: int) -> None:

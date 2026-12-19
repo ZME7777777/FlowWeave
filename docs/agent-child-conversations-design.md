@@ -2,14 +2,15 @@
 
 > 状态：`FR-717 ACCEPTED`。FR-702 冻结的子会话契约已实现，并完成分层验收。
 > 日期：2026-10-26。
-> 授权范围：完整合入已评估的 OpenHands upstream main；FlowWeave 只增加子会话产品能力。
-> FlowWeave 仅接入 shared 子会话，沿用父工作目录。Git 初始化遵循固定 OpenHands 原生生命周期。
+> 授权范围：完整合入已评估的 OpenHands upstream main；Talos 只增加子会话产品能力。
+> Talos 仅接入 shared 子会话，沿用父工作目录。Git 初始化遵循固定 OpenHands 原生生命周期。
 > 本轮代码保留在独立工作树，发布和已有 Runtime 升级由用户另行决策。
 > 后续任务及唯一执行状态见 [Runtime 任务进度](flowrun-runtime-task-progress.md)。
+> 部署状态（2026-12-13）：本文中任何远端发布说明仅为历史验收边界；远端生产环境已下线，后续部署只在 Windows 开发主机按 `docs/deployment.md` 执行。
 
 ## 1. 产品边界
 
-子会话是 OpenHands 正式 Conversation，具有独立 ID、事件历史和执行状态。FlowWeave 仅管理
+子会话是 OpenHands 正式 Conversation，具有独立 ID、事件历史和执行状态。Talos 仅管理
 其用户授权、冻结能力、父子 locator、资源归属、审计和产品投影；不得用临时侧边聊天或平台
 执行器模拟子会话，不复制正式聊天事件到数据库。
 
@@ -25,7 +26,7 @@
 - 关闭任何侧边视图只关闭视图；不删除、不暂停，不存在临时聊天的一小时 TTL。
 
 “只接入子会话”不表示只 cherry-pick 子会话提交。上游修复和其他源码改动完整进入 baseline，
-但不因源码升级而增加其他 FlowWeave 产品入口或改变既有 Run 的冻结镜像／协议。
+但不因源码升级而增加其他 Talos 产品入口或改变既有 Run 的冻结镜像／协议。
 
 ## 2. 固定源码事实与缺口
 
@@ -33,7 +34,7 @@
 
 | 身份 | 固定值 |
 |---|---|
-| FR-702 冻结时 FlowWeave source lock | `73e3cd8e4d74ff30c9ed794baf72d977800509d7`，四包 1.54.0 |
+| FR-702 冻结时 Talos source lock | `73e3cd8e4d74ff30c9ed794baf72d977800509d7`，四包 1.54.0 |
 | FR-702 冻结时上游锚点 | `f0206428306db687ac9c8d833ece4fb82b015eba` |
 | 本轮已拉取、评估的 upstream main | `ce5716a3c0a955a85bb0cc4dcfaa94d5fefcda50`，四包 1.58.2 |
 | 两上游锚点之间 | 132 个提交；目标 HEAD 在 v1.58.2 发布提交之后还有五个提交 |
@@ -76,7 +77,7 @@ Task 的执行器等待子任务完成后返回 `TaskObservation`；子会话启
 5. 原生工具权限／深度限制：只访问直属子会话、固定 shared 隔离、禁止子会话再创建子会话。
 
 扩展进入 SDK baseline 的正式类型、Tool、事件和服务生命周期，经测试和不可变归档锁定；
-FlowWeave 不自建 Agent loop、轮询执行器、私有 MCP 或让模型用 Shell 调用平台控制 API。
+Talos 不自建 Agent loop、轮询执行器、私有 MCP 或让模型用 Shell 调用平台控制 API。
 不通过提示词规避深度／权限／隔离限制，也不通过修改持久文件偷偷补全原生关系。
 
 ### 2.4 创建身份基础契约（FR-705）
@@ -131,14 +132,14 @@ event ID 时才补启动；已完成、暂停、异常或已推进到其他事�
 
 删除子会话先持久标记删除身份，并清除其加密启动计划；旧 creation_id 后续不能重新创建。
 新 fork／旧式 immediate child 创建不继承原准备门禁。旧 children 请求形状、默认 immediate
-语义和默认 worktree 选项保持上游兼容，但 FlowWeave 产品不接入该入口或 Worktree。
+语义和默认 worktree 选项保持上游兼容，但 Talos 产品不接入该入口或 Worktree。
 未治理的旧会话元数据不新增空 gate 字段。TypeScript 发布客户端仍遵循它的已发布镜像 schema
-锁；本轮新 native 路由由通用 HTTP 客户端调用，FlowWeave 的静态 V3 消费与契约门禁留在 FR-709。
+锁；本轮新 native 路由由通用 HTTP 客户端调用，Talos 的静态 V3 消费与契约门禁留在 FR-709。
 
 ### 2.6 受治理 launcher 身份与门禁（FR-706）
 
 新增正式 `start_governed_child_conversation` Tool，与旧 `start_child_conversation` 并存。
-旧工具的参数、默认 Worktree 和 immediate 语义继续兼容；FlowWeave 后续只物化受治理工具。
+旧工具的参数、默认 Worktree 和 immediate 语义继续兼容；Talos 后续只物化受治理工具。
 新工具的模型输入只有 task／title，不接受 URL、父子 ID、scope、generation 或 isolation。
 shared 是类型和执行约束，不依赖提示词纠正。
 
@@ -380,7 +381,7 @@ Worker 在释放只读事务之前验证任务 lease 并提交不可变父配置
 `AGENT_CHILD_GATEWAY_BASE_URL` 必须显式配置为 Runtime 可达的可信网关基址，可含反向代理
 路径前缀；不能含凭据、query 或 fragment，不能从请求 Host、模型参数或默认 public URL 猜测。
 装配器生成 `.../api/v1/agent-child-launchers/{owner}/{parent_binding}/start` 以及对应 queries／commands
-目标，将六个固定工具及 Task／子会话选择说明加入创建 spec；正式 `Tool.params.policy` 的 scope
+目标，将六个固定工具加入创建 spec（Task／子会话选择策略见 §3 的 V6 policy）；正式 `Tool.params.policy` 的 scope
 固定为父 binding，Manifest 摘要来自该父冻结的 Runtime Manifest。OpenHands 正式
 `tool_module_qualnames` 负责加载三个原生工厂模块；基础 preset 的 usable_tools 不需要提前注册
 这些带父策略的工厂，V3 来源与八个正式路由的完整握手仍须通过。
@@ -451,7 +452,7 @@ base_state 已写但 metadata 未写的重试沿用原计划，不重新复制�
 独立进程的 CLI F35 验证、缺少真实模型密钥的限制及最终证据记录在进度文档；受控 LLM 结果不作为
 真实模型成功。实际 Runtime 镜像与平台两宿主故障链仍待 FR-717。
 
-FlowWeave source lock 保持 `3a4f5f1f61082430e8a2ccf8d59e52c9f4eab5dc`，原 `OH_FW_V3`／
+Talos source lock 保持 `3a4f5f1f61082430e8a2ccf8d59e52c9f4eab5dc`，原 `OH_FW_V3`／
 `oh-fw-child-v1` 的固定身份和 Manifest 不变；新源码尚未进入产品 Runtime。FR-721 必须用新增能力
 版本／静态契约冻结本次扩展，不能重解释 FR-709 已冻结的身份。FR-722 另需处理首轮父 binding
 仍处于 PROVISIONING 的授权时序，不能让父 native Tool 等待其自身首轮事务提交而死锁。
@@ -483,7 +484,7 @@ V3、V4 互不接受对方的来源和能力文档。Workspace 的 V3 创建／�
 
 RuntimePort 新增独立 V4 方法 `resolve_child_launcher`、`prepare_governed_child_conversation`。
 DTO 读取服务返回的正式 identity，校验 parent、creation／child 的原生不变量及精确任务摘要；
-不把 SDK property 或本地计算值冒充服务返回字段。准备请求携带 typed overrides，FlowWeave
+不把 SDK property 或本地计算值冒充服务返回字段。准备请求携带 typed overrides，Talos
 当前仅需要原生 StaticSecret 替换来源；秘密只在请求边界展开，DTO repr 和普通 JSON 保持脱敏。
 V4 响应保留治理 UUID，prepare 必须匹配原请求，read／release 使用 V4 响应类型；请求不自动
 release、run、重试或更换 creation ID。V1／V2／V3 在调用两个新方法前拒绝，Mock 同样拒绝。
@@ -637,10 +638,17 @@ FR-714～716 接入，活动／父删除继续由 FR-713 完成；固定 SDK、s
 不能仅因处于同一个 Agent Server、工作区或用户下就允许访问其他 Conversation。
 工具结果以原生 observation 返回，不伪造成 assistant 最终回复或额外用户消息。
 
-父 Agent 通过 OpenHands 正式工具描述判断 Task 与子会话的使用场景，FlowWeave 的父能力
-装配保留原有 AgentContext，不再追加子会话调用指导。历史 V3／V4／V5 Manifest 中的
-usage_guidance 仅为冻结摘要兼容而保留，不由该装配入口注入系统上下文。正式权限负责
-执行边界。既有原生会话已保存的上下文按其原生命周期保留。
+父 Agent 的委派策略以 V6 版本（`oh-fw-child-policy-v6`）独立维护在
+`runtime/child_contract.py`，并通过 OpenHands 正式 `AgentContext.system_message_suffix`
+追加在冻结 suffix 与运行时上下文之后：父 spec 含六个子会话工具时追加完整
+`<CHILD_CONVERSATION_POLICY>`（自己做 → Task → 子会话的选择顺序、禁止“单子会话 + 反复 wait”
+等串行模式、委派说明要素及跟踪语义）；仅含 `task_tool_set`／`workflow_tool_set`／`workflow`
+时追加 `<TASK_DELEGATION_POLICY>` 子集；两者皆无时不追加。子会话不含子会话工具，因此不会
+获得该策略。策略文本有独立摘要 `CHILD_POLICY_DIGEST`，不进入 Child Manifest；历史
+V3／V4／V5 Manifest 中的 usage_guidance 仅为冻结摘要兼容而保留，不注入系统上下文。
+SDK 工具描述的同类补充需单独的 baseline commit，未纳入本版本。正式权限负责执行边界，
+提示词不替代平台校验。既有原生会话已保存的上下文按其原生命周期保留，新策略仅对新创建的
+父会话生效。
 
 子会话完成只更新产品投影和未读，不自动为已结束父会话注入消息或启动新一轮 run。
 正在执行的父 Agent 可以主动 list／read／wait；读取较长结果必须保留正式分页，不能将截断结果
@@ -836,14 +844,15 @@ binding 解析；shared 只表示工作目录相同，不表示附件 owner／�
 - 私有附件立即按 binding UUID 前缀安全清理，并保留十分钟后的独立回收任务，覆盖删除前
   已受理的 Runtime 文件上传晚到或响应丢失。回收凭据仅在受保护任务载荷保存服务端已授权
   的物理根，不出现在浏览器投影；回收仅删除该 UUID 的普通附件文件，已有正式 binding 时拒绝清理。
-- Runtime replacement 使用原 Session、冻结镜像和原父／子 Conversation ID，核对正式事件身份。
+- Runtime replacement 使用原 Session 和原父／子 Conversation ID，核对正式事件身份。
   FlowRun 共享和历史 Attempt 独占两种 Session 均走同一持久替换任务；独占入口在恢复期间只登记
   幂等任务并返回待恢复，不能从普通 provisioning 路径直接激活。Provider 必须确认旧 writer 停止。
 - 替换前后按原父创建 action ID／tool_call_id、直属 parent ID、创建 receipt／governance ID、
   请求摘要、共享目录和 persistence 核对；已 started 的子必须保有正式事件。原生尚未物化的
   预留或 prepared 状态原样保留，不在读取探针中创建空会话或重新投递首轮。
-- Agent Workspace 存在 V4 冻结父能力时沿用原 image digest，恢复不重新选当前平台镜像；
-  FlowRun 继续使用原有冻结镜像。新 generation 在全部身份校验通过并激活后恢复用户侧读取、
+- Agent Workspace 的自动恢复沿用当前 generation 的镜像；显式替换可选择平台配置的最新镜像。
+  新镜像须通过源和目标的原生身份校验，确定性失败时恢复上一版镜像。父能力的历史镜像、授权和
+  审计记录保持冻结；FlowRun 继续使用原有冻结镜像。新 generation 在身份校验通过并激活后恢复用户侧读取、
   续聊和用量对账。旧 locator 的迟到回调失败，旧 generation 的父工具策略继续拒绝，不自动
   重签冻结父工具；需要新父工具授权时由新父会话建立新 generation 的原生能力。
 - Worker／API 在创建或删除步骤间崩溃后按既有审计及幂等身份恢复，不生成空会话冒充成功。
@@ -858,7 +867,7 @@ baseline 合并需保留当前 View Token／事件指标、活动目录、执行
 中断工具收口、过时 tool-call 清理、晚到凭据动态上下文等全部现有扩展。源码冲突集中在
 conversation_service、event_service、models、agent 及真实传输测试；自动合并路径也需复核。
 目标 Profile schema 4／Agent Settings schema 9 与现有 contract 的差异须独立验收。
-FlowWeave 自有 Dockerfile、依赖锁及镜像组成必须核对上游安全修复，不以源码合入代替同步。
+Talos 自有 Dockerfile、依赖锁及镜像组成必须核对上游安全修复，不以源码合入代替同步。
 
 每个实现切片完成其定向测试及基础检查；最后以真实镜像／TCP、隔离 PostgreSQL 和两宿主
 Chromium 验收。受控 API／LLM 测试与真实模型执行结果分别记载，不相互替代。
@@ -896,7 +905,7 @@ FR-702 仅做文档契约、依赖／状态、固定源码事实和迁移 head �
 | FR-728 | 父子删除任务与恢复状态的前端投影 | FR-716、FR-724 |
 | FR-717 | 固定 Runtime／数据库／故障／两宿主端到端验收 | FR-725、FR-728 |
 
-FR-703 的 SDK merge commit 和后续各扩展独立提交；FlowWeave 来源锁更新只认已提交且已验证
+FR-703 的 SDK merge commit 和后续各扩展独立提交；Talos 来源锁更新只认已提交且已验证
 的 SDK 身份。实际部署和既有 Runtime 升级不属于本轮，不能以 FR-717 完成自动触发。
 
 最终门禁至少包含：两宿主真实 shared 创建；同 invocation 并发／超时不重复；绑定级凭据

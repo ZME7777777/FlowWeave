@@ -35,7 +35,9 @@ async function login(page: Page, username: MockUser['username']) {
 async function logout(page: Page) {
   await page.getByRole('button', { name: '账户与设置' }).click();
   await page.getByRole('menuitem', { name: '退出登录' }).click();
-  await expect(page.getByRole('heading', { name: '登录 FlowWeave' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '登录 Talos' })).toBeVisible();
+  await expect(page).toHaveTitle('Talos');
+  await expect(page.locator('body')).not.toContainText('FlowWeave');
 }
 
 test('switching accounts immediately replaces isolated Agent session state', async ({ page }) => {
@@ -126,9 +128,9 @@ test('switching accounts immediately replaces isolated Agent session state', asy
   await expect(page.getByRole('button', { name: '收起工作区 根工作区', exact: true })).toBeVisible();
 
   await page.evaluate(() => {
-    sessionStorage.setItem('flowweave.agent.conversation-draft.v1', '{"content":"admin draft"}');
+    sessionStorage.setItem('talos.agent.conversation-draft.v1', '{"content":"admin draft"}');
     sessionStorage.setItem(
-      'flowweave:agent-session-tools:agent-workspace:shared-default-workspace',
+      'talos:agent-session-tools:agent-workspace:shared-default-workspace',
       '{"admin-only-scope":{"tabs":[{"kind":"files","id":"files"}]}}',
     );
   });
@@ -141,9 +143,9 @@ test('switching accounts immediately replaces isolated Agent session state', asy
   await expect.poll(() => conversationRequests).toEqual(['user', 'flowweave', 'user']);
   await expect(page.getByRole('button', { name: '展开工作区 根工作区', exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() => {
-    const tools = sessionStorage.getItem('flowweave:agent-session-tools:agent-workspace:shared-default-workspace');
+    const tools = sessionStorage.getItem('talos:agent-session-tools:agent-workspace:shared-default-workspace');
     return {
-      draft: sessionStorage.getItem('flowweave.agent.conversation-draft.v1'),
+      draft: sessionStorage.getItem('talos.agent.conversation-draft.v1'),
       hasAdminTools: tools?.includes('admin-only-scope') ?? false,
     };
   })).toEqual({ draft: null, hasAdminTools: false });

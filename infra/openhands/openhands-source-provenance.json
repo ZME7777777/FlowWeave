@@ -4,11 +4,11 @@
     "schema_version": 1,
     "source_kind": "flowweave_fork",
     "repository": "https://github.com/ZME7777777/software-agent-sdk.git",
-    "archive_url": "file:///runtime/openhands-source-805bb3fe0a57cdc3e383e26019fa216a6892e608.tar.gz",
-    "archive_sha256": "eaf4322c182d2ea80202840b43834cb72697371e479eca91aaf03dc458adb208",
+    "archive_url": "file:///runtime/openhands-source-c281b6b0088fa4c33a4e9707f5b1ac5b8e0a06c5.tar.gz",
+    "archive_sha256": "788cfb7e0b149330faf8b02e56d6555160b4e86375ebca1462d22a972d1d3a3b",
     "upstream_base_commit": "ce5716a3c0a955a85bb0cc4dcfaa94d5fefcda50",
-    "source_commit": "805bb3fe0a57cdc3e383e26019fa216a6892e608",
-    "fork_commit": "805bb3fe0a57cdc3e383e26019fa216a6892e608",
+    "source_commit": "c281b6b0088fa4c33a4e9707f5b1ac5b8e0a06c5",
+    "fork_commit": "c281b6b0088fa4c33a4e9707f5b1ac5b8e0a06c5",
     "package_version": "1.58.2",
     "packages": [
       "openhands-agent-server",
@@ -17,7 +17,7 @@
       "openhands-workspace"
     ]
   },
-  "source_archive_sha256": "eaf4322c182d2ea80202840b43834cb72697371e479eca91aaf03dc458adb208",
+  "source_archive_sha256": "788cfb7e0b149330faf8b02e56d6555160b4e86375ebca1462d22a972d1d3a3b",
   "source_root": "/opt/openhands-source",
   "overlays": {}
 }

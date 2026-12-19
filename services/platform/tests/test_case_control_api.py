@@ -3,18 +3,18 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select
 
-from flowweave.modules.cases.application import service
-from flowweave.modules.cases.infrastructure.models import (
+from talos.modules.cases.application import service
+from talos.modules.cases.infrastructure.models import (
     Case,
     CaseControlPlan,
     CaseDecisionProposal,
     CaseFlowRun,
     CaseStage,
 )
-from flowweave.modules.flows.infrastructure.models import FlowDefinition
-from flowweave.modules.runs.infrastructure.models import FlowRun
-from flowweave.modules.users.application.security import tenant_user
-from flowweave.shared.errors import DomainError
+from talos.modules.flows.infrastructure.models import FlowDefinition
+from talos.modules.runs.infrastructure.models import FlowRun
+from talos.modules.users.application.security import tenant_user
+from talos.shared.errors import DomainError
 
 
 @pytest.fixture
@@ -128,7 +128,7 @@ def test_direct_stage_start_failure_is_persisted_and_never_replayed_as_success(
     monkeypatch.setattr(service.orchestration, "start_automatic_run", start)
     # The platform no longer exposes a direct start endpoint; the same function still backs the
     # coordinator's START_EXECUTION plan, so its failure persistence is exercised directly.
-    from flowweave.shared.schemas import CaseStageExecutionStartWrite
+    from talos.shared.schemas import CaseStageExecutionStartWrite
 
     request = CaseStageExecutionStartWrite()
     expected = DomainError if error_kind == "domain" else Exception
@@ -216,7 +216,7 @@ def test_postgres_concurrent_stage_starts_share_one_decision(
     from threading import Barrier
     from time import sleep
 
-    from flowweave.shared.schemas import CaseStageExecutionStartWrite
+    from talos.shared.schemas import CaseStageExecutionStartWrite
 
     fixture = case_execution
     barrier = Barrier(2)

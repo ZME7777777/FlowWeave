@@ -14,7 +14,7 @@ down_revision = "0142_ldap_user_authorization"
 branch_labels = None
 depends_on = None
 
-_FLOWWEAVE_USER_ID = "6311561c-06e4-41ad-8afe-aac35cfa83ec"
+_TALOS_USER_ID = "6311561c-06e4-41ad-8afe-aac35cfa83ec"
 _USER_SCOPED_TABLES = ("model_providers", "provider_models")
 
 
@@ -45,7 +45,7 @@ def upgrade() -> None:
     for table in _USER_SCOPED_TABLES:
         op.execute(
             sa.text(f'UPDATE "{table}" SET owner_user_id = :owner').bindparams(
-                owner=_FLOWWEAVE_USER_ID
+                owner=_TALOS_USER_ID
             )
         )
         _enable_tenant_policy(table)

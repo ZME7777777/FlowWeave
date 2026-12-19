@@ -6,8 +6,8 @@ from pydantic import ValidationError
 from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import Session
 
-from flowweave.modules.cases.application import coordination, feedback, service
-from flowweave.modules.cases.infrastructure.models import (
+from talos.modules.cases.application import coordination, feedback, service
+from talos.modules.cases.infrastructure.models import (
     Case,
     CaseAgentTask,
     CaseControlPlan,
@@ -17,10 +17,10 @@ from flowweave.modules.cases.infrastructure.models import (
     CaseFlowRun,
     CaseStage,
 )
-from flowweave.modules.runs.infrastructure.models import FlowRun
-from flowweave.modules.users.application.security import tenant_user
-from flowweave.shared.errors import DomainError
-from flowweave.shared.schemas import (
+from talos.modules.runs.infrastructure.models import FlowRun
+from talos.modules.users.application.security import tenant_user
+from talos.shared.errors import DomainError
+from talos.shared.schemas import (
     CaseControlConversationWrite,
     CaseCreateWrite,
     CasePathWrite,
@@ -921,8 +921,8 @@ def test_stepwise_template_clone_ignores_terminal_parent_but_execution_copy_does
     """A template is only a configuration source: its parent being finished must not block
     reuse, while copying an *execution* record under a finished parent stays forbidden."""
 
-    from flowweave.modules.orchestration.application import service as orchestration_service
-    from flowweave.shared.schemas import StepwiseRunRecordCopyWrite
+    from talos.modules.orchestration.application import service as orchestration_service
+    from talos.shared.schemas import StepwiseRunRecordCopyWrite
 
     db, _ = case_db
     parent = FlowRun(
@@ -971,7 +971,7 @@ def test_stepwise_template_clone_ignores_terminal_parent_but_execution_copy_does
 def test_export_import_round_trip_matches_copy_and_never_carries_runtime(copy_source, monkeypatch):
     import json
 
-    from flowweave.shared.schemas import CaseBundleImportWrite, CaseExportWrite
+    from talos.shared.schemas import CaseBundleImportWrite, CaseExportWrite
 
     db, source_id = copy_source
     copies: list[str] = []
@@ -1008,7 +1008,7 @@ def test_export_import_round_trip_matches_copy_and_never_carries_runtime(copy_so
 
 
 def test_import_reports_unavailable_template_and_corrupt_file_without_failing(copy_source):
-    from flowweave.shared.schemas import CaseBundleImportWrite
+    from talos.shared.schemas import CaseBundleImportWrite
 
     db, _ = copy_source
     result = service.import_cases(

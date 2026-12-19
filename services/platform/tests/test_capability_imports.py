@@ -9,13 +9,13 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select
 
-from flowweave.modules.agent_sessions.public import delete_binding_records
-from flowweave.modules.catalog.application.capability_repository import (
+from talos.modules.agent_sessions.public import delete_binding_records
+from talos.modules.catalog.application.capability_repository import (
     publish_dependency_build,
     resolve_version,
 )
-from flowweave.shared.domain.openhands import OPENHANDS_SOURCE_COMMIT
-from flowweave.shared.models import (
+from talos.shared.domain.openhands import OPENHANDS_SOURCE_COMMIT
+from talos.shared.models import (
     AgentConversationBinding,
     AgentConversationCapability,
     CapabilityBlob,
@@ -1639,8 +1639,8 @@ def test_config_import_rejects_alias_bombs_recursive_aliases_and_deep_values(cli
 def test_expired_import_cleanup_task_deletes_only_uncommitted_source(
     worker_client, worker_container, db_session_factory
 ):
-    from flowweave.bootstrap.worker import TaskWorker
-    from flowweave.shared.models import BackgroundTask
+    from talos.bootstrap.worker import TaskWorker
+    from talos.shared.models import BackgroundTask
 
     response = worker_client.post(
         "/api/v1/capability-imports/validate",
@@ -2033,9 +2033,9 @@ def test_context_package_files_download_diff_two_versions_and_rollback(client):
 def test_edited_skill_keeps_executable_modes_and_materializes_every_resource(
     client, db_session_factory, settings, container
 ):
-    from flowweave.runtime.workspace import materialize_agent_workspace_capabilities
-    from flowweave.shared.artifact_store import artifact_store_context
-    from flowweave.shared.settings import settings_context
+    from talos.runtime.workspace import materialize_agent_workspace_capabilities
+    from talos.shared.artifact_store import artifact_store_context
+    from talos.shared.settings import settings_context
 
     host_root = settings.workspace_root / "ops50-materialized"
 
@@ -2146,14 +2146,15 @@ def test_context_two_version_retention_keeps_frozen_conversation_references(
             context_title="Frozen context",
         )
     with db_session_factory() as db:
-        assert db.get(CapabilityVersion, first).state == "RETIRED"
-        assert resolve_version(db, first, include_retired=True).version.id == first
+        assert db.get(CapabilityVersion, first) is None
         binding = db.scalar(
             select(AgentConversationCapability).where(
                 AgentConversationCapability.binding_id == binding_id
             )
         )
         assert binding.capability_version_id == first
+        assert binding.frozen_snapshot_json["material"]["capability_version_id"] == first
+        assert binding.frozen_snapshot_digest
     visible = [
         item
         for item in client.get("/api/v1/capabilities").json()

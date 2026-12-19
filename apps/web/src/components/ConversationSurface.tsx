@@ -1,20 +1,184 @@
 import { ViewportPopover } from './ViewportPopover';
-import { BookOpen, Box, Check, CircleCheck, Circle, MessageCirclePlus, MessageCircleQuestion, ChevronDown, ChevronRight, CircleAlert, ClipboardList, Copy, ExternalLink, Eye, FileCode2, FileCog, FileJson, FilePenLine, FilePlus2, FileText, FileType2, GitFork, Link, LoaderCircle, PanelRightOpen, PanelTop, Pencil, PlugZap, Quote, Search, ShieldCheck, Sparkles, SquareTerminal, Target, Workflow, Wrench } from 'lucide-react';
-import { createContext, Fragment, lazy, useContext, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
-import type { AgentActivitySummary, AgentAttachment, AgentConversationAnnotation, AgentConversationReference, AgentWorkspaceReference, OpenHandsConversationEvent, RuntimeTaskControlSnapshot } from '../types';
+import { BookOpen, Box, Check, CircleCheck, Circle, MessageCirclePlus, MessageCircleQuestion, ChevronDown, ChevronRight, CircleAlert, ClipboardList, Copy, ExternalLink, Eye, FileCode2, FileCog, FileImage, FileJson, FilePenLine, FilePlus2, FileText, FileType2, GitFork, Link, LoaderCircle, PanelRightOpen, PanelTop, Pencil, PlugZap, Quote, Search, ShieldCheck, Sparkles, SquareTerminal, Target, Workflow, Wrench } from 'lucide-react';
+import { createContext, Fragment, useState, lazy, useContext, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import type { AgentActivitySummary, AgentAttachment, AgentConversationAnnotation, AgentConversationReference, AgentWorkspaceReference, OpenHandsConversationEvent, RuntimeTaskControlSnapshot, GateEvaluation } from '../types';
+import { api, artifactContentUrl } from '../api/client';
 import { SubagentAvatar } from './SubagentAvatar';
 import { FileTypeIcon } from './FileTypeIcon';
 import { ConversationTextReveal } from './ConversationTextReveal';
 import { useEscapeClose } from './useEscapeClose';
 import { subagentAvatarSlotForEvent, subagentAvatarSlots, type SubagentAvatarSlot } from '../utils/subagentAvatar';
 import { workspaceFileChanges, workspaceRelativePath, type WorkspaceFileChange } from './agent-session/fileChanges';
-import { isFlowWeaveInternalProtocolMessage, isFlowWeaveMessageContext, isOpenHandsAgentReply, isOpenHandsConversationTerminalError, isOpenHandsEmptyResponseRecovery, orderOpenHandsConversationEvents, parseOpenHandsEventTime, projectFlowWeaveMessageContext } from './conversationEvents';
+import { isTalosInternalProtocolMessage, isTalosMessageContext, isOpenHandsAgentReply, isOpenHandsConversationTerminalError, isOpenHandsEmptyResponseRecovery, orderOpenHandsConversationEvents, parseOpenHandsEventTime, projectTalosMessageContext } from './conversationEvents';
 import { conversationSearchPattern } from './conversationSearch';
 import { ConversationTurnWindow } from './ConversationTurnWindow';
 import { useConversationTurnWindow, type ConversationTurnLayouts } from './useConversationTurnWindow';
+import { PlatformFactPreviewModal } from './PlatformFactPreviewModal';
 import './conversation-surface.css';
 
-type ItemKind = 'user' | 'assistant' | 'thought' | 'tool' | 'error' | 'condensation' | 'goal' | 'security';
+type PlatformGate = { policy_id?: string; label?: string; stage?: string; decision?: string; error_code?: string };
+export type PlatformFact = {
+  fact_type?: string; node_key?: string; node_name?: string; artifact_label?: string; gates?: PlatformGate[];
+  snapshot?: { stages?: unknown[]; materials?: unknown[] };
+  [key: string]: unknown;
+};
+
+/** A host that can open what a platform fact refers to returns the action for that fact, or nothing. */
+export const PlatformFactContext = createContext<(fact: Record<string, unknown>) => (() => void) | undefined>(() => undefined);
+
+
+const PLATFORM_FACT_LABELS: Record<string, string> = {
+  GATE_EVALUATED: '门禁结果', ARTIFACT_REGISTERED: '产物登记', NODE_ACCEPTED: '节点已接受', NODE_REJECTED: '节点被拒绝',
+  NODE_EXECUTION_FINISHED: '节点执行结束', EXECUTION_FAILED: '执行失败', REVIEW_REQUIRED: '需要复核',
+  MATERIALS_CHANGED: '资料变更', SESSION_CONFIG_CHANGED: '会话配置变更', CASE_RESUMED: '场景恢复', CASE_START_REQUESTED: '请求启动',
+  CASE_SNAPSHOT: '场景快照',
+};
+
+/** Generate a human-friendly summary for platform facts. */
+function platformFactSummary(facts: PlatformFact[]): string {
+  const gates = facts.flatMap(f => f.gates ?? []);
+  const passed = gates.filter(g => g.decision === 'PASS').length;
+  const failed = gates.filter(g => g.decision === 'FAIL' || g.decision === 'BLOCKED').length;
+  const artifacts = facts.filter(f => f.fact_type === 'ARTIFACT_REGISTERED').length;
+  const snapshots = facts.filter(f => f.fact_type === 'CASE_SNAPSHOT').length;
+
+  const parts: string[] = [];
+  if (snapshots > 0) parts.push(`场景已就绪`);
+  if (passed > 0) parts.push(`${passed} 个门禁通过`);
+  if (failed > 0) parts.push(`${failed} 个门禁未通过`);
+  if (artifacts > 0) parts.push(`${artifacts} 份产物已登记`);
+
+  return parts.join('，') || '平台更新';
+}
+const GATE_DECISIONS: Record<string, string> = { PASS: '通过', FAIL: '未通过', ERROR: '出错' };
+
+interface PlatformChip { key: string; title: string; detail: string; fact: PlatformFact; gate?: PlatformGate }
+
+/** One chip per concrete thing: each gate and each artifact is named, not just typed. */
+function platformChips(facts: PlatformFact[]): PlatformChip[] {
+  return facts.flatMap((fact, index): PlatformChip[] => {
+    const type = fact.fact_type ?? '';
+    const node = fact.node_name ?? fact.node_key ?? '';
+    // Acceptance carries no content of its own; the gate and artifact chips say what happened.
+    if (type === 'NODE_ACCEPTED') return [];
+    if (type === 'CASE_SNAPSHOT') return [{ key: `${index}`, title: PLATFORM_FACT_LABELS[type], detail: `${fact.snapshot?.stages?.length ?? 0} 个阶段 · ${fact.snapshot?.materials?.length ?? 0} 份资料`, fact }];
+    if (fact.gates?.length) return fact.gates.map((gate, gateIndex) => ({
+      key: `${index}:${gateIndex}`,
+      title: gate.label ?? gate.policy_id ?? PLATFORM_FACT_LABELS[type] ?? type,
+      detail: [node, GATE_DECISIONS[gate.decision ?? ''] ?? gate.decision].filter(Boolean).join(' · '),
+      fact, gate,
+    }));
+    if (type === 'ARTIFACT_REGISTERED' && fact.artifact_label) return [{ key: `${index}`, title: fact.artifact_label, detail: [node, '产物登记'].filter(Boolean).join(' · '), fact }];
+    return [{ key: `${index}`, title: PLATFORM_FACT_LABELS[type] ?? type, detail: node, fact }];
+  });
+}
+
+const factString = (fact: PlatformFact, key: string) => typeof fact[key] === 'string' && fact[key] ? fact[key] as string : undefined;
+
+/** The latest recorded evaluation of one gate, read from the execution run like the node page does. */
+function PlatformGateDetail({ fact, gate }: { fact: PlatformFact; gate: PlatformGate }) {
+  const runId = factString(fact, 'execution_flow_run_id');
+  const attemptId = factString(fact, 'node_attempt_id');
+  const query = useQuery({
+    queryKey: ['flow-run', runId],
+    queryFn: () => api.flowRun(runId!),
+    enabled: Boolean(runId && attemptId),
+    staleTime: 30_000,
+  });
+  const attempt = query.data?.node_runs.flatMap(run => run.attempts).find(item => item.id === attemptId);
+  const evaluation: GateEvaluation | undefined = attempt?.gate_evaluations
+    .filter(item => item.policy_snapshot_key === gate.policy_id && (!gate.stage || item.stage === gate.stage))
+    .sort((a, b) => b.evaluation_attempt - a.evaluation_attempt)[0];
+  const fallback = typeof (gate as { reason?: unknown }).reason === 'string' ? (gate as { reason: string }).reason : '';
+  const decision = evaluation?.decision ?? gate.decision ?? '';
+  const summary = evaluation?.result.summary ?? fallback;
+  const reasons = Array.isArray(evaluation?.result.reasons) ? evaluation!.result.reasons.filter(item => typeof item === 'string' && item.trim()) : [];
+  const rawEvidence = evaluation?.result.evidence;
+  const evidence = Array.isArray(rawEvidence) ? rawEvidence : [];
+  const errorCode = evaluation?.error_code ?? gate.error_code;
+  return <div className={`platform-fact-gate gate-${decision.toLowerCase()}`}>
+    <div className="gate-header"><b>{GATE_DECISIONS[decision] ?? decision}</b>{gate.stage && <span>{gate.stage === 'START' ? '启动门禁' : '结束门禁'}</span>}</div>
+    {query.isLoading && <small className="artifact-note">正在读取门禁结果…</small>}
+    {query.isError && <small className="artifact-note">门禁结果读取失败，以下为通知中的摘要。</small>}
+    {summary && <p className="gate-reason">{summary}</p>}
+    {reasons.length > 0 && <ul className="gate-reasons">{reasons.map((reason, index) => <li key={index}>{reason}</li>)}</ul>}
+    {evidence.length > 0 && <div className="platform-fact-artifact-content">
+      <div className="artifact-label">证据</div>
+      <pre>{evidence.map(item => typeof item === 'string' ? item : JSON.stringify(item, null, 2)).join('\n\n')}</pre>
+    </div>}
+    {errorCode && <div className="gate-reason">错误码：{errorCode}</div>}
+    {evaluation?.log_excerpt && <div className="platform-fact-artifact-content">
+      <div className="artifact-label">日志</div>
+      <pre>{evaluation.log_excerpt}</pre>
+    </div>}
+    {!query.isLoading && !summary && !reasons.length && !evidence.length && !evaluation?.log_excerpt && <small className="artifact-note">该门禁没有记录说明。</small>}
+  </div>;
+}
+
+const ARTIFACT_PREVIEW_LIMIT = 20_000;
+
+/** File content of one registered artifact, previewed like the node page. */
+function PlatformArtifactDetail({ fact }: { fact: PlatformFact }) {
+  const artifactId = factString(fact, 'artifact_version_id');
+  const mime = factString(fact, 'artifact_mime_type') ?? '';
+  const inline = factString(fact, 'artifact_content');
+  const image = mime.startsWith('image/');
+  const query = useQuery({
+    queryKey: ['artifact-content', artifactId],
+    queryFn: () => api.artifactContent(artifactId!),
+    enabled: Boolean(artifactId) && !image,
+    staleTime: Infinity,
+  });
+  const text = query.data ?? inline;
+  const size = typeof fact.artifact_byte_size === 'number' ? fact.artifact_byte_size : undefined;
+  return <div className="platform-fact-artifact-content">
+    {(mime || size !== undefined) && <div className="artifact-label">{[mime, size !== undefined ? `${Math.max(1, Math.round(size / 1024))} KB` : ''].filter(Boolean).join(' · ')}</div>}
+    {image && artifactId && <img src={artifactContentUrl(artifactId)} alt={fact.artifact_label ?? '产物图片'}/>}
+    {!image && query.isLoading && !inline && <small className="artifact-note">正在读取文件内容…</small>}
+    {!image && query.isError && !inline && <small className="artifact-note">文件内容读取失败。</small>}
+    {!image && text !== undefined && <pre>{text.length > ARTIFACT_PREVIEW_LIMIT ? `${text.slice(0, ARTIFACT_PREVIEW_LIMIT)}\n…（内容过长，已截断）` : text || '（空文件）'}</pre>}
+    {artifactId && <a href={artifactContentUrl(artifactId, true)} target="_blank" rel="noopener noreferrer">下载文件</a>}
+  </div>;
+}
+
+/** Platform events: named chips that open in a full preview modal. */
+function PlatformFactChips({ facts }: { facts: PlatformFact[] }) {
+  const [previewChip, setPreviewChip] = useState<PlatformChip | undefined>(undefined);
+
+  const chips = platformChips(facts);
+
+  return <>
+    <div className="conversation-message-attachments" aria-label="平台事实">
+      {chips.map(chip => {
+        const link = chip.fact.fact_type === 'ARTIFACT_REGISTERED' ? factString(chip.fact, 'artifact_uri') : undefined;
+        return <button
+          type="button"
+          key={chip.key}
+          className="conversation-message-attachment conversation-message-platform-fact"
+          title={link ? `打开 ${link}` : `查看 ${chip.title}`}
+          onClick={() => {
+            if (link) {
+              window.open(link, '_blank', 'noopener,noreferrer');
+              return;
+            }
+            setPreviewChip(chip);
+          }}>
+          {link ? <ExternalLink size={16}/> : <FileJson size={16}/>}
+          <span><b>{chip.title}</b>{chip.detail && <small>{chip.detail}</small>}</span>
+        </button>;
+      })}
+    </div>
+    {previewChip && <PlatformFactPreviewModal
+      fact={previewChip.fact}
+      title={previewChip.title}
+      detail={previewChip.detail}
+      onClose={() => setPreviewChip(undefined)}
+    />}
+  </>;
+}
+
+type ItemKind = 'user' | 'assistant' | 'thought' | 'tool' | 'error' | 'condensation' | 'goal' | 'security' | 'platform-facts';
 
 interface Item {
   event: OpenHandsConversationEvent;
@@ -482,8 +646,14 @@ function itemsFor(event: OpenHandsConversationEvent, taskRetryError = false): It
     const isUser = source === 'user' || source === 'human';
     const displayContent = typeof event.payload.display_content === 'string'
       ? event.payload.display_content
-      : isFlowWeaveMessageContext(content) ? '' : content;
-    if (isUser && isFlowWeaveInternalProtocolMessage(content)) return [];
+      : isTalosMessageContext(content) ? '' : content;
+
+    // V6 platform facts: system context with compact notification card
+    if (isUser && event.payload.platform_facts && Array.isArray(event.payload.platform_facts)) {
+      return [{ event, kind: 'platform-facts', title: '平台事实通知', content: displayContent }];
+    }
+
+    if (isUser && isTalosInternalProtocolMessage(content)) return [];
     // The Goal loop's own follow-up after a failed audit is loop control input,
     // not something the person typed: keep it inside the running turn.
     const goalFollowup = event.payload.goal_followup;
@@ -554,7 +724,7 @@ function userAncestorId(
     if (
       current.event_type === 'MESSAGE'
       && (source === 'user' || source === 'human')
-      && !isFlowWeaveInternalProtocolMessage(content)
+      && !isTalosInternalProtocolMessage(content)
       // A Goal-loop follow-up is control input inside the running turn, not a boundary.
       && !current.payload.goal_followup
     ) {
@@ -677,7 +847,9 @@ function turnsFor(events: OpenHandsConversationEvent[]): Turn[] {
       taskActionForAgentError(event, taskActionsById, taskActionsByToolCallId),
     );
     for (const item of itemsFor(event, taskRetryError)) {
-      if (item.kind === 'user') {
+      // Platform fact notifications are user-source messages with their own card,
+      // but they still open the turn that owns the coordinator's following process.
+      if (item.kind === 'user' || item.kind === 'platform-facts') {
         const renderKey = typeof item.event.payload._flowweave_render_key === 'string'
           ? item.event.payload._flowweave_render_key
           : item.event.id;
@@ -964,7 +1136,15 @@ function isNativeOperation(entry: ActivityEntry): boolean {
   return ['TerminalAction', 'FileEditorAction'].includes(String(entry.action?.event.payload.event_name ?? ''));
 }
 
+function isStageMessage(item: Item): boolean {
+  return item.kind === 'thought' && item.event.event_type === 'MESSAGE'
+    && item.event.payload.final_reply === false
+    && ['agent', 'assistant'].includes(String(item.event.payload.source ?? '').trim().toLowerCase());
+}
+
 function entryHasProgress(entry: ActivityEntry): boolean {
+  // Keep a standalone stage message in place as tool events arrive.
+  if (isStageMessage(entry.item)) return false;
   return entry.item.kind === 'thought' || Boolean(isNativeOperation(entry) && progressText(entry.action!));
 }
 
@@ -1047,7 +1227,7 @@ interface ActivityPresentation {
 
 type ToolVisualKind = 'terminal' | 'file' | 'task-tracker' | 'skill' | 'browser' | 'mcp' | 'subagent' | 'workflow' | 'generic';
 type FileOperationKind = 'read' | 'create' | 'edit' | 'undo' | 'generic';
-type FileKind = 'code' | 'config' | 'data' | 'markdown' | 'text' | 'generic';
+type FileKind = 'code' | 'config' | 'data' | 'image' | 'markdown' | 'text' | 'generic';
 
 function fileOperationKind(command: string): FileOperationKind {
   if (command === 'view') return 'read';
@@ -1062,6 +1242,7 @@ function fileKindForPath(path?: string): FileKind {
   if (/^(\.env|\.gitignore|\.dockerignore|\.npmrc|\.editorconfig)(\..*)?$/.test(fileName)
     || /\.(properties|ini|toml|conf|cfg)$/.test(fileName)) return 'config';
   if (/\.(json|jsonc|yaml|yml|xml|csv)$/.test(fileName)) return 'data';
+  if (/\.(avif|bmp|gif|ico|jpe?g|png|svg|tiff?|webp)$/.test(fileName)) return 'image';
   if (/\.(md|mdx|rst)$/.test(fileName)) return 'markdown';
   if (/\.(txt|log)$/.test(fileName)) return 'text';
   if (/\.(c|cc|cpp|cxx|cs|go|h|java|js|jsx|kt|php|py|rb|rs|sh|sql|swift|ts|tsx|vue|svelte|bash|zsh)$/.test(fileName)) return 'code';
@@ -1075,6 +1256,7 @@ function fileToolIcon(presentation: ActivityPresentation) {
   if (presentation.fileKind === 'config') return FileCog;
   if (presentation.fileKind === 'data') return FileJson;
   if (presentation.fileKind === 'markdown') return FileType2;
+  if (presentation.fileOperation === 'read' && presentation.fileKind === 'image') return FileImage;
   if (presentation.fileOperation === 'read') return Search;
   return FileText;
 }
@@ -1710,6 +1892,10 @@ function ActivityEntryRow({ entry, active, reveal = false, paused = false, paren
   onOpenSourceLocation?: (path: string, line: number) => void;
 }) {
   const item = entry.action ?? entry.item;
+  if (isStageMessage(item)) return <article data-conversation-event-id={item.event.id} className="conversation-activity-row thought conversation-stage-message">
+    <span className="conversation-stage-message-label">阶段说明</span>
+    <MessageMarkdown reveal={reveal}>{item.content}</MessageMarkdown>
+  </article>;
   const Icon = item.kind === 'error' ? CircleAlert : item.kind === 'security' ? ShieldCheck : item.kind === 'thought' || item.kind === 'condensation' ? Sparkles : Wrench;
   const eventName = String(item.event.payload.event_name ?? '');
   const toolName = detailText(item.event.payload.tool_name);
@@ -2224,7 +2410,7 @@ export const ConversationSurface = memo(function ConversationSurface({ events, i
   isFailed?: boolean;
   /** A pause request is pending confirmation from the native Runtime. */
   pausing?: boolean;
-  /** FlowWeave is continuing the same native Conversation after a transient gateway error. */
+  /** Talos is continuing the same native Conversation after a transient gateway error. */
   reconnectingAttempt?: number;
   reconnectingMaxAttempts?: number;
   /** Transient UI only; the persisted corrective event never enters history. */
@@ -2239,7 +2425,7 @@ export const ConversationSurface = memo(function ConversationSurface({ events, i
   cachedHistoryUserMessages?: Array<{ id: string; content: string }>;
   hasCachedOlderHistory?: boolean;
   onRequestOlderHistory?: () => void | Promise<void>;
-  /** Reveals cached pages until the requested formal user event is rendered. */
+  /** Reveals history through the requested formal user event. */
   onRevealHistoryThrough?: (eventId: string) => Promise<boolean>;
   /** Binding identity that owns this transcript viewport. */
   conversationScope?: string;
@@ -2383,7 +2569,7 @@ export const ConversationSurface = memo(function ConversationSurface({ events, i
   // it as a formal process boundary, but itemsFor() suppresses its redundant
   // error row from the transcript.
   const visibleEvents = useMemo(
-    () => events.map(projectFlowWeaveMessageContext),
+    () => events.map(projectTalosMessageContext),
     [events],
   );
   const turns = useMemo(() => turnsFor(visibleEvents), [visibleEvents]);
@@ -2522,7 +2708,10 @@ export const ConversationSurface = memo(function ConversationSurface({ events, i
           : undefined;
       if (!request) return Promise.resolve(false);
       return Promise.resolve(request).then(revealed => {
-        if (targetEventId && revealed !== false) locateUserMessage(targetEventId, 'auto');
+        if (targetEventId && revealed && !queuedHistoryTargetEventId.current) {
+          // Pin the target with the newly revealed turns, which may still be virtualized.
+          setUserNavigationTarget({ eventId: targetEventId, behavior: 'auto' });
+        }
         return revealed;
       });
     };
@@ -2531,7 +2720,7 @@ export const ConversationSurface = memo(function ConversationSurface({ events, i
       historyRequestPending.current = false;
       if (queuedHistoryTargetEventId.current) requestOlderHistory();
     });
-  }, [hasCachedOlderHistory, locateUserMessage, onRequestOlderHistory, onRevealHistoryThrough]);
+  }, [hasCachedOlderHistory, onRequestOlderHistory, onRevealHistoryThrough]);
   const updateScrollPosition = useCallback(() => {
     const element = surface.current;
     if (!element?.clientHeight) return;
@@ -2707,12 +2896,13 @@ export const ConversationSurface = memo(function ConversationSurface({ events, i
     // FlowNode route's outer grid from becoming an accidental scroll target.
     const eventId = annotation.anchor.event_id;
     if (typeof eventId !== 'string' || !surface.current) return false;
+    if (typeof annotation.anchor.source_binding_id === 'string' && annotation.anchor.source_binding_id !== conversationScope) return false;
     const quote = typeof annotation.anchor.quote === 'string' ? annotation.anchor.quote.trim() : '';
     const compactStart = typeof annotation.anchor.compact_start === 'number' ? annotation.anchor.compact_start : undefined;
     stopFollowingLatest();
     highlightReferenceText({ eventId, quote, compactStart });
     return true;
-  }, [highlightReferenceText, stopFollowingLatest]);
+  }, [conversationScope, highlightReferenceText, stopFollowingLatest]);
   const locateAnnotation = useCallback((annotation: AgentConversationAnnotation) => {
     if (annotation.anchor_kind === 'CONVERSATION_TEXT' && locateTextAnnotation(annotation)) return;
     stopFollowingLatest();
@@ -2723,8 +2913,8 @@ export const ConversationSurface = memo(function ConversationSurface({ events, i
       const annotation = (event as CustomEvent<AgentConversationAnnotation>).detail;
       if (annotation?.anchor_kind === 'CONVERSATION_TEXT') locateTextAnnotation(annotation);
     };
-    window.addEventListener('flowweave:locate-conversation-annotation', locate);
-    return () => window.removeEventListener('flowweave:locate-conversation-annotation', locate);
+    window.addEventListener('talos:locate-conversation-annotation', locate);
+    return () => window.removeEventListener('talos:locate-conversation-annotation', locate);
   }, [locateTextAnnotation]);
   const scrollToUserMessage = useCallback((eventId: string, behavior: ScrollBehavior = 'smooth') => {
     locateUserMessage(eventId, behavior);
@@ -3270,7 +3460,9 @@ export const ConversationSurface = memo(function ConversationSurface({ events, i
                   event.preventDefault();
                   event.currentTarget.form?.requestSubmit();
                 }}/><footer><button type="button" onClick={() => setEditingEventId(undefined)}>取消</button><button type="submit" disabled={!editingContent.trim() || rewritePending}>重新思考</button></footer></form>
-                : <article data-user-event-id={message.event.id} data-conversation-event-id={message.event.id} className="conversation-message user">{Boolean(message.event.payload.parent_instruction) && <small className="conversation-parent-instruction">来自父会话的指令</small>}<MessageAttachments attachments={eventAttachments(message.event)} references={message.event.payload.conversation_references} workspaceReferences={message.event.payload.workspace_references} annotations={eventAnnotations(message.event)} onOpen={onOpenAttachment} onOpenReference={reference => { if (onOpenConversationReference) onOpenConversationReference(reference); else setViewingReference(reference); }} onOpenWorkspaceReference={onOpenWorkspaceReference} onOpenAnnotation={locateAnnotation} conversationName={conversationName} imageUrl={attachmentImageUrl}/>{(() => {
+                : <article data-user-event-id={message.event.id} data-conversation-event-id={message.event.id} className="conversation-message user">{Boolean(message.event.payload.parent_instruction) && <small className="conversation-parent-instruction">来自父会话的指令</small>}{message.kind === 'platform-facts' && Array.isArray(message.event.payload.platform_facts) && <PlatformFactChips facts={message.event.payload.platform_facts as PlatformFact[]}/>}<MessageAttachments attachments={eventAttachments(message.event)} references={message.event.payload.conversation_references} workspaceReferences={message.event.payload.workspace_references} annotations={eventAnnotations(message.event)} onOpen={onOpenAttachment} onOpenReference={reference => { if (onOpenConversationReference) onOpenConversationReference(reference); else setViewingReference(reference); }} onOpenWorkspaceReference={onOpenWorkspaceReference} onOpenAnnotation={locateAnnotation} conversationName={conversationName} imageUrl={attachmentImageUrl}/>{(() => {
+                  // Platform facts show chips only, not the text summary.
+                  if (message.kind === 'platform-facts') return null;
                   const asked = typeof message.event.payload.answered_question === 'string' ? message.event.payload.answered_question.trim() : '';
                   if (!asked) return message.content && <div className="conversation-message-content"><MessageMarkdown preserveLiteralTrailingBackslashContinuations>{message.content}</MessageMarkdown></div>;
                   const pairs = pairAnsweredQuestions(asked, message.content);

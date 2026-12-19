@@ -14,26 +14,26 @@ from sqlalchemy import create_engine, delete, event, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
-from flowweave.bootstrap import api as bootstrap
-from flowweave.bootstrap.settings import Settings
-from flowweave.modules.model_providers.application import service as providers
-from flowweave.modules.orchestration.application import service as orchestration
-from flowweave.modules.runs.infrastructure.models import ArtifactVersion, NodeRun, RunSnapshot
-from flowweave.modules.sandboxes.infrastructure.models import (
+from talos.bootstrap import api as bootstrap
+from talos.bootstrap.settings import Settings
+from talos.modules.model_providers.application import service as providers
+from talos.modules.orchestration.application import service as orchestration
+from talos.modules.runs.infrastructure.models import ArtifactVersion, NodeRun, RunSnapshot
+from talos.modules.sandboxes.infrastructure.models import (
     FlowRunRuntime,
     FlowRunRuntimeAllocation,
     FlowRunRuntimeSecretReference,
     RuntimeGeneration,
 )
-from flowweave.modules.users.application import service as users
-from flowweave.modules.users.application.ldap import (
+from talos.modules.users.application import service as users
+from talos.modules.users.application.ldap import (
     LdapDirectorySnapshot,
     LdapIdentity,
     LdapOrganization,
 )
-from flowweave.modules.users.application.security import FLOWWEAVE_USER_ID, tenant_user
-from flowweave.shared.errors import DomainError
-from flowweave.shared.models import (
+from talos.modules.users.application.security import TALOS_USER_ID, tenant_user
+from talos.shared.errors import DomainError
+from talos.shared.models import (
     FlowDefinition,
     FlowRun,
     LdapAgentSessionOrganizationGrant,
@@ -131,7 +131,7 @@ def isolated_http(monkeypatch):
     )
     monkeypatch.setattr(bootstrap, "build_container", lambda *_args, **_kwargs: container)
     monkeypatch.setattr(
-        "flowweave.modules.users.presentation.router._ldap_directory",
+        "talos.modules.users.presentation.router._ldap_directory",
         lambda _container: SimpleNamespace(authenticate=lambda *_args: identity),
     )
     # Only optional Runtime/reference projections are stubbed; user sessions,
@@ -143,7 +143,7 @@ def isolated_http(monkeypatch):
         users.ensure_builtin_users(db, admin_password="admin-password", user_password="")
         users.set_ldap_user_enabled(db, identity, enabled=True)
         employee_id = db.scalar(select(User.id).where(User.auth_source == "LDAP"))
-        for user_id, prefix in ((FLOWWEAVE_USER_ID, "admin"), (employee_id, "employee")):
+        for user_id, prefix in ((TALOS_USER_ID, "admin"), (employee_id, "employee")):
             with tenant_user(user_id):
                 db.add_all(
                     [
@@ -165,7 +165,7 @@ def isolated_http(monkeypatch):
                     ]
                 )
                 db.flush()
-        with tenant_user(FLOWWEAVE_USER_ID):
+        with tenant_user(TALOS_USER_ID):
             db.add(
                 FlowRun(
                     id="shared-run",
@@ -196,7 +196,7 @@ def test_ldap_http_lists_and_account_switch_respect_record_ownership(isolated_ht
     client, _engine, employee_id = isolated_http
     for username, prefix in (
         ("employee", "employee"),
-        ("flowweave", "admin"),
+        ("talos", "admin"),
         ("employee", "employee"),
     ):
         principal = login(client, username)
@@ -228,7 +228,7 @@ def test_ldap_cannot_delete_another_users_records_by_id(isolated_http, path):
     login(client, "employee")
     response = client.delete(f"/api/v1/{path}")
     assert response.status_code == 404, response.text
-    login(client, "flowweave")
+    login(client, "talos")
     response = client.get(f"/api/v1/{path.split('/')[0]}")
     assert response.status_code == 200
     assert len(response.json()) == 1
@@ -248,7 +248,7 @@ def test_ldap_user_without_private_records_still_sees_shared_flow_run(isolated_h
     runs = client.get("/api/v1/flow-runs")
     assert runs.status_code == 200, runs.text
     assert [row["id"] for row in runs.json()] == ["shared-run"]
-    login(client, "flowweave")
+    login(client, "talos")
     assert len(client.get("/api/v1/website-credentials").json()) == 1
     assert len(client.get("/api/v1/model-providers").json()) == 1
 
@@ -274,7 +274,7 @@ def test_shared_flow_control_plane_and_private_execution_records(isolated_http):
         )
         db.add_all((shared_snapshot, shared_secret))
         db.flush()
-        assert shared_snapshot.owner_user_id == FLOWWEAVE_USER_ID
+        assert shared_snapshot.owner_user_id == TALOS_USER_ID
         assert shared_secret.owner_user_id == employee_id
         shared_allocation = FlowRunRuntimeAllocation(
             id="shared-allocation",
@@ -285,7 +285,7 @@ def test_shared_flow_control_plane_and_private_execution_records(isolated_http):
         )
         db.add(shared_allocation)
         db.flush()
-        shared_secret.owner_user_id = FLOWWEAVE_USER_ID
+        shared_secret.owner_user_id = TALOS_USER_ID
         db.flush()
         shared_runtime = FlowRunRuntime(
             id="shared-runtime",
@@ -311,10 +311,10 @@ def test_shared_flow_control_plane_and_private_execution_records(isolated_http):
             shared_allocation.owner_user_id,
             shared_runtime.owner_user_id,
             shared_generation.owner_user_id,
-        } == {FLOWWEAVE_USER_ID}
+        } == {TALOS_USER_ID}
 
     private_ids = {}
-    for user_id, prefix in ((FLOWWEAVE_USER_ID, "admin"), (employee_id, "employee")):
+    for user_id, prefix in ((TALOS_USER_ID, "admin"), (employee_id, "employee")):
         with tenant_user(user_id), Session(engine, expire_on_commit=False) as db:
             record = FlowRun(
                 id=f"{prefix}-record",
@@ -363,7 +363,7 @@ def test_shared_flow_control_plane_and_private_execution_records(isolated_http):
             db.commit()
             private_ids[user_id] = (record.id, snapshot.id, node_run.id, artifact.id)
 
-    with tenant_user(FLOWWEAVE_USER_ID), Session(engine) as db:
+    with tenant_user(TALOS_USER_ID), Session(engine) as db:
         nested_secret = FlowRunRuntimeSecretReference(
             id="nested-secret",
             encrypted_secret_key=b"nested-encrypted",
@@ -395,7 +395,7 @@ def test_shared_flow_control_plane_and_private_execution_records(isolated_http):
         db.add_all((nested_secret, nested_allocation, nested_runtime, nested_generation))
         db.commit()
 
-    for user_id in (FLOWWEAVE_USER_ID, employee_id):
+    for user_id in (TALOS_USER_ID, employee_id):
         with tenant_user(user_id), Session(engine) as db:
             assert db.get(FlowRun, "shared-run") is not None
             assert db.get(RunSnapshot, "shared-snapshot") is not None
@@ -410,7 +410,7 @@ def test_shared_flow_control_plane_and_private_execution_records(isolated_http):
             assert db.get(RunSnapshot, private_ids[user_id][1]) is not None
             assert db.get(NodeRun, private_ids[user_id][2]) is not None
             assert db.get(ArtifactVersion, private_ids[user_id][3]) is not None
-            other_user_id = employee_id if user_id == FLOWWEAVE_USER_ID else FLOWWEAVE_USER_ID
+            other_user_id = employee_id if user_id == TALOS_USER_ID else TALOS_USER_ID
             assert db.get(FlowRun, private_ids[other_user_id][0]) is None
             assert db.get(RunSnapshot, private_ids[other_user_id][1]) is None
             assert db.get(NodeRun, private_ids[other_user_id][2]) is None
@@ -422,7 +422,7 @@ def test_shared_flow_control_plane_and_private_execution_records(isolated_http):
                 (RuntimeGeneration, "nested-generation"),
             )
             for model, item_id in nested_models:
-                if user_id == FLOWWEAVE_USER_ID:
+                if user_id == TALOS_USER_ID:
                     assert db.get(model, item_id) is not None
                 else:
                     assert db.get(model, item_id) is None
@@ -465,7 +465,7 @@ def test_ldap_created_private_records_belong_to_ldap_user(isolated_http):
             ).owner_user_id
             == employee_id
         )
-    login(client, "flowweave")
+    login(client, "talos")
     assert len(client.get("/api/v1/website-credentials").json()) == 1
     assert len(client.get("/api/v1/model-providers").json()) == 1
 
@@ -477,8 +477,8 @@ def test_shared_directory_writes_keep_stable_owner_and_are_visible_to_admin(isol
     assert response.status_code == 201, response.text
     shared_id = response.json()["id"]
     with Session(engine) as db:
-        assert db.get(NodeDirectory, shared_id).owner_user_id == FLOWWEAVE_USER_ID
-    login(client, "flowweave")
+        assert db.get(NodeDirectory, shared_id).owner_user_id == TALOS_USER_ID
+    login(client, "talos")
     assert [row["id"] for row in client.get("/api/v1/node-directories").json()] == [shared_id]
 
 
@@ -503,14 +503,14 @@ def test_agent_workspace_access_requires_user_or_organization_grant(isolated_htt
         db.add(
             LdapAgentSessionOrganizationGrant(
                 organization_id="ldap-org-parent",
-                created_by_user_id=FLOWWEAVE_USER_ID,
+                created_by_user_id=TALOS_USER_ID,
             )
         )
         db.commit()
     principal = client.get("/api/v1/auth/me").json()
     assert principal["can_use_agent_sessions"] is True
 
-    login(client, "flowweave")
+    login(client, "talos")
     assert client.get("/api/v1/auth/me").json()["can_use_agent_sessions"] is True
 
 
@@ -538,7 +538,7 @@ def test_ldap_directory_projects_direct_and_inherited_agent_access(isolated_http
             db,
             "ldap-org-parent",
             enabled=True,
-            actor_user_id=FLOWWEAVE_USER_ID,
+            actor_user_id=TALOS_USER_ID,
             identities=snapshot.users,
         )
         inherited = users.ldap_directory(db, snapshot)
@@ -566,10 +566,10 @@ def test_admin_manages_agent_access_by_ldap_user_and_organization(isolated_http,
         ],
     )
     monkeypatch.setattr(
-        "flowweave.modules.users.presentation.router._ldap_directory",
+        "talos.modules.users.presentation.router._ldap_directory",
         lambda _container: SimpleNamespace(directory_snapshot=lambda: snapshot),
     )
-    login(client, "flowweave")
+    login(client, "talos")
 
     direct = client.put(
         "/api/v1/auth/ldap-users/agent-session-access",
@@ -599,13 +599,13 @@ def test_admin_manages_agent_access_by_ldap_user_and_organization(isolated_http,
 
 def test_platform_users_are_listed_and_only_profile_fields_are_editable(isolated_http, monkeypatch):
     client, engine, employee_id = isolated_http
-    login(client, "flowweave")
+    login(client, "talos")
     snapshot = LdapDirectorySnapshot(
         users=[LdapIdentity("directory-subject", "employee", "目录姓名", "directory@example.test")],
         organizations=[],
     )
     monkeypatch.setattr(
-        "flowweave.modules.users.presentation.router._ldap_directory",
+        "talos.modules.users.presentation.router._ldap_directory",
         lambda _: SimpleNamespace(
             directory_snapshot=lambda: snapshot, authenticate=lambda *_args: snapshot.users[0]
         ),
@@ -616,13 +616,13 @@ def test_platform_users_are_listed_and_only_profile_fields_are_editable(isolated
         directory.json()["organizations"] == []
     )  # virtual directory never becomes an LDAP organization
     [local] = directory.json()["platform_users"]
-    assert local["id"] == FLOWWEAVE_USER_ID
+    assert local["id"] == TALOS_USER_ID
     assert local["enabled"] and local["agent_session_access"]
     assert directory.json()["users"][0]["display_name"] == "目录姓名"
     with Session(engine) as db:
         assert db.get(User, employee_id).email == "directory@example.test"
     response = client.put(
-        f"/api/v1/auth/platform-users/{FLOWWEAVE_USER_ID}/profile",
+        f"/api/v1/auth/platform-users/{TALOS_USER_ID}/profile",
         json={"display_name": "平台姓名", "email": "platform@example.test"},
     )
     assert response.status_code == 200, response.text
@@ -639,7 +639,7 @@ def test_platform_users_are_listed_and_only_profile_fields_are_editable(isolated
     ]:
         assert (
             client.put(
-                f"/api/v1/auth/platform-users/{FLOWWEAVE_USER_ID}/profile", json=payload
+                f"/api/v1/auth/platform-users/{TALOS_USER_ID}/profile", json=payload
             ).status_code
             == 422
         )
@@ -667,7 +667,7 @@ def test_platform_users_are_listed_and_only_profile_fields_are_editable(isolated
     login(client, "employee")
     assert (
         client.put(
-            f"/api/v1/auth/platform-users/{FLOWWEAVE_USER_ID}/profile",
+            f"/api/v1/auth/platform-users/{TALOS_USER_ID}/profile",
             json={"display_name": "Forbidden", "email": "a@example.test"},
         ).status_code
         == 403
@@ -678,18 +678,18 @@ def test_platform_directory_works_without_ldap_and_during_directory_outage(
     isolated_http, monkeypatch
 ):
     client, _, _ = isolated_http
-    login(client, "flowweave")
+    login(client, "talos")
 
     def unavailable():
         raise DomainError("LDAP_UNAVAILABLE", "目录不可用", 503)
 
     monkeypatch.setattr(
-        "flowweave.modules.users.presentation.router._ldap_directory",
+        "talos.modules.users.presentation.router._ldap_directory",
         lambda _: SimpleNamespace(directory_snapshot=unavailable),
     )
     result = client.get("/api/v1/auth/ldap-users")
     assert result.status_code == 200
-    assert result.json()["platform_users"][0]["username"] == "flowweave"
+    assert result.json()["platform_users"][0]["username"] == "talos"
     assert result.json()["ldap_warning"]
     client.app.state.container.settings = client.app.state.container.settings.model_copy(
         update={"auth_provider": "local"}
@@ -698,7 +698,7 @@ def test_platform_directory_works_without_ldap_and_during_directory_outage(
     assert result.status_code == 200
     assert "ldap_warning" not in result.json()
     assert result.json()["users"] == []
-    assert result.json()["platform_users"][0]["username"] == "flowweave"
+    assert result.json()["platform_users"][0]["username"] == "talos"
 
 
 def test_preview_uses_revocable_session_and_cannot_authenticate_platform_api(
@@ -709,16 +709,16 @@ def test_preview_uses_revocable_session_and_cannot_authenticate_platform_api(
     from dataclasses import replace
     from time import time
 
-    from flowweave.modules.agent_workspaces.presentation import router as browser
-    from flowweave.modules.users.application.security import digest_session_token
-    from flowweave.shared.browser_preview import BrowserPreview
-    from flowweave.shared.settings import settings_context
+    from talos.modules.agent_workspaces.presentation import router as browser
+    from talos.modules.users.application.security import digest_session_token
+    from talos.shared.browser_preview import BrowserPreview
+    from talos.shared.settings import settings_context
 
     client, engine, _ = isolated_http
-    login(client, "flowweave")
+    login(client, "talos")
     session_cookie = client.cookies.get(users.SESSION_COOKIE)
     preview = BrowserPreview(
-        FLOWWEAVE_USER_ID,
+        TALOS_USER_ID,
         digest_session_token(session_cookie),
         "workspace",
         "http",

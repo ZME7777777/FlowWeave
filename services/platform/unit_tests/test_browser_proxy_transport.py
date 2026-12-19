@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from flowweave.shared.errors import DomainError
-from flowweave.shared.infrastructure import browser_proxy
+from talos.shared.errors import DomainError
+from talos.shared.infrastructure import browser_proxy
 
 
 @pytest.fixture
@@ -158,9 +158,9 @@ def test_transport_script_never_uses_environment_http_proxy(transport, monkeypat
 def test_provider_checks_ownership_on_each_read_even_with_reused_transport(monkeypatch):
     from fastapi.testclient import TestClient
 
-    from flowweave.bootstrap import runtime_provider
-    from flowweave.bootstrap.settings import Settings
-    from flowweave.shared.infrastructure.docker_control import DockerOwnershipError
+    from talos.bootstrap import runtime_provider
+    from talos.bootstrap.settings import Settings
+    from talos.shared.infrastructure.docker_control import DockerOwnershipError
 
     scopes = []
     reads = []

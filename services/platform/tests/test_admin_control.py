@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from flowweave.modules.admin_control.router import (
+from talos.modules.admin_control.router import (
     ResourceCleanupRequest,
     RuntimeControlRequest,
     RuntimeDiagnosticRequest,
@@ -15,13 +15,13 @@ from flowweave.modules.admin_control.router import (
     _control_runtime,
     _diagnose_runtime,
 )
-from flowweave.modules.sandboxes.application.runtime_sessions import (
+from talos.modules.sandboxes.application.runtime_sessions import (
     activate_runtime_generation,
     ensure_runtime_generation,
 )
-from flowweave.modules.users.infrastructure.models import RuntimeBusinessObservation
-from flowweave.shared.errors import DomainError
-from flowweave.shared.models import (
+from talos.modules.users.infrastructure.models import RuntimeBusinessObservation
+from talos.shared.errors import DomainError
+from talos.shared.models import (
     AdminResourceCleanupOperation,
     AdminRuntimeOperation,
     AgentWorkspace,

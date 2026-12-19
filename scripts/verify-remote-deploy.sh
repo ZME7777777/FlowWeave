@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Read-only preflight for a locally configured FlowWeave remote deployment target.
+# Read-only preflight for a locally configured Talos remote deployment target.
 # It validates the immutable local commit and then verifies the declared remote
 # Compose entry point through read-only SSH and Docker Compose commands.
 

@@ -12,20 +12,20 @@ import pytest
 import test_child_launcher as launcher_fixtures
 from sqlalchemy import select
 
-from flowweave.modules.agent_sessions.application import (
+from talos.modules.agent_sessions.application import (
     child_sessions,
 )
-from flowweave.modules.agent_sessions.infrastructure.models import (
+from talos.modules.agent_sessions.infrastructure.models import (
     AgentConversationBinding,
 )
-from flowweave.modules.users.application.security import Principal, tenant_user
-from flowweave.runtime.base import (
+from talos.modules.users.application.security import Principal, tenant_user
+from talos.runtime.base import (
     RuntimeEvent,
     RuntimeEventBatch,
     RuntimeInputReadiness,
     RuntimeWorkspaceFile,
 )
-from flowweave.runtime.child_interaction import (
+from talos.runtime.child_interaction import (
     NativeChildSnapshot,
     NativeCommandInvocation,
     NativeCommandResult,
@@ -35,8 +35,8 @@ from flowweave.runtime.child_interaction import (
     NativeReadPage,
     NativeWaitResult,
 )
-from flowweave.shared.errors import DomainError
-from flowweave.shared.models import NodeAttempt, User
+from talos.shared.errors import DomainError
+from talos.shared.models import NodeAttempt, User
 
 parent_graph = launcher_fixtures.parent_graph
 launcher_http = launcher_fixtures.launcher_http
@@ -47,7 +47,7 @@ post_child = launcher_fixtures.post_child
 
 @pytest.fixture
 def child_http(launcher_http, monkeypatch):
-    from flowweave.bootstrap import api
+    from talos.bootstrap import api
 
     g, client, _ = launcher_http
     created = post_child(g, client)
@@ -263,8 +263,8 @@ def test_child_surface_fails_closed_on_scope_and_gate_changes(child_http, target
     elif target == "workspace":
         x.loc = replace(x.loc, working_directory="/other")
     elif target == "generation":
-        from flowweave.modules.agent_workspaces.infrastructure.models import AgentWorkspaceRuntime
-        from flowweave.shared.models import FlowRunRuntime
+        from talos.modules.agent_workspaces.infrastructure.models import AgentWorkspaceRuntime
+        from talos.shared.models import FlowRunRuntime
 
         x.g.db.get(
             AgentWorkspaceRuntime if x.g.kind == "AGENT_WORKSPACE" else FlowRunRuntime,
@@ -452,8 +452,8 @@ def test_parent_callback_rechecks_scope_after_native_verification(child_http, mo
 def test_child_model_only_updates_child_and_stays_inside_owner_provider_policy(
     child_http, monkeypatch
 ):
-    from flowweave.modules.agent_sessions.presentation import child_sessions as router
-    from flowweave.runtime.base import RuntimeProvider
+    from talos.modules.agent_sessions.presentation import child_sessions as router
+    from talos.runtime.base import RuntimeProvider
 
     x = child_http
     provider_id = str(uuid4())
@@ -486,11 +486,11 @@ def test_child_model_only_updates_child_and_stays_inside_owner_provider_policy(
 def test_child_credential_sync_resolves_owner_secrets_and_records_only_on_success(
     child_http, monkeypatch
 ):
-    from flowweave.modules.agent_sessions.infrastructure.models import (
+    from talos.modules.agent_sessions.infrastructure.models import (
         AgentConversationCredentialSync,
     )
-    from flowweave.modules.credentials.infrastructure.models import WebsiteCredential
-    from flowweave.shared.credentials_crypto import encrypt_secret
+    from talos.modules.credentials.infrastructure.models import WebsiteCredential
+    from talos.shared.credentials_crypto import encrypt_secret
 
     x = child_http
     credential = WebsiteCredential(
@@ -538,8 +538,8 @@ def test_cancelled_flow_node_child_remains_readable_and_cannot_resume(child_http
 def test_child_condensation_reuses_durable_task_and_worker_child_authorization(
     child_http, monkeypatch
 ):
-    from flowweave.modules.agent_sessions.application import condensation
-    from flowweave.runtime.dependencies import runtime_context
+    from talos.modules.agent_sessions.application import condensation
+    from talos.runtime.dependencies import runtime_context
 
     x = child_http
     first = x.client.post(x.root + "/control", json={"operation": "condense"})
@@ -557,9 +557,9 @@ def test_child_condensation_reuses_durable_task_and_worker_child_authorization(
 def test_child_results_are_resolved_for_parent_transport_and_reject_sibling_target(
     child_http, monkeypatch
 ):
-    from flowweave.modules.agent_sessions.application import conversations, flow_node_conversations
-    from flowweave.modules.agent_workspaces.infrastructure.models import AgentWorkspace
-    from flowweave.runtime.dependencies import runtime_context
+    from talos.modules.agent_sessions.application import conversations, flow_node_conversations
+    from talos.modules.agent_workspaces.infrastructure.models import AgentWorkspace
+    from talos.runtime.dependencies import runtime_context
 
     x = child_http
     event_id = "formal-answer"
@@ -610,7 +610,7 @@ def test_child_results_are_resolved_for_parent_transport_and_reject_sibling_targ
 def test_child_confirmation_uses_native_digest_and_never_sends_a_user_message(
     child_http, monkeypatch
 ):
-    from flowweave.runtime.base import (
+    from talos.runtime.base import (
         RuntimePendingAction,
         RuntimePendingConfirmation,
         RuntimeResult,
@@ -668,7 +668,7 @@ def test_child_condensation_pending_is_separate_from_native_running(child_http):
 @pytest.mark.parametrize("parent_profile", ["OH_FW_V4", "OH_FW_V5"], indirect=True)
 @pytest.mark.parametrize("parent_graph", ["AGENT_WORKSPACE"], indirect=True)
 def test_child_user_surface_rejects_physical_image_drift(child_http):
-    from flowweave.shared.models import ManagedSandbox
+    from talos.shared.models import ManagedSandbox
 
     x = child_http
     x.g.db.get(ManagedSandbox, x.loc.handle.runtime_resource_id).image_reference = (
@@ -787,12 +787,12 @@ def test_child_annotation_and_workspace_context_fail_closed(child_http, invalid)
 def test_child_credential_projection_recognizes_native_inheritance_without_claiming_versions(
     child_http, monkeypatch
 ):
-    from flowweave.modules.agent_sessions.infrastructure.models import (
+    from talos.modules.agent_sessions.infrastructure.models import (
         AgentConversationCredentialSync,
     )
-    from flowweave.modules.credentials.application.service import list_credentials
-    from flowweave.modules.credentials.infrastructure.models import WebsiteCredential
-    from flowweave.shared.credentials_crypto import encrypt_secret
+    from talos.modules.credentials.application.service import list_credentials
+    from talos.modules.credentials.infrastructure.models import WebsiteCredential
+    from talos.shared.credentials_crypto import encrypt_secret
 
     x = child_http
     for name, auth_type in (

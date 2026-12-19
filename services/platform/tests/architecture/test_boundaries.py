@@ -8,15 +8,15 @@ import sys
 import tomllib
 from pathlib import Path
 
-from flowweave.shared import models as shared_model_exports  # noqa: F401
-from flowweave.shared.database import Base
-from flowweave.shared.domain.openhands import (
+from talos.shared import models as shared_model_exports  # noqa: F401
+from talos.shared.database import Base
+from talos.shared.domain.openhands import (
     OPENHANDS_SOURCE_COMMIT,
     OPENHANDS_UPSTREAM_BASE_COMMIT,
     OPENHANDS_VERSION,
 )
 
-SOURCE = Path(__file__).parents[2] / "src" / "flowweave"
+SOURCE = Path(__file__).parents[2] / "src" / "talos"
 REPOSITORY = Path(__file__).parents[4]
 FORBIDDEN_DOMAIN_ROOTS = {"fastapi", "pydantic", "sqlalchemy", "httpx"}
 
@@ -50,7 +50,7 @@ def test_domain_code_is_framework_free() -> None:
         for imported in _imports(path):
             if imported.split(".")[0] in FORBIDDEN_DOMAIN_ROOTS:
                 violations.append(f"{path.relative_to(SOURCE)} -> {imported}")
-            if imported.startswith("flowweave.shared.models"):
+            if imported.startswith("talos.shared.models"):
                 violations.append(f"{path.relative_to(SOURCE)} -> {imported}")
     assert not violations, "Domain framework imports:\n" + "\n".join(violations)
 
@@ -418,19 +418,19 @@ def test_agent_workspace_uses_the_single_agent_session_workbench_and_facade() ->
     assert "return <AgentSessionWorkbench {...props}/>;" in route_host
     assert "export function AgentSessionWorkbench" in workbench
     assert "agentWorkspaceSessionGateway" in gateway
-    assert "from flowweave.modules.agent_sessions import public as _agent_sessions" in legacy_facade
+    assert "from talos.modules.agent_sessions import public as _agent_sessions" in legacy_facade
     assert '"conversations"' in public_facade
 
 
 def test_agent_workspace_conversation_compatibility_import_is_the_shared_module() -> None:
     """Do not let the historical Agent Workspace path grow a second service."""
 
-    from flowweave.modules.agent_sessions.application import conversations as shared
-    from flowweave.modules.agent_sessions.infrastructure.models import (
+    from talos.modules.agent_sessions.application import conversations as shared
+    from talos.modules.agent_sessions.infrastructure.models import (
         AgentConversationBinding as shared_binding,
     )
-    from flowweave.modules.agent_workspaces.application import conversations as legacy
-    from flowweave.modules.agent_workspaces.infrastructure.models import (
+    from talos.modules.agent_workspaces.application import conversations as legacy
+    from talos.modules.agent_workspaces.infrastructure.models import (
         AgentConversationBinding as legacy_binding,
     )
 
@@ -439,7 +439,7 @@ def test_agent_workspace_conversation_compatibility_import_is_the_shared_module(
     session_models = (
         SOURCE / "modules" / "agent_sessions" / "infrastructure" / "models.py"
     ).read_text()
-    assert "from flowweave.modules.agent_workspaces" not in session_models
+    assert "from talos.modules.agent_workspaces" not in session_models
 
 
 def test_agent_session_host_contract_is_explicit_and_namespaced() -> None:
@@ -463,7 +463,7 @@ def test_agent_session_host_contract_is_explicit_and_namespaced() -> None:
     assert "sessionQueryKey(host," in workbench
     assert "['agent-" not in workbench
     assert "AgentWorkspaceCapability" not in workbench
-    assert "from flowweave.modules.agent_sessions.public import" in default_adapter
+    assert "from talos.modules.agent_sessions.public import" in default_adapter
     assert "AgentSessionHostContext.create(" in default_adapter
 
 
@@ -474,8 +474,8 @@ def test_execution_and_conversation_share_runtime_manifest_projection() -> None:
     conversations = (
         SOURCE / "modules" / "agent_sessions" / "application" / "flow_node_conversations.py"
     ).read_text()
-    assert "from flowweave.runtime.manifest import" in orchestration
-    assert "from flowweave.runtime.manifest import runtime_node" in conversations
+    assert "from talos.runtime.manifest import" in orchestration
+    assert "from talos.runtime.manifest import runtime_node" in conversations
     assert "node = runtime_node(" in conversations
 
 
@@ -523,9 +523,9 @@ def test_bootstrap_entrypoints_import_in_clean_processes() -> None:
         "PYTHONPATH": str(package_root),
     }
     for module in (
-        "flowweave.bootstrap.api",
-        "flowweave.bootstrap.worker",
-        "flowweave.bootstrap.runtime_provider",
+        "talos.bootstrap.api",
+        "talos.bootstrap.worker",
+        "talos.bootstrap.runtime_provider",
     ):
         completed = subprocess.run(
             [sys.executable, "-c", f"import {module}"],
@@ -565,7 +565,7 @@ def test_api_presentation_uses_async_uow_only() -> None:
         source = path.read_text()
         if "sync_sessions" in source:
             violations.append(f"{path.relative_to(SOURCE)} uses sync_sessions")
-        if "flowweave.shared.http" in source and "run_sync" not in source:
+        if "talos.shared.http" in source and "run_sync" not in source:
             violations.append(f"{path.relative_to(SOURCE)} bypasses async run_sync")
     http_source = (SOURCE / "shared" / "http.py").read_text()
     assert "AsyncSession" in http_source
@@ -586,7 +586,7 @@ def test_cross_module_dependencies_use_public_facades() -> None:
         for node in ast.walk(tree):
             if not isinstance(node, ast.ImportFrom) or not node.module:
                 continue
-            prefix = "flowweave.modules."
+            prefix = "talos.modules."
             if not node.module.startswith(prefix):
                 continue
             parts = node.module[len(prefix) :].split(".")

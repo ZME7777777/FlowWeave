@@ -74,6 +74,32 @@ export function splitDiffRows<T extends { kind: 'context' | 'addition' | 'deleti
 
 export type DiffTextRange = { start: number; end: number };
 
+export type SplitDiffMark = { start: number; end: number; kind: 'addition' | 'deletion' | 'modification' | 'conflict' };
+
+/** Mark visible split rows, including the aligned gap on the other side. */
+export function splitDiffMarks<T extends { kind: 'context' | 'addition' | 'deletion'; text: string }>(
+  rows: SplitDiffRow<T>[],
+  conflicted = false,
+): SplitDiffMark[] {
+  const marks: SplitDiffMark[] = [];
+  let conflictWidth = 0;
+  rows.forEach(({ before, after }, index) => {
+    const text = after?.line.text ?? '';
+    const opening = conflicted ? /^(<{7,})(?:[ \t]|$)/.exec(text) : null;
+    if (opening && !conflictWidth) conflictWidth = opening[1].length;
+    const closing = conflictWidth ? /^(>{7,})(?:[ \t]|$)/.exec(text) : null;
+    const added = after?.line.kind === 'addition';
+    const removed = before?.line.kind === 'deletion';
+    const kind = conflictWidth ? 'conflict' : added && removed ? 'modification' : added ? 'addition' : removed ? 'deletion' : null;
+    if (closing?.[1].length === conflictWidth) conflictWidth = 0;
+    if (!kind) return;
+    const previous = marks.at(-1);
+    if (previous?.kind === kind && previous.end === index - 1) previous.end = index;
+    else marks.push({ kind, start: index, end: index });
+  });
+  return marks;
+}
+
 /** Character edits use Unicode code points; offsets address the rendered UTF-16 text. */
 export function intralineDiff(before: string, after: string): { before: DiffTextRange[]; after: DiffTextRange[] } {
   const left = Array.from(before);
@@ -152,22 +178,48 @@ export function diffChangeStartIndexes<T extends { kind: 'context' | 'addition' 
 
 export type GitDiffLine = { oldLine?: number; newLine?: number; kind: 'context' | 'addition' | 'deletion'; text: string; hunk: number };
 
+/**
+ * Git represents CRLF ↔ LF normalization as a removal and an addition for
+ * every affected line. Keep the carriage return in parsed source text so the
+ * renderer can both display the real patch and identify this otherwise
+ * invisible, non-content-only change.
+ */
+export function gitDiffIsLineEndingOnly(lines: GitDiffLine[]): boolean {
+  const rows = splitDiffRows(lines, (previous, next) => previous.hunk !== next.hunk);
+  let replacements = 0;
+  for (const row of rows) {
+    if (!row.before && !row.after) continue;
+    if (row.before?.line.kind !== 'deletion' || row.after?.line.kind !== 'addition') return false;
+    const before = row.before.line.text;
+    const after = row.after.line.text;
+    if (before.replace(/\r$/u, '') !== after.replace(/\r$/u, '') || before.endsWith('\r') === after.endsWith('\r')) return false;
+    replacements += 1;
+  }
+  return replacements > 0;
+}
+
 export function gitDiffLines(value: string): GitDiffLine[] {
   const lines: GitDiffLine[] = [];
   let oldLine = 0;
   let newLine = 0;
   let hunkNumber = 0;
+  let previousHunkHadLines = false;
   let inHunk = false;
   for (const sourceLine of value.split('\n')) {
     const hunkMatch = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(sourceLine);
     if (hunkMatch) {
+      if (previousHunkHadLines && lines.length && lines.at(-1)?.hunk !== hunkNumber + 1) {
+        lines.push({ kind: 'context', text: '⋯', hunk: hunkNumber + 1 });
+      }
       oldLine = Number(hunkMatch[1]);
       newLine = Number(hunkMatch[2]);
       hunkNumber += 1;
+      previousHunkHadLines = true;
       inHunk = true;
       continue;
     }
-    if (!inHunk || sourceLine === '\\ No newline at end of file') continue;
+    if (!inHunk || sourceLine === '\\ No newline at end of file' || sourceLine.startsWith('\\')) continue;
+    if (sourceLine.startsWith('---') || sourceLine.startsWith('+++')) continue;
     if (sourceLine.startsWith('+')) {
       lines.push({ kind: 'addition', newLine, text: sourceLine.slice(1), hunk: hunkNumber });
       newLine += 1;

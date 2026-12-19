@@ -3,8 +3,8 @@ from datetime import UTC, datetime
 import pytest
 from pydantic import ValidationError
 
-from flowweave.modules.orchestration.application.service import _next_cron_at
-from flowweave.shared.schemas import FlowRunScheduleWrite
+from talos.modules.orchestration.application.service import _next_cron_at
+from talos.shared.schemas import FlowRunScheduleWrite
 
 
 @pytest.fixture(autouse=True)

@@ -6,16 +6,16 @@ import pytest
 from sqlalchemy import select
 from test_work_directory_deletion import graph as deletion_graph
 
-from flowweave.bootstrap.worker import TaskWorker
-from flowweave.modules.agent_sessions.application import management_deletion as jobs
-from flowweave.modules.agent_sessions.infrastructure.models import AgentConversationBinding
-from flowweave.modules.tasks.application import service as tasks
-from flowweave.modules.users.application.security import USER_USER_ID, tenant_user
-from flowweave.runtime.base import RuntimeInputReadiness
-from flowweave.shared.application.transactions import finish
-from flowweave.shared.database import now
-from flowweave.shared.errors import DomainError
-from flowweave.shared.models import BackgroundTask, TaskState
+from talos.bootstrap.worker import TaskWorker
+from talos.modules.agent_sessions.application import management_deletion as jobs
+from talos.modules.agent_sessions.infrastructure.models import AgentConversationBinding
+from talos.modules.tasks.application import service as tasks
+from talos.modules.users.application.security import USER_USER_ID, tenant_user
+from talos.runtime.base import RuntimeInputReadiness
+from talos.shared.application.transactions import finish
+from talos.shared.database import now
+from talos.shared.errors import DomainError
+from talos.shared.models import BackgroundTask, TaskState
 
 graph = deletion_graph
 
@@ -193,8 +193,8 @@ def test_expired_worker_cannot_delete_and_dead_job_retains_retry_remainder(graph
 
 
 def test_registered_worker_handler_settles_checkpoints_under_outer_uow(graph):
-    from flowweave.modules.tasks.application.handlers import handle
-    from flowweave.shared.application.transactions import mark_uow_owned, run_commit_actions
+    from talos.modules.tasks.application.handlers import handle
+    from talos.shared.application.transactions import mark_uow_owned, run_commit_actions
 
     g = graph
     ids = [g.binding().id for _ in range(2)]

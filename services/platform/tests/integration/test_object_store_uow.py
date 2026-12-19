@@ -6,18 +6,18 @@ from pathlib import Path
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from flowweave.bootstrap.container import Container
-from flowweave.bootstrap.settings import Settings
-from flowweave.modules.catalog.presentation import router as catalog_router
-from flowweave.modules.runs.presentation import router as runs_router
-from flowweave.shared.application.artifact_store import ArtifactStorePort
-from flowweave.shared.application.transactions import mark_uow_owned
-from flowweave.shared.artifact_store import artifact_store_context
-from flowweave.shared.errors import DomainError
-from flowweave.shared.infrastructure.artifact_store import LocalArtifactStore
-from flowweave.shared.models import FlowDefinition, FlowRun
-from flowweave.shared.schemas import ArtifactWrite, CapabilityCommitWrite, CapabilityValidateWrite
-from flowweave.shared.settings import settings_context
+from talos.bootstrap.container import Container
+from talos.bootstrap.settings import Settings
+from talos.modules.catalog.presentation import router as catalog_router
+from talos.modules.runs.presentation import router as runs_router
+from talos.shared.application.artifact_store import ArtifactStorePort
+from talos.shared.application.transactions import mark_uow_owned
+from talos.shared.artifact_store import artifact_store_context
+from talos.shared.errors import DomainError
+from talos.shared.infrastructure.artifact_store import LocalArtifactStore
+from talos.shared.models import FlowDefinition, FlowRun
+from talos.shared.schemas import ArtifactWrite, CapabilityCommitWrite, CapabilityValidateWrite
+from talos.shared.settings import settings_context
 
 
 class TransactionProbeStore:

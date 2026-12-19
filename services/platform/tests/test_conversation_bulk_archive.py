@@ -4,16 +4,16 @@ from uuid import uuid4
 import pytest
 from test_agent_workspaces import _ready_workspace_for_conversation
 
-from flowweave.modules.agent_sessions.application import conversations
-from flowweave.modules.agent_sessions.infrastructure.models import AgentSidebarConversation
-from flowweave.modules.users.application.security import tenant_bypass, tenant_user
-from flowweave.shared.errors import DomainError
-from flowweave.shared.models import (
+from talos.modules.agent_sessions.application import conversations
+from talos.modules.agent_sessions.infrastructure.models import AgentSidebarConversation
+from talos.modules.users.application.security import tenant_bypass, tenant_user
+from talos.shared.errors import DomainError
+from talos.shared.models import (
     AgentConversationBinding,
     AgentWorkDirectory,
     AgentWorkDirectoryVersion,
 )
-from flowweave.shared.settings import settings_context
+from talos.shared.settings import settings_context
 
 
 @pytest.fixture

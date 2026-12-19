@@ -74,6 +74,8 @@ export type AgentSessionTerminalOptions = Omit<AgentSessionFileOptions, 'downloa
   terminalInstanceId: string;
 };
 export type AgentSessionBrowserOptions = Omit<AgentSessionFileOptions, 'download'>;
+export type AgentMessageSubmissionPhase = 'PREPARING' | 'DISPATCHING' | 'DELIVERED' | 'FAILED' | 'AMBIGUOUS' | 'CANCELLED';
+export interface AgentMessageSubmissionStatus { submission_id: string; phase: AgentMessageSubmissionPhase; event_id: string | null }
 export type AgentSessionStreamStatus = 'connecting' | 'live' | 'recovering' | 'disabled';
 
 /** Product capabilities deliberately supplied by each session host. */
@@ -131,7 +133,7 @@ export interface AgentSessionApi {
   readonly gitChanges: (hostId: AgentSessionHostId, repositoryPath: string, options?: Omit<AgentSessionFileOptions, 'download'>) => Promise<WorkspaceGitChanges>;
   readonly gitWorkingDiff: (hostId: AgentSessionHostId, repositoryPath: string, kind: WorkspaceGitChangeKind, path: string, options?: Omit<AgentSessionFileOptions, 'download'>) => Promise<WorkspaceGitFileDiff>;
   readonly gitCommit: (hostId: AgentSessionHostId, repositoryPath: string, commit: string, options?: Omit<AgentSessionFileOptions, 'download'>) => Promise<WorkspaceGitCommitDetails>;
-  readonly gitDiff: (hostId: AgentSessionHostId, repositoryPath: string, commit: string, path: string, options?: Omit<AgentSessionFileOptions, 'download'>) => Promise<WorkspaceGitFileDiff>;
+  readonly gitDiff: (hostId: AgentSessionHostId, repositoryPath: string, commit: string, path: string, options?: Omit<AgentSessionFileOptions, 'download'> & { cursor?: string; signal?: AbortSignal }) => Promise<WorkspaceGitFileDiff>;
   readonly createWorkDirectory: (hostId: AgentSessionHostId, displayName: string, selectedPaths: string[]) => Promise<AgentSessionWorkDirectory>;
   readonly updateWorkDirectory?: (hostId: AgentSessionHostId, workDirectoryId: AgentSessionWorkDirectoryId, displayName: string) => Promise<AgentSessionWorkDirectory>;
   readonly archiveWorkDirectory?: (hostId: AgentSessionHostId, workDirectoryId: AgentSessionWorkDirectoryId) => Promise<AgentSessionWorkDirectory>;
@@ -150,6 +152,7 @@ export interface AgentSessionApi {
   readonly archiveConversation?: (hostId: AgentSessionHostId, bindingId: AgentSessionBindingId) => Promise<AgentConversation>;
   readonly deleteConversation: (hostId: AgentSessionHostId, bindingId: AgentSessionBindingId) => Promise<import('../types').AgentConversationDeleteResult>;
   readonly conversationEvents: (hostId: AgentSessionHostId, bindingId: AgentSessionBindingId, cursor?: string, historyCursor?: string, diagnosticTrigger?: string, signal?: AbortSignal) => Promise<OpenHandsConversationEventBatch>;
+  readonly conversationMessageIndex: (hostId: AgentSessionHostId, bindingId: AgentSessionBindingId, historyCursor: string, signal?: AbortSignal) => Promise<import('../types').AgentConversationMessageIndex>;
   readonly conversationHydration: (hostId: AgentSessionHostId, bindingId: AgentSessionBindingId, signal?: AbortSignal, cursor?: string) => Promise<AgentConversationHydration>;
   /** Bounded native HEAD check before reusing an in-memory complete branch. */
   readonly conversationHead: (hostId: AgentSessionHostId, bindingId: AgentSessionBindingId) => Promise<AgentConversationHead>;
@@ -166,6 +169,8 @@ export interface AgentSessionApi {
    * event idempotency field, so callers must not retry ambiguous delivery.
    */
   readonly cancelMessageSubmission: (hostId: AgentSessionHostId, bindingId: AgentSessionBindingId, submissionId: string) => Promise<{ cancelled: boolean }>;
+  /** Reads the durable server outcome of one browser submission identity. */
+  readonly messageSubmissionStatus: (hostId: AgentSessionHostId, bindingId: AgentSessionBindingId, submissionId: string) => Promise<AgentMessageSubmissionStatus>;
   readonly sendMessage: (hostId: AgentSessionHostId, bindingId: AgentSessionBindingId, content: string, attachments?: AgentAttachment[], references?: AgentConversationReference[], workspaceReferences?: AgentWorkspaceReference[], annotations?: AgentConversationAnnotation[], clientMessageId?: string, answeredQuestion?: string) => Promise<{ accepted: boolean; cursor?: string | null; event_id?: string | null; compacted?: boolean; queued_during_turn?: boolean }>;
   readonly migrateStreamingConversation: (hostId: AgentSessionHostId, bindingId: AgentSessionBindingId, modelProviderId: string, modelName?: string | null, reasoningEffort?: string | null) => Promise<AgentConversation>;
   readonly uploadConversationAttachment: (hostId: AgentSessionHostId, bindingId: AgentSessionBindingId, file: File, onProgress?: UploadProgressHandler) => Promise<AgentAttachment>;
@@ -255,6 +260,7 @@ export const agentWorkspaceSessionGateway: AgentSessionGateway = {
     deleteConversation: api.deleteAgentConversation,
     conversationEvents: (workspaceId, bindingId, cursor, historyCursor, diagnosticTrigger, signal) =>
       api.agentConversationEvents(workspaceId, bindingId, cursor, historyCursor, diagnosticTrigger, signal),
+    conversationMessageIndex: api.agentConversationMessageIndex,
     conversationHydration: api.agentConversationHydration,
     conversationHead: api.agentConversationHead,
     inputReadiness: api.agentConversationInputReadiness,
@@ -265,6 +271,7 @@ export const agentWorkspaceSessionGateway: AgentSessionGateway = {
     pendingQuestion: api.agentPendingQuestion,
     sendMessage: api.sendAgentMessage,
     cancelMessageSubmission: api.cancelAgentMessageSubmission,
+    messageSubmissionStatus: api.agentMessageSubmissionStatus,
     migrateStreamingConversation: api.migrateAgentStreamingConversation,
     uploadConversationAttachment: api.uploadAgentAttachment,
     uploadDraftAttachment: api.uploadAgentWorkspaceAttachment,
@@ -284,6 +291,35 @@ export const agentWorkspaceSessionGateway: AgentSessionGateway = {
   browserUrl: agentWorkspaceBrowserUrl,
   fileUrl: agentWorkspaceFileUrl,
   subscribe: subscribeToAgentWorkspaceStream,
+};
+
+/**
+ * Personal assistant uses the same formal Workspace Runtime and conversation
+ * surface, but its rail is limited to bindings explicitly classified by the
+ * personal-assistant product API.
+ */
+export const personalAssistantSessionGateway: AgentSessionGateway = {
+  ...agentWorkspaceSessionGateway,
+  id: 'personal-assistant',
+  api: {
+    ...agentWorkspaceSessionGateway.api,
+    defaultHost: api.personalAssistantWorkspace,
+    conversations: async () => api.personalAssistantConversations(),
+    pinnedConversations: async () => [],
+    bootstrapConversation: async (workspaceId, draftId, providerId, _modelName, _reasoningEffort, content, attachments = [], references = [], workspaceReferences = [], _workDirectoryId, _capabilityVersionIds, _credentialIds, idempotencyKey, annotations = []) => {
+      // A personal session must be classified and have its internal memory
+      // MCP frozen before the native Conversation is created.  The former
+      // generic-bootstrap-then-attach flow was too late and placed it in root.
+      const conversation = await api.createPersonalAssistantConversation(
+        { model_provider_id: providerId }, idempotencyKey ?? draftId,
+      );
+      const delivered = await api.sendAgentMessage(
+        workspaceId, conversation.id, content, attachments, references, workspaceReferences,
+        annotations, idempotencyKey ?? draftId,
+      );
+      return { conversation, ...delivered };
+    },
+  },
 };
 
 /**
@@ -350,7 +386,7 @@ export function flowNodeSessionGateway(
       gitCommit: (_hostId, repositoryPath, commit, options) =>
         nodeSessionApi.gitCommit(flowRunId, attemptId, repositoryPath, commit, options?.bindingId, options?.workDirectoryId),
       gitDiff: (_hostId, repositoryPath, commit, path, options) =>
-        nodeSessionApi.gitDiff(flowRunId, attemptId, repositoryPath, commit, path, options?.bindingId, options?.workDirectoryId),
+        nodeSessionApi.gitDiff(flowRunId, attemptId, repositoryPath, commit, path, options?.bindingId, options?.workDirectoryId, options?.cursor, options?.signal),
       deleteFile: (_hostId, path, options) =>
         nodeSessionApi.deleteWorkspaceFile(flowRunId, attemptId, path, options),
       createFile: (_hostId, parentPath, name, kind, options) =>
@@ -394,6 +430,8 @@ export function flowNodeSessionGateway(
       deleteConversation: (_hostId, bindingId) => nodeSessionApi.remove(flowRunId, attemptId, bindingId),
       conversationEvents: (_hostId, bindingId, cursor, historyCursor, diagnosticTrigger, signal) =>
         nodeSessionApi.events(flowRunId, attemptId, bindingId, cursor, historyCursor, diagnosticTrigger, signal),
+      conversationMessageIndex: (_hostId, bindingId, historyCursor, signal) =>
+        nodeSessionApi.messageIndex(flowRunId, attemptId, bindingId, historyCursor, signal),
       conversationHydration: (_hostId, bindingId, signal, cursor) =>
         nodeSessionApi.hydration(flowRunId, attemptId, bindingId, signal, cursor),
       conversationHead: (_hostId, bindingId) =>
@@ -409,6 +447,8 @@ export function flowNodeSessionGateway(
       pendingConfirmation: (_hostId, bindingId) => nodeSessionApi.pendingConfirmation(flowRunId, attemptId, bindingId),
       cancelMessageSubmission: (_hostId, bindingId, submissionId) =>
         nodeSessionApi.cancelMessageSubmission(flowRunId, attemptId, bindingId, submissionId),
+      messageSubmissionStatus: (_hostId, bindingId, submissionId) =>
+        nodeSessionApi.messageSubmissionStatus(flowRunId, attemptId, bindingId, submissionId),
       sendMessage: (_hostId, bindingId, content, attachments = [], references = [], workspaceReferences = [], annotations = [], clientMessageId, answeredQuestion) =>
         nodeSessionApi.message(flowRunId, attemptId, bindingId, content, attachments, references, workspaceReferences, clientMessageId, annotations, answeredQuestion),
       migrateStreamingConversation: (_hostId, bindingId, providerId, modelName, reasoningEffort) =>
@@ -461,3 +501,13 @@ export function flowNodeSessionGateway(
       subscribeToNodeSessionStream(flowRunId, attemptId, bindingId, onEvent, onStatus),
   };
 }
+
+/** Response-space conversations share their dedicated native Agent Workspace Runtime. */
+export const responseSpaceSessionGateway: AgentSessionGateway = {
+  ...agentWorkspaceSessionGateway,
+  id: 'response-space',
+  api: {
+    ...agentWorkspaceSessionGateway.api,
+    defaultHost: api.responseAgentWorkspace,
+  },
+};

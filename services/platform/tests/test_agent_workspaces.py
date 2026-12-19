@@ -16,38 +16,39 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select
 
-from flowweave.bootstrap.runtime_provider import RuntimeProviderResourceWrite
-from flowweave.modules.agent_sessions.application import (
+from talos.bootstrap.runtime_provider import RuntimeProviderResourceWrite
+from talos.bootstrap.settings import Settings
+from talos.modules.agent_sessions.application import (
     history_integration,
     resumable_attachments,
     sidebar_conversations,
 )
-from flowweave.modules.agent_sessions.application import search as conversation_search
-from flowweave.modules.agent_sessions.application.host import (
+from talos.modules.agent_sessions.application import search as conversation_search
+from talos.modules.agent_sessions.application.host import (
     READ_SESSIONS,
     AgentSessionHostContext,
 )
-from flowweave.modules.agent_sessions.infrastructure.models import (
+from talos.modules.agent_sessions.infrastructure.models import (
     AgentAttachmentUpload,
     AgentAttachmentUploadPart,
     AgentConversationMessageAttachment,
 )
-from flowweave.modules.agent_workspaces.application import (
+from talos.modules.agent_workspaces.application import (
     conversations,
     titles,
     work_directories,
     workspace,
 )
-from flowweave.modules.agent_workspaces.application.service import (
+from talos.modules.agent_workspaces.application.service import (
     ensure_default_agent_workspace,
     process_agent_workspace_runtime,
     recover_default_agent_workspace_runtime_task,
     runtime_allocation_for_agent_workspace,
 )
-from flowweave.modules.agent_workspaces.application.session_host import (
+from talos.modules.agent_workspaces.application.session_host import (
     resolve_agent_workspace_session_host,
 )
-from flowweave.modules.agent_workspaces.infrastructure.models import (
+from talos.modules.agent_workspaces.infrastructure.models import (
     AgentConversationBinding,
     AgentConversationCommand,
     AgentWorkDirectory,
@@ -57,26 +58,26 @@ from flowweave.modules.agent_workspaces.infrastructure.models import (
     AgentWorkspaceRuntimeAllocation,
     AgentWorkspaceRuntimeGeneration,
 )
-from flowweave.modules.agent_workspaces.presentation import router as agent_router
-from flowweave.modules.model_providers.infrastructure.models import ModelProvider, ProviderModel
-from flowweave.modules.model_providers.public import TitleProviderSnapshot
-from flowweave.modules.sandboxes.infrastructure.docker import (
+from talos.modules.agent_workspaces.presentation import router as agent_router
+from talos.modules.model_providers.infrastructure.models import ModelProvider, ProviderModel
+from talos.modules.model_providers.public import TitleProviderSnapshot
+from talos.modules.personal_assistant.application import service as personal_assistant_service
+from talos.modules.sandboxes.infrastructure.docker import (
     DockerObservation,
     DockerSandboxProvider,
 )
-from flowweave.modules.tasks.public import Lease
-from flowweave.modules.users.application.security import (
-    FLOWWEAVE_USER_ID,
+from talos.modules.tasks.public import Lease
+from talos.modules.users.application.security import (
+    TALOS_USER_ID,
     USER_USER_ID,
     tenant_user,
     user_runtime_project_root,
 )
-from flowweave.runtime.base import (
+from talos.runtime.base import (
     RuntimeConversationActivity,
     RuntimeConversationIdentity,
     RuntimeEvent,
     RuntimeEventBatch,
-    RuntimeForkRecovery,
     RuntimeInputReadiness,
     RuntimeMessageSearchResult,
     RuntimePendingAction,
@@ -84,13 +85,13 @@ from flowweave.runtime.base import (
     RuntimeProvider,
     RuntimeResult,
 )
-from flowweave.runtime.dependencies import runtime_context
-from flowweave.runtime.mock import MockRuntime
-from flowweave.shared.artifact_store import artifact_store_context
-from flowweave.shared.credentials_crypto import encrypt_secret
-from flowweave.shared.errors import DomainError
-from flowweave.shared.models import BackgroundTask, CapabilityVersion, ManagedSandbox, TaskState
-from flowweave.shared.settings import settings_context
+from talos.runtime.dependencies import runtime_context
+from talos.runtime.mock import MockRuntime
+from talos.shared.artifact_store import artifact_store_context
+from talos.shared.credentials_crypto import encrypt_secret
+from talos.shared.errors import DomainError
+from talos.shared.models import BackgroundTask, CapabilityVersion, ManagedSandbox, TaskState
+from talos.shared.settings import settings_context
 
 
 def _agent_project_root(settings, db, workspace):
@@ -101,6 +102,27 @@ def _agent_project_root(settings, db, workspace):
     )
     assert allocation is not None
     return settings.workspace_root / allocation.relative_root / "workspace/project"
+
+
+def test_personal_assistant_directory_uses_the_default_workspace_runtime(
+    settings, db_session_factory
+):
+    with settings_context(settings), tenant_user(USER_USER_ID), db_session_factory() as db:
+        default = ensure_default_agent_workspace(db)
+        assistant_workspace = personal_assistant_service.get_workspace(db)
+        assert assistant_workspace["id"] == default.id
+        default_allocation = runtime_allocation_for_agent_workspace(db, default.id)
+        assert default_allocation.relative_root == ".agent-workspaces/platform-default"
+        directory = work_directories.create_personal_assistant_work_directory(db, default.id)
+        assert _agent_project_root(settings, db, default).joinpath(
+            "users", USER_USER_ID, ".flowweave/personal-assistant"
+        ).is_dir()
+        assert directory["display_name"] == "个人助手"
+        runtime = db.scalar(
+            select(AgentWorkspaceRuntime).where(AgentWorkspaceRuntime.workspace_id == default.id)
+        )
+        assert runtime is not None
+        assert runtime.workspace_allocation_id == default_allocation.id
 
 
 def test_workspace_preview_chunk_stays_on_safe_utf8_and_line_boundaries(tmp_path):
@@ -182,6 +204,77 @@ def test_git_history_returns_reusable_object_ids_for_every_log_record(tmp_path):
             details["files"][0]["path"],
         )
         assert diff["path"] == "history.txt"
+
+
+def test_git_commit_diff_streams_pages_and_rejects_cursor_reuse(tmp_path, monkeypatch):
+    repository = tmp_path / "project"
+    repository.mkdir()
+
+    def git(*arguments: str) -> str:
+        result = subprocess.run(
+            ["git", "-C", str(repository), *arguments],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        return result.stdout.strip()
+
+    git("init")
+    git("config", "user.name", "FlowWeave Test")
+    git("config", "user.email", "test@example.invalid")
+    (repository / "large.txt").write_text("base\n")
+    git("add", "large.txt")
+    git("commit", "-m", "base")
+    (repository / "large.txt").write_text("first\n" + "unchanged\n" * 40_000 + "last\n")
+    git("add", "large.txt")
+    git("commit", "-m", "large change")
+    commit = git("rev-parse", "HEAD")
+    monkeypatch.setattr(workspace, "_authorized_repository", lambda *_args: (repository, "repo"))
+
+    with settings_context(Settings(credentials_master_key="test-git-diff-cursor-key-0123456789")):
+        first = workspace.git_file_diff(
+            tmp_path,
+            "/runtime/workspace/project",
+            ("/runtime/workspace/project",),
+            "repo",
+            commit,
+            "large.txt",
+            page_size=16 * 1024,
+        )
+        assert first["truncated"] is True
+        assert first["next_cursor"]
+        assert first["diff"].endswith("\n")
+        pages = [first]
+        while pages[-1]["next_cursor"]:
+            pages.append(
+                workspace.git_file_diff(
+                    tmp_path,
+                    "/runtime/workspace/project",
+                    ("/runtime/workspace/project",),
+                    "repo",
+                    commit,
+                    "large.txt",
+                    pages[-1]["next_cursor"],
+                    16 * 1024,
+                )
+            )
+        assert pages[-1]["next_cursor"] is None
+        patch = "".join(page["diff"] for page in pages)
+        assert "+last" in patch
+        assert patch.count("+unchanged") == 40_000
+        assert sum(map(lambda page: len(page["diff"].encode()), pages)) < 512 * 1024
+        tampered = first["next_cursor"][:-1] + ("A" if first["next_cursor"][-1] != "A" else "B")
+        with pytest.raises(DomainError, match="分页标识"):
+            workspace.git_file_diff(
+                tmp_path,
+                "/runtime/workspace/project",
+                ("/runtime/workspace/project",),
+                "repo",
+                commit,
+                "large.txt",
+                tampered,
+                16 * 1024,
+            )
 
 
 def test_git_history_marks_commits_ahead_of_the_upstream_branch(tmp_path):
@@ -581,11 +674,11 @@ def test_agent_work_directory_root_is_implicit_and_versions_are_immutable(
 def test_case_directory_create_rollback_removes_only_uncommitted_directory(
     settings, db_session_factory
 ):
-    from flowweave.shared.application.transactions import run_rollback_actions
+    from talos.shared.application.transactions import run_rollback_actions
 
-    with settings_context(settings), tenant_user(FLOWWEAVE_USER_ID), db_session_factory() as db:
+    with settings_context(settings), tenant_user(TALOS_USER_ID), db_session_factory() as db:
         workspace = ensure_default_agent_workspace(db)
-        root = _agent_project_root(settings, db, workspace) / "users" / FLOWWEAVE_USER_ID
+        root = _agent_project_root(settings, db, workspace) / "users" / TALOS_USER_ID
         case_id = str(uuid4())
         work_directories.create_case_work_directory(db, workspace.id, case_id, "Case")
         target = root / ".flowweave/cases" / case_id
@@ -598,11 +691,11 @@ def test_case_directory_create_rollback_removes_only_uncommitted_directory(
 def test_case_directory_delete_waits_for_commit_and_preserves_other_files(
     settings, db_session_factory
 ):
-    from flowweave.shared.application.transactions import finish
+    from talos.shared.application.transactions import finish
 
-    with settings_context(settings), tenant_user(FLOWWEAVE_USER_ID), db_session_factory() as db:
+    with settings_context(settings), tenant_user(TALOS_USER_ID), db_session_factory() as db:
         workspace = ensure_default_agent_workspace(db)
-        root = _agent_project_root(settings, db, workspace) / "users" / FLOWWEAVE_USER_ID
+        root = _agent_project_root(settings, db, workspace) / "users" / TALOS_USER_ID
         case_id = str(uuid4())
         item = work_directories.create_case_work_directory(db, workspace.id, case_id, "Case")
         target = root / ".flowweave/cases" / case_id
@@ -615,7 +708,7 @@ def test_case_directory_delete_waits_for_commit_and_preserves_other_files(
         work_directories.delete_case_work_directory(db, workspace.id, case_id, item["id"])
         assert target.is_dir()
         db.rollback()
-        from flowweave.shared.application.transactions import run_rollback_actions
+        from talos.shared.application.transactions import run_rollback_actions
 
         run_rollback_actions(db)
         assert target.is_dir()
@@ -630,9 +723,9 @@ def test_case_directory_delete_waits_for_commit_and_preserves_other_files(
 def test_case_directory_delete_rejects_symlink_ancestors(
     settings, db_session_factory, tmp_path, component
 ):
-    with settings_context(settings), tenant_user(FLOWWEAVE_USER_ID), db_session_factory() as db:
+    with settings_context(settings), tenant_user(TALOS_USER_ID), db_session_factory() as db:
         workspace = ensure_default_agent_workspace(db)
-        root = _agent_project_root(settings, db, workspace) / "users" / FLOWWEAVE_USER_ID
+        root = _agent_project_root(settings, db, workspace) / "users" / TALOS_USER_ID
         case_id = str(uuid4())
         item = work_directories.create_case_work_directory(db, workspace.id, case_id, "Case")
         relative = Path(".flowweave/cases") / case_id
@@ -653,11 +746,11 @@ def test_case_directory_delete_rejects_symlink_ancestors(
 def test_case_directory_delete_revalidates_path_after_database_commit(
     settings, db_session_factory, tmp_path
 ):
-    from flowweave.shared.application.transactions import finish
+    from talos.shared.application.transactions import finish
 
-    with settings_context(settings), tenant_user(FLOWWEAVE_USER_ID), db_session_factory() as db:
+    with settings_context(settings), tenant_user(TALOS_USER_ID), db_session_factory() as db:
         workspace = ensure_default_agent_workspace(db)
-        root = _agent_project_root(settings, db, workspace) / "users" / FLOWWEAVE_USER_ID
+        root = _agent_project_root(settings, db, workspace) / "users" / TALOS_USER_ID
         case_id = str(uuid4())
         item = work_directories.create_case_work_directory(db, workspace.id, case_id, "Case")
         target = root / ".flowweave/cases" / case_id
@@ -778,7 +871,7 @@ def test_default_agent_workspace_has_external_storage_and_no_flow_owner(
             settings.workspace_root
             / allocation.relative_root
             / "workspace/project/users"
-            / FLOWWEAVE_USER_ID
+            / TALOS_USER_ID
         )
         assert runtime_user_root.is_dir()
         assert runtime_user_root.stat().st_mode & 0o777 == 0o700
@@ -801,12 +894,12 @@ def test_existing_agent_workspace_allocation_restores_builtin_runtime_user_root(
         users_root = (
             settings.workspace_root / allocation.relative_root / "workspace/project" / "users"
         )
-        (users_root / FLOWWEAVE_USER_ID).rmdir()
+        (users_root / TALOS_USER_ID).rmdir()
         users_root.rmdir()
 
         runtime_allocation_for_agent_workspace(db, workspace.id)
 
-        restored = users_root / FLOWWEAVE_USER_ID
+        restored = users_root / TALOS_USER_ID
         assert restored.is_dir()
         assert restored.stat().st_mode & 0o777 == 0o700
 
@@ -874,7 +967,7 @@ def test_unavailable_workspace_runtime_refreshes_missing_deployment_image(
     first_digest = "sha256:" + "1" * 64
     replacement_digest = "sha256:" + "2" * 64
     monkeypatch.setattr(
-        "flowweave.modules.agent_workspaces.application.service.resolve_setup_image",
+        "talos.modules.agent_workspaces.application.service.resolve_setup_image",
         lambda _reference: ("image", first_digest),
     )
     with settings_context(configured), db_session_factory() as db:
@@ -884,7 +977,7 @@ def test_unavailable_workspace_runtime_refreshes_missing_deployment_image(
         )
         assert runtime is not None and runtime.runtime_image_digest == first_digest
         monkeypatch.setattr(
-            "flowweave.modules.agent_workspaces.application.service.resolve_setup_image",
+            "talos.modules.agent_workspaces.application.service.resolve_setup_image",
             lambda _reference: ("image", replacement_digest),
         )
         runtime.active_generation = 1
@@ -911,7 +1004,7 @@ def test_workspace_runtime_keeps_old_image_only_for_provider_confirmed_resource(
     old_digest = "sha256:" + "4" * 64
     replacement_digest = "sha256:" + "5" * 64
     monkeypatch.setattr(
-        "flowweave.modules.agent_workspaces.application.service.resolve_setup_image",
+        "talos.modules.agent_workspaces.application.service.resolve_setup_image",
         lambda _reference: ("image", old_digest),
     )
     with settings_context(configured), db_session_factory() as db:
@@ -941,7 +1034,7 @@ def test_workspace_runtime_keeps_old_image_only_for_provider_confirmed_resource(
         )
         db.flush()
         monkeypatch.setattr(
-            "flowweave.modules.agent_workspaces.application.service.resolve_setup_image",
+            "talos.modules.agent_workspaces.application.service.resolve_setup_image",
             lambda _reference: ("image", replacement_digest),
         )
 
@@ -959,7 +1052,7 @@ def test_dead_workspace_runtime_task_retries_when_resource_is_not_healthy(
     )
     digest = "sha256:" + "3" * 64
     monkeypatch.setattr(
-        "flowweave.modules.agent_workspaces.application.service.resolve_setup_image",
+        "talos.modules.agent_workspaces.application.service.resolve_setup_image",
         lambda _reference: ("image", digest),
     )
     with settings_context(configured), db_session_factory() as db:
@@ -1194,7 +1287,7 @@ def test_workspace_runtime_recovery_refreshes_removed_image_digest(
         )
 
     monkeypatch.setattr(
-        "flowweave.modules.agent_workspaces.application.service.resolve_setup_image",
+        "talos.modules.agent_workspaces.application.service.resolve_setup_image",
         resolve_image,
     )
     monkeypatch.setattr(DockerSandboxProvider, "ensure_running", ensure_running)
@@ -1246,7 +1339,7 @@ def test_workspace_runtime_image_drift_replaces_the_old_generation(
         )
 
     monkeypatch.setattr(
-        "flowweave.modules.agent_workspaces.application.service.resolve_setup_image",
+        "talos.modules.agent_workspaces.application.service.resolve_setup_image",
         resolve_image,
     )
     monkeypatch.setattr(DockerSandboxProvider, "ensure_running", ensure_running)
@@ -1434,8 +1527,16 @@ def test_conversation_search_scopes_to_selected_work_directories_and_serializes_
         ),
     )
     runtime = ScopedSearchRuntime()
-    with settings_context(settings), db_session_factory() as db, runtime_context(runtime):
+    with (
+        settings_context(settings),
+        tenant_user(TALOS_USER_ID),
+        db_session_factory() as db,
+        runtime_context(runtime),
+    ):
         item = _ready_workspace_for_conversation(db)
+        root = _agent_project_root(settings, db, item) / "users" / TALOS_USER_ID
+        (root / "backend").mkdir(parents=True, exist_ok=True)
+        (root / "frontend").mkdir(parents=True, exist_ok=True)
         selected = work_directories.create_work_directory(db, item.id, "后端", ("backend",))
         ignored = work_directories.create_work_directory(db, item.id, "前端", ("frontend",))
         root = conversations.create_conversation(
@@ -1478,6 +1579,25 @@ def test_conversation_search_scopes_to_selected_work_directories_and_serializes_
                 ),
             )
 
+        original_projection = conversations._project_conversation_references
+        monkeypatch.setattr(
+            conversations,
+            "_project_conversation_references",
+            lambda text: ("visible unrelated", (), (), ())
+            if text == "needle: hidden transport"
+            else original_projection(text),
+        )
+        selected_native_id = bindings[selected_conversation["id"]].openhands_conversation_id
+        runtime.messages[selected_native_id] += (
+            RuntimeEvent(
+                "hidden-event",
+                "MESSAGE",
+                {
+                    "source": "user",
+                    "content": "needle: hidden transport",
+                },
+            ),
+        )
         started = conversation_search.start(
             db,
             item.id,
@@ -1492,6 +1612,35 @@ def test_conversation_search_scopes_to_selected_work_directories_and_serializes_
         assert result["state"] == "SUCCEEDED"
         assert result["is_partial"] is False
         assert {hit["binding_id"] for hit in result["hits"]} == {selected_conversation["id"]}
+        assert {hit["event_id"] for hit in result["hits"]} == {"selected-event"}
+        native_search = runtime.search_conversations
+        native_read = runtime.read_search_events
+
+        def indexed_search(handles, query):
+            response = native_search(handles, query)
+            for hit in response["hits"]:
+                hit["snippet"] = "needle"
+            return response
+
+        def forbidden_read(*args, **kwargs):
+            raise AssertionError("Native verified results must not be scanned again")
+
+        monkeypatch.setattr(runtime, "search_conversations", indexed_search)
+        monkeypatch.setattr(runtime, "read_search_events", forbidden_read)
+        indexed = conversation_search.start(
+            db, item.id, "needle", work_directory_ids=[selected["id"]], include_root=False
+        )
+        conversation_search.process(db, indexed["id"])
+        monkeypatch.setattr(runtime, "read_search_events", native_read)
+        indexed_result = conversation_search.status(db, item.id, indexed["id"])
+        assert indexed_result["state"] == "SUCCEEDED"
+        assert not indexed_result["is_partial"]
+        assert {hit["event_id"] for hit in indexed_result["hits"]} == {"selected-event"}
+        db.commit()
+        with tenant_user(str(uuid4())), db_session_factory() as other_db:
+            with pytest.raises(DomainError) as hidden_search:
+                conversation_search.status(other_db, item.id, started["id"])
+            assert hidden_search.value.status == 404
 
         with pytest.raises(DomainError) as invalid_scope:
             conversation_search.start(
@@ -1682,7 +1831,6 @@ def test_agent_workspace_selected_skill_is_frozen_and_mounted(
         assert frozen == selected
 
 
-
 @pytest.mark.parametrize("named_directory", [False, True])
 def test_agent_workspace_session_configuration_is_inherited_by_bootstrap(
     settings, container, db_session_factory, monkeypatch, skill_capability, named_directory
@@ -1724,7 +1872,7 @@ def test_agent_workspace_session_configuration_is_inherited_by_bootstrap(
     runtime = CapturingRuntime()
     with (
         settings_context(settings),
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         artifact_store_context(container.artifact_store),
         db_session_factory() as db,
         runtime_context(runtime),
@@ -1732,7 +1880,9 @@ def test_agent_workspace_session_configuration_is_inherited_by_bootstrap(
         workspace = _ready_workspace_for_conversation(db)
         directory_id = None
         if named_directory:
-            project_root = _agent_project_root(settings, db, workspace) / "users" / FLOWWEAVE_USER_ID
+            project_root = (
+                _agent_project_root(settings, db, workspace) / "users" / TALOS_USER_ID
+            )
             (project_root / "backend").mkdir(parents=True, exist_ok=True)
             directory_id = work_directories.create_work_directory(
                 db, workspace.id, "backend", ("backend",)
@@ -1805,7 +1955,7 @@ def test_agent_workspace_loads_capability_through_native_marketplace(
     )
     runtime = CapturingRuntime()
     with (
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         settings_context(settings),
         artifact_store_context(container.artifact_store),
         db_session_factory() as db,
@@ -1830,7 +1980,6 @@ def test_agent_workspace_loads_capability_through_native_marketplace(
         ]
         assert len(runtime.plugin_refs) == 1
         assert runtime.plugin_refs[0].endswith(f"@flowweave-{created['id']}")
-
 
 
 def test_agent_workspace_registers_capabilities_as_one_ordered_batch(
@@ -1885,7 +2034,7 @@ def test_agent_workspace_registers_capabilities_as_one_ordered_batch(
     )
     runtime = CapturingRuntime()
     with (
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         settings_context(settings),
         artifact_store_context(container.artifact_store),
         db_session_factory() as db,
@@ -1997,7 +2146,7 @@ def test_agent_workspace_selected_plugin_and_mcp_are_mounted(
     runtime = CapturingRuntime()
     with (
         settings_context(settings),
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         artifact_store_context(container.artifact_store),
         db_session_factory() as db,
         runtime_context(runtime),
@@ -2143,7 +2292,6 @@ def test_agent_workspace_text_preview_is_paged_and_download_remains_complete(
         assert downloaded.next_offset is None
 
 
-
 def test_automation_workspace_files_are_readable_only_inside_its_frozen_scope(
     settings, db_session_factory
 ):
@@ -2170,9 +2318,12 @@ def test_automation_workspace_files_are_readable_only_inside_its_frozen_scope(
         assert listing["entries"] == [
             {"path": report_path, "kind": "file", "size": len(report.read_bytes())}
         ]
-        assert workspace.download(
-            db, item.id, report_path, work_directory_id=directory["id"], preview=True
-        ).content == report.read_bytes()
+        assert (
+            workspace.download(
+                db, item.id, report_path, work_directory_id=directory["id"], preview=True
+            ).content
+            == report.read_bytes()
+        )
 
         with pytest.raises(DomainError, match="当前工作目录范围"):
             workspace.download(
@@ -2266,8 +2417,7 @@ def test_agent_workspace_allows_only_bound_conversation_attachments_outside_scop
             del handle, filename, content_type, content
             assert attachment_owner_id is not None
             return (
-                "/runtime/workspace/project/service/.uploads/"
-                f"{attachment_owner_id}-{uuid4().hex}"
+                f"/runtime/workspace/project/service/.uploads/{attachment_owner_id}-{uuid4().hex}"
             )
 
     monkeypatch.setattr(
@@ -2310,14 +2460,9 @@ def test_agent_workspace_allows_only_bound_conversation_attachments_outside_scop
             content_type="application/pdf",
             content=b"%PDF-1.7",
         )
-        assert str(attachment["path"]).startswith(
-            "/runtime/workspace/project/service/.uploads/"
-        )
+        assert str(attachment["path"]).startswith("/runtime/workspace/project/service/.uploads/")
         upload_path = (
-            project_root
-            / "service"
-            / ".uploads"
-            / str(attachment["path"]).rsplit("/", 1)[-1]
+            project_root / "service" / ".uploads" / str(attachment["path"]).rsplit("/", 1)[-1]
         )
         upload_path.parent.mkdir()
         upload_path.write_bytes(b"%PDF-1.7")
@@ -2363,11 +2508,7 @@ def test_agent_workspace_allows_only_bound_conversation_attachments_outside_scop
         assert not upload_path.exists()
 
 
-
-
-def test_agent_workspace_allows_only_own_uncreated_draft_attachment(
-    settings, db_session_factory
-):
+def test_agent_workspace_allows_only_own_uncreated_draft_attachment(settings, db_session_factory):
     with settings_context(settings), db_session_factory() as db, runtime_context(MockRuntime()):
         item = _ready_workspace_for_conversation(db)
         project_root = _agent_project_root(settings, db, item)
@@ -2377,8 +2518,12 @@ def test_agent_workspace_allows_only_own_uncreated_draft_attachment(
         other_owner_id = str(uuid4())
         uploads = project_root / "uploads"
         uploads.mkdir()
-        owned_path = f"{user_runtime_project_root(item.id)}/uploads/{owner_id}-{'a' * 32}--draft.png"
-        other_path = f"{user_runtime_project_root(item.id)}/uploads/{other_owner_id}-{'b' * 32}--other.png"
+        owned_path = (
+            f"{user_runtime_project_root(item.id)}/uploads/{owner_id}-{'a' * 32}--draft.png"
+        )
+        other_path = (
+            f"{user_runtime_project_root(item.id)}/uploads/{other_owner_id}-{'b' * 32}--other.png"
+        )
         (uploads / owned_path.rsplit("/", 1)[-1]).write_bytes(b"draft-image")
         (uploads / other_path.rsplit("/", 1)[-1]).write_bytes(b"other-image")
 
@@ -2409,7 +2554,9 @@ def test_deleting_pending_agent_attachment_removes_its_file_and_projection(
         ):
             del handle, filename, content_type, content
             assert attachment_owner_id is not None
-            return f"/runtime/workspace/project/uploads/{attachment_owner_id}-{uuid4().hex}--draft.png"
+            return (
+                f"/runtime/workspace/project/uploads/{attachment_owner_id}-{uuid4().hex}--draft.png"
+            )
 
     monkeypatch.setattr(
         conversations,
@@ -2464,7 +2611,9 @@ def test_deleting_sent_agent_attachment_is_rejected(settings, db_session_factory
         ):
             del handle, filename, content_type, content
             assert attachment_owner_id is not None
-            return f"/runtime/workspace/project/uploads/{attachment_owner_id}-{uuid4().hex}--sent.png"
+            return (
+                f"/runtime/workspace/project/uploads/{attachment_owner_id}-{uuid4().hex}--sent.png"
+            )
 
     monkeypatch.setattr(
         conversations,
@@ -2513,7 +2662,7 @@ def test_deleting_sent_agent_attachment_is_rejected(settings, db_session_factory
 def test_deleting_agent_conversation_deletes_resumable_upload_state(settings, db_session_factory):
     with (
         settings_context(settings),
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         db_session_factory() as db,
         runtime_context(MockRuntime()),
     ):
@@ -2959,7 +3108,6 @@ def test_agent_workspace_bootstrap_creates_only_on_first_message_and_freezes_dir
         assert len(conversations.list_conversations(db, workspace.id)) == 1
 
 
-
 def test_agent_workspace_bootstrap_starts_native_goal_without_plain_first_message(
     settings, db_session_factory, monkeypatch
 ):
@@ -3016,9 +3164,7 @@ def test_agent_workspace_bootstrap_starts_native_goal_without_plain_first_messag
 
 def test_workspace_activity_reads_questions_only_for_native_waiting_status(monkeypatch):
     statuses = ["idle", "finished", "paused", "error", "running", "waiting_for_user_input"]
-    bindings = [
-        SimpleNamespace(id=status, openhands_conversation_id=status) for status in statuses
-    ]
+    bindings = [SimpleNamespace(id=status, openhands_conversation_id=status) for status in statuses]
     native_activity = {
         status: RuntimeConversationActivity(status, status, datetime.now(UTC).isoformat())
         for status in statuses
@@ -3037,6 +3183,29 @@ def test_workspace_activity_reads_questions_only_for_native_waiting_status(monke
 
     assert result == {"waiting_for_user_input": "open-question"}
     assert probes == ["waiting_for_user_input"]
+
+
+def test_workspace_activity_keeps_long_waiting_questions(monkeypatch):
+    bindings = [SimpleNamespace(id="waiting", openhands_conversation_id="waiting")]
+    native_activity = {
+        "waiting": RuntimeConversationActivity(
+            "waiting",
+            "waiting_for_user_input",
+            (datetime.now(UTC) - timedelta(hours=1)).isoformat(),
+        )
+    }
+
+    def pending_question(_handle):
+        return SimpleNamespace(action_id="q")
+
+    monkeypatch.setattr(
+        conversations, "get_runtime", lambda: SimpleNamespace(get_pending_question=pending_question)
+    )
+    monkeypatch.setattr(conversations, "_handle", lambda _db, _workspace, binding: binding.id)
+
+    assert conversations._open_question_binding_ids(None, None, bindings, native_activity) == {
+        "waiting": "q"
+    }
 
 
 @pytest.mark.parametrize("source_version_state", ["PUBLISHED", "RETIRED", "missing"])
@@ -3077,7 +3246,7 @@ def test_sidebar_conversation_inherits_source_configuration_and_appends_context(
     )
     with (
         settings_context(settings),
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         artifact_store_context(container.artifact_store),
         db_session_factory() as db,
         runtime_context(runtime),
@@ -3120,6 +3289,17 @@ def test_sidebar_conversation_inherits_source_configuration_and_appends_context(
             source_version.state = source_version_state
         db.commit()
 
+        annotation = {
+            "id": str(uuid4()),
+            "anchor_kind": "CONVERSATION_TEXT",
+            "anchor": {
+                "source_binding_id": source["id"],
+                "event_id": "source-event",
+                "quote": "SELECT id\nFROM example;",
+                "compact_start": 0,
+            },
+            "comment": "",
+        }
         created = sidebar_conversations.create_sidebar_conversation(
             db,
             workspace.id,
@@ -3129,6 +3309,7 @@ def test_sidebar_conversation_inherits_source_configuration_and_appends_context(
             attachments=(),
             references=(),
             idempotency_key="sidebar-child",
+            annotations=(annotation,),
         )["conversation"]
         child = db.get(AgentConversationBinding, created["id"])
 
@@ -3153,7 +3334,11 @@ def test_sidebar_conversation_inherits_source_configuration_and_appends_context(
         assert recovered["source_binding_id"] == source["id"]
         assert recovered["expired"] is False
         assert len(runtime.requests) == 2
-        assert runtime.messages[-1] == "侧边追问"
+        _, _, encoded = runtime.messages[-1].partition("---FLOWWEAVE_MESSAGE_CONTEXT_V5---\n")
+        envelope = json.loads(encoded)
+        assert envelope["current_user_request"] == {"content": "侧边追问"}
+        assert envelope["collaboration_annotations"] == [annotation]
+        assert envelope["reference_materials"] == []
         assert prepared_history[0][2] == ()
         assert prepared_history[1][0:2] == (workspace.id, child.id)
         implicit_reference = prepared_history[1][2][0]
@@ -3576,27 +3761,35 @@ def test_agent_workspace_bootstrap_explicit_failure_cleans_up_hidden_conversatio
     runtime = FailingBootstrapRuntime()
     with (
         settings_context(settings),
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         db_session_factory() as db,
         runtime_context(runtime),
     ):
-        from flowweave.modules.agent_sessions.infrastructure.models import (
+        from talos.modules.agent_sessions.infrastructure.models import (
             AgentConversationCredentialSync,
         )
-        from flowweave.modules.credentials.infrastructure.models import WebsiteCredential
+        from talos.modules.credentials.infrastructure.models import WebsiteCredential
 
         workspace = _ready_workspace_for_conversation(db)
         credential = WebsiteCredential(
-            name="bootstrap-fixture", target_host="example.test", auth_type="TOKEN",
+            name="bootstrap-fixture",
+            target_host="example.test",
+            auth_type="TOKEN",
             encrypted_secret=encrypt_secret("fixture-secret"),
         )
         db.add(credential)
         db.commit()
         if failure_stage == "history":
+
             def reject_history(db, _workspace, binding, _references):
-                assert db.scalar(select(AgentConversationCredentialSync).where(
-                    AgentConversationCredentialSync.binding_id == binding.id
-                )) is not None
+                assert (
+                    db.scalar(
+                        select(AgentConversationCredentialSync).where(
+                            AgentConversationCredentialSync.binding_id == binding.id
+                        )
+                    )
+                    is not None
+                )
                 raise DomainError(
                     "AGENT_HISTORY_CAPABILITY_UNAVAILABLE", "history unavailable", 409
                 )
@@ -3637,7 +3830,9 @@ def test_agent_workspace_bootstrap_explicit_failure_cleans_up_hidden_conversatio
         assert len(list(db.scalars(select(AgentConversationCredentialSync)))) == 1
 
 
-@pytest.mark.parametrize("cancel_stage", ["before_reserve", "before_native_create", "before_send", "after_send"])
+@pytest.mark.parametrize(
+    "cancel_stage", ["before_reserve", "before_native_create", "before_send", "after_send"]
+)
 def test_agent_workspace_bootstrap_cancel_until_first_message_is_dispatched(
     settings, db_session_factory, monkeypatch, cancel_stage
 ):
@@ -3672,7 +3867,7 @@ def test_agent_workspace_bootstrap_cancel_until_first_message_is_dispatched(
     key = "draft-cancel"
     with (
         settings_context(settings),
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         db_session_factory() as db,
         runtime_context(runtime),
     ):
@@ -3745,7 +3940,7 @@ def test_agent_workspace_bootstrap_rejects_reuse_of_deleted_draft_id(
     )
     with (
         settings_context(settings),
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         db_session_factory() as db,
         runtime_context(MockRuntime()),
     ):
@@ -3804,7 +3999,7 @@ def test_agent_workspace_bootstrap_explicit_openhands_500_is_not_ambiguous(
     )
     runtime = RejectedBootstrapRuntime()
     with (
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         settings_context(settings),
         db_session_factory() as db,
         runtime_context(runtime),
@@ -3850,7 +4045,7 @@ def test_agent_workspace_bootstrap_mcp_initialization_failure_is_not_ambiguous(
         ),
     )
     with (
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         settings_context(settings),
         db_session_factory() as db,
         runtime_context(FailingMcpInitializationRuntime()),
@@ -3900,7 +4095,7 @@ def test_agent_workspace_bootstrap_ambiguous_delivery_never_resends(
     )
     runtime = AmbiguousBootstrapRuntime()
     with (
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         settings_context(settings),
         db_session_factory() as db,
         runtime_context(runtime),
@@ -3980,7 +4175,7 @@ def test_agent_workspace_bootstrap_reconciles_ambiguous_delivery_by_native_event
     )
     runtime = ReconciledBootstrapRuntime()
     with (
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         settings_context(settings),
         db_session_factory() as db,
         runtime_context(runtime),
@@ -4142,7 +4337,7 @@ def test_agent_workspace_management_lists_selected_conversations_and_skips_runni
 ):
     from cryptography.fernet import Fernet
 
-    from flowweave.modules.users.application.security import tenant_user
+    from talos.modules.users.application.security import tenant_user
 
     monkeypatch.setattr(
         conversations,
@@ -4166,7 +4361,7 @@ def test_agent_workspace_management_lists_selected_conversations_and_skips_runni
     runtime = RunningSecondConversationRuntime()
     with (
         settings_context(settings),
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         db_session_factory() as db,
         runtime_context(runtime),
     ):
@@ -4217,7 +4412,6 @@ def test_agent_workspace_management_lists_selected_conversations_and_skips_runni
         assert db.get(AgentConversationBinding, running["id"]) is not None
 
 
-
 @pytest.mark.parametrize("archive_mode", ["normal", "legacy", "running"])
 def test_agent_workspace_archives_and_restores_directories_and_conversations(
     settings, db_session_factory, monkeypatch, archive_mode
@@ -4235,12 +4429,12 @@ def test_agent_workspace_archives_and_restores_directories_and_conversations(
     )
     with (
         settings_context(settings),
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         db_session_factory() as db,
         runtime_context(MockRuntime()),
     ):
         workspace = _ready_workspace_for_conversation(db)
-        project_root = _agent_project_root(settings, db, workspace) / "users" / FLOWWEAVE_USER_ID
+        project_root = _agent_project_root(settings, db, workspace) / "users" / TALOS_USER_ID
         project_root.mkdir(mode=0o700, exist_ok=True)
         (project_root / "archive-target").mkdir()
         directory = work_directories.create_work_directory(
@@ -4341,7 +4535,7 @@ def test_agent_workspace_archives_and_restores_directories_and_conversations(
             from alembic.migration import MigrationContext
             from alembic.operations import Operations
 
-            from flowweave.modules.agent_workspaces.infrastructure.models import AgentWorkDirectory
+            from talos.modules.agent_workspaces.infrastructure.models import AgentWorkDirectory
 
             archived_directory = db.get(AgentWorkDirectory, directory["id"])
             archived_directory.archived_at = datetime.now(UTC)
@@ -4396,17 +4590,14 @@ def test_agent_workspace_archives_and_restores_directories_and_conversations(
         assert all(child.archived_at is None for child in children)
 
 
-
 def test_agent_workspace_management_lists_case_workspaces_by_case_name(
     settings, db_session_factory
 ):
-    from flowweave.modules.cases.infrastructure.models import Case
+    from talos.modules.cases.infrastructure.models import Case
 
-    with settings_context(settings), tenant_user(FLOWWEAVE_USER_ID), db_session_factory() as db:
+    with settings_context(settings), tenant_user(TALOS_USER_ID), db_session_factory() as db:
         workspace = _ready_workspace_for_conversation(db)
-        project_root = (
-            _agent_project_root(settings, db, workspace) / "users" / FLOWWEAVE_USER_ID
-        )
+        project_root = _agent_project_root(settings, db, workspace) / "users" / TALOS_USER_ID
         project_root.mkdir(mode=0o700, exist_ok=True)
         case_path = project_root / ".flowweave" / "cases" / "case-management"
         case_path.mkdir(parents=True)
@@ -4456,12 +4647,12 @@ def test_agent_workspace_management_scopes_to_the_selected_work_directory(
     )
     with (
         settings_context(settings),
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         db_session_factory() as db,
         runtime_context(MockRuntime()),
     ):
         workspace = _ready_workspace_for_conversation(db)
-        project_root = _agent_project_root(settings, db, workspace) / "users" / FLOWWEAVE_USER_ID
+        project_root = _agent_project_root(settings, db, workspace) / "users" / TALOS_USER_ID
         project_root.mkdir(mode=0o700, exist_ok=True)
         (project_root / "backend").mkdir()
         directory = work_directories.create_work_directory(db, workspace.id, "后端", ("backend",))
@@ -5197,6 +5388,7 @@ def test_agent_workspace_conversation_activity_maps_native_unready_ids(
     "completion_failure",
     [
         None,
+        "finished_between_polls",
         ("RUNTIME_READ_PER_RUNTIME_SATURATED", 503),
         ("RUNTIME_BUSINESS_READ_TIMEOUT", 504),
         ("EXECUTOR_UNAVAILABLE", 503),
@@ -5232,9 +5424,7 @@ def test_agent_workspace_activity_marks_background_unread_only_after_formal_fina
             return {
                 identity: RuntimeConversationActivity(
                     conversation_id=identity,
-                    execution_status="running"
-                    if identity == self.active_id
-                    else self.status,
+                    execution_status="running" if identity == self.active_id else self.status,
                     updated_at="2999-01-01T00:00:00+00:00",
                 )
                 for identity in identities
@@ -5248,6 +5438,7 @@ def test_agent_workspace_activity_marks_background_unread_only_after_formal_fina
     runtime = ActivityRuntime()
     with (
         settings_context(settings),
+        tenant_user(TALOS_USER_ID),
         db_session_factory() as db,
         runtime_context(runtime),
     ):
@@ -5263,15 +5454,24 @@ def test_agent_workspace_activity_marks_background_unread_only_after_formal_fina
         assert binding is not None
         runtime.conversation_id = binding.openhands_conversation_id
 
-        conversations.conversation_activity(db, workspace.id)
+        missed_running_poll = completion_failure == "finished_between_polls"
+        if missed_running_poll:
+            assert binding.activity_was_running is False
+            sent = conversations.message(db, workspace.id, binding.id, "快速完成的消息")
+            assert sent["cursor"]
+            db.commit()
+            db.refresh(binding)
+        else:
+            conversations.conversation_activity(db, workspace.id)
         assert binding.activity_was_running is True
 
-        runtime.visible = False
+        runtime.status = "idle"
+        runtime.visible = missed_running_poll
         conversations.conversation_activity(db, workspace.id)
         assert binding.unread is False
         assert binding.terminal_reconciliation_pending is True
 
-        if completion_failure:
+        if completion_failure and not missed_running_poll:
             other = conversations.create_conversation(
                 db,
                 workspace.id,
@@ -5283,9 +5483,7 @@ def test_agent_workspace_activity_marks_background_unread_only_after_formal_fina
                 AgentConversationBinding, other["id"]
             ).openhands_conversation_id
             code, status = completion_failure
-            runtime.failure = DomainError(
-                code, "temporary completion read failure", status
-            )
+            runtime.failure = DomainError(code, "temporary completion read failure", status)
             activity = conversations.conversation_activity(db, workspace.id)
             assert activity["running_binding_ids"] == [other["id"]]
             assert binding.terminal_reconciliation_pending is True
@@ -5307,22 +5505,19 @@ def test_agent_workspace_activity_marks_background_unread_only_after_formal_fina
         assert binding.unread_origin == "MANUAL"
         assert binding.terminal_reconciliation_pending is False
         assert binding.last_notified_completion_event_id == "assistant-final"
-        assert len(activity["conversations"]) == (2 if completion_failure else 1)
-        completed = next(
-            item for item in activity["conversations"] if item["id"] == binding.id
-        )
+        assert len(activity["conversations"]) == (2 if runtime.active_id else 1)
+        completed = next(item for item in activity["conversations"] if item["id"] == binding.id)
         assert completed["final_reply_preview"] == {
             "event_id": "assistant-final",
             "content": "正式最终回复",
         }
 
-        conversations.set_conversation_unread(
-            db, workspace.id, binding.id, unread=False
-        )
+        conversations.set_conversation_unread(db, workspace.id, binding.id, unread=False)
         assert binding.final_reply_preview_event_id is None
         assert binding.final_reply_preview_content is None
         conversations.conversation_activity(db, workspace.id)
         assert binding.unread is False
+
 
 def test_agent_workspace_activity_ignores_missing_snapshot_for_running_conversation(
     settings, db_session_factory, monkeypatch
@@ -5519,6 +5714,28 @@ def test_agent_workspace_runtime_replacement_fences_only_active_generation(
 ):
     with settings_context(settings), db_session_factory() as db, runtime_context(MockRuntime()):
         workspace = _ready_workspace_for_conversation(db)
+        runtime = db.scalar(
+            select(AgentWorkspaceRuntime).where(AgentWorkspaceRuntime.workspace_id == workspace.id)
+        )
+        source = db.scalar(
+            select(ManagedSandbox).where(
+                ManagedSandbox.owner_type == "AGENT_WORKSPACE",
+                ManagedSandbox.owner_id == workspace.id,
+                ManagedSandbox.generation == 1,
+            )
+        )
+        assert runtime is not None and source is not None
+        db.add(
+            AgentWorkspaceRuntimeGeneration(
+                runtime_session_id=runtime.id,
+                generation=1,
+                managed_runtime_id=source.id,
+                runtime_image_digest=runtime.runtime_image_digest,
+                state="READY",
+                fence_token=str(uuid4()),
+            )
+        )
+        db.flush()
 
         result = conversations.request_runtime_replacement(db, workspace.id)
 
@@ -5547,7 +5764,7 @@ def test_agent_workspace_runtime_replacement_fences_only_active_generation(
         assert runtime is not None
         assert runtime.status == "RECONNECTING"
         assert runtime.failure_code == "USER_REQUESTED_RUNTIME_REPLACEMENT"
-        assert sandbox.desired_state == "DELETED"
+        assert sandbox.desired_state == "STOPPED"
         assert task is not None
 
 
@@ -6075,100 +6292,6 @@ def test_agent_workspace_resume_reapplies_frozen_model_before_native_run(
         assert runtime.sent == []
 
 
-def test_agent_workspace_repairs_legacy_finish_fork_once_before_sending(
-    settings, db_session_factory, monkeypatch
-):
-    class RecoveryRuntime(MockRuntime):
-        damaged_conversation_id: str | None = None
-        fork_calls: list[tuple[str, str, str]] = []
-        switched_conversation_ids: list[str] = []
-        sent: list[tuple[str, str]] = []
-
-        def can_accept_input(self, handle):
-            del handle
-            return True
-
-        def incomplete_fork_recovery(self, handle):
-            if handle.conversation_id != self.damaged_conversation_id:
-                return None
-            return RuntimeForkRecovery(
-                source_conversation_id="10000000-0000-4000-8000-000000000099",
-                requested_event_id="finish-action",
-                completed_event_id="finish-observation",
-                source_leaf_event_id="source-current-head",
-            )
-
-        def fork_conversation(self, handle, **kwargs):
-            self.fork_calls.append(
-                (
-                    handle.conversation_id,
-                    kwargs["target_conversation_id"],
-                    kwargs["from_event_id"],
-                )
-            )
-            return super().fork_conversation(handle, **kwargs)
-
-        def switch_model(self, handle, provider):
-            del provider
-            self.switched_conversation_ids.append(handle.conversation_id)
-
-        def send_message(self, handle, content, image_urls=()):
-            del image_urls
-            self.sent.append((handle.conversation_id, content))
-            return RuntimeResult(status="RUNNING", cursor=f"user-{len(self.sent)}")
-
-    monkeypatch.setattr(
-        conversations,
-        "runtime_provider",
-        lambda _db, asset, **kwargs: RuntimeProvider(
-            provider_id=asset["asset"]["executor"]["model_provider_id"],
-            base_url="https://models.example.test/v1",
-            model=kwargs.get("model_name") or "test-model",
-            api_key="x",
-            reasoning_effort=kwargs.get("reasoning_effort"),
-        ),
-    )
-    runtime = RecoveryRuntime()
-    with settings_context(settings), db_session_factory() as db, runtime_context(runtime):
-        workspace = _ready_workspace_for_conversation(db)
-        created = conversations.create_conversation(
-            db, workspace.id, "异常分叉", workspace.default_model_provider_id, "create-key"
-        )
-        binding_id = created["id"]
-        binding = db.get(AgentConversationBinding, binding_id)
-        assert binding is not None
-        runtime.damaged_conversation_id = binding.openhands_conversation_id
-
-        first = conversations.message(db, workspace.id, binding_id, "第一次继续")
-        repaired_conversation_id = binding.openhands_conversation_id
-        assert repaired_conversation_id != runtime.damaged_conversation_id
-        assert first["cursor"] == "user-1"
-        assert first["event_id"] == "user-1"
-        assert runtime.fork_calls == [
-            (
-                "10000000-0000-4000-8000-000000000099",
-                repaired_conversation_id,
-                "finish-observation",
-            )
-        ]
-        assert runtime.switched_conversation_ids == [repaired_conversation_id]
-        assert runtime.sent == [(repaired_conversation_id, "第一次继续")]
-        assert conversations.get_conversation(db, workspace.id, binding_id)["id"] == binding_id
-
-        second = conversations.message(db, workspace.id, binding_id, "第二次继续")
-        assert second["cursor"] == "user-2"
-        assert second["event_id"] == "user-2"
-        assert len(runtime.fork_calls) == 1
-        assert runtime.switched_conversation_ids == [
-            repaired_conversation_id,
-            repaired_conversation_id,
-        ]
-        assert runtime.sent == [
-            (repaired_conversation_id, "第一次继续"),
-            (repaired_conversation_id, "第二次继续"),
-        ]
-
-
 def test_agent_workspace_recovers_stale_condenser_credential_before_sending(
     settings, db_session_factory, monkeypatch
 ):
@@ -6281,7 +6404,7 @@ def test_agent_workspace_forks_at_native_event(settings, db_session_factory, mon
             del expected
             return RuntimeConversationIdentity(
                 conversation_id=handle.conversation_id,
-                workspace_working_dir="/runtime/workspace/project",
+                workspace_working_dir=handle.working_directory or handle.workspace_root,
                 persistence_dir=(
                     f"/runtime/state/conversations/{handle.conversation_id.replace('-', '')}"
                 ),
@@ -6323,10 +6446,15 @@ def test_agent_workspace_forks_at_native_event(settings, db_session_factory, mon
         ),
     )
     runtime = ForkRuntime()
-    with settings_context(settings), db_session_factory() as db, runtime_context(runtime):
+    with (
+        settings_context(settings),
+        tenant_user(TALOS_USER_ID),
+        db_session_factory() as db,
+        runtime_context(runtime),
+    ):
         workspace = _ready_workspace_for_conversation(db)
-        project_root = _agent_project_root(settings, db, workspace)
-        (project_root / "backend").mkdir()
+        project_root = _agent_project_root(settings, db, workspace) / "users" / TALOS_USER_ID
+        (project_root / "backend").mkdir(parents=True)
         directory = work_directories.create_work_directory(
             db, workspace.id, "后端服务", ("backend",)
         )
@@ -6336,7 +6464,10 @@ def test_agent_workspace_forks_at_native_event(settings, db_session_factory, mon
         source_binding = db.get(AgentConversationBinding, source["id"])
         assert source_binding is not None
         source_binding.work_directory_version_id = directory["current_version"]["id"]
-        source_binding.working_directory = "/runtime/workspace/project/backend"
+        source_binding.working_directory = (
+            f"/runtime/workspace/project/users/{TALOS_USER_ID}/backend"
+        )
+        source_binding.streaming_callback_ready = False
         db.flush()
         conversations.switch_conversation_model(
             db,
@@ -6346,7 +6477,6 @@ def test_agent_workspace_forks_at_native_event(settings, db_session_factory, mon
             "fork-model",
             "high",
         )
-        source_binding.streaming_callback_ready = False
         fork = conversations.fork_conversation(
             db, workspace.id, source["id"], "assistant-event", None, "fork-key"
         )
@@ -6358,13 +6488,14 @@ def test_agent_workspace_forks_at_native_event(settings, db_session_factory, mon
         assert fork["streaming_callback_ready"] is False
         assert fork["work_directory_version_id"] == directory["current_version"]["id"]
         assert fork["work_directory_id"] == directory["id"]
-        assert fork["working_directory"] == "/runtime/workspace/project/backend"
+        assert fork["working_directory"] == source_binding.working_directory
         assert runtime.fork_call == (
             "assistant-event",
             "assistant-event",
             True,
         )
-        assert runtime.switched_conversation_ids == [fork["openhands_conversation_id"]]
+        fork_binding = db.get(AgentConversationBinding, fork["id"])
+        assert runtime.switched_conversation_ids == [fork_binding.openhands_conversation_id]
         assert (
             conversations.fork_conversation(
                 db, workspace.id, source["id"], "assistant-event", None, "fork-key"
@@ -7069,7 +7200,6 @@ def test_agent_workspace_rewrite_reads_old_user_event_by_native_id(
 
     assert result["accepted"] is True
     assert runtime.calls == [("navigate", "root-event"), ("send", "after")]
-
 
 
 def test_agent_workspace_goal_control_delegates_to_native_runtime(settings, db_session_factory):

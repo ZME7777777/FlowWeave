@@ -5,8 +5,8 @@ import logging
 
 import pytest
 
-from flowweave.modules.agent_sessions.application import conversation_diagnostics
-from flowweave.runtime.base import (
+from talos.modules.agent_sessions.application import conversation_diagnostics
+from talos.runtime.base import (
     RuntimeEvent,
     RuntimeEventBatch,
     RuntimeInputReadiness,

@@ -26,23 +26,23 @@ from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
-from flowweave.modules.agent_sessions.application import (
+from talos.modules.agent_sessions.application import (
     conversations,
     history_access,
     history_sessions,
 )
-from flowweave.modules.agent_sessions.infrastructure.models import (
+from talos.modules.agent_sessions.infrastructure.models import (
     AgentHistorySession,
     AgentHistorySource,
 )
-from flowweave.modules.agent_sessions.presentation import history_mcp as mcp
-from flowweave.modules.agent_workspaces.presentation import router as workspace_router
-from flowweave.modules.users.application.security import current_user_id, tenant_user
-from flowweave.modules.users.infrastructure.models import LdapAgentSessionOrganizationGrant, User
-from flowweave.runtime.base import RuntimeEvent, RuntimeEventBatch
-from flowweave.shared import credentials_crypto
-from flowweave.shared.errors import DomainError
-from flowweave.shared.secret_redaction import redact_secret_text
+from talos.modules.agent_sessions.presentation import history_mcp as mcp
+from talos.modules.agent_workspaces.presentation import router as workspace_router
+from talos.modules.users.application.security import current_user_id, tenant_user
+from talos.modules.users.infrastructure.models import LdapAgentSessionOrganizationGrant, User
+from talos.runtime.base import RuntimeEvent, RuntimeEventBatch
+from talos.shared import credentials_crypto
+from talos.shared.errors import DomainError
+from talos.shared.secret_redaction import redact_secret_text
 
 
 @pytest.fixture(autouse=True)
@@ -358,7 +358,7 @@ def test_session_migration_postgres_sql(monkeypatch):
 
 @pytest.fixture
 def history_app(graph, monkeypatch):
-    from flowweave.shared.http import get_db
+    from talos.shared.http import get_db
 
     g = graph
     reads = []
@@ -482,7 +482,7 @@ def test_locked_sdk_session_credential_queries_two_sources_after_restore(
     executable = os.getenv("HISTORY_MCP_NATIVE_PYTHON")
     if not executable:
         pytest.skip("Set HISTORY_MCP_NATIVE_PYTHON to an environment built from source.lock")
-    from flowweave.runtime.workspace import materialize_agent_workspace_capability_marketplace
+    from talos.runtime.workspace import materialize_agent_workspace_capability_marketplace
 
     app, g, reads = history_app
     _, token = renew(g)

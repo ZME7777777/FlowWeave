@@ -9,17 +9,17 @@ from uuid import uuid4
 import pytest
 import test_child_sessions as child_fixtures
 
-from flowweave.modules.agent_sessions.application import (
+from talos.modules.agent_sessions.application import (
     child_activity,
     conversations,
     flow_node_conversations,
 )
-from flowweave.modules.agent_sessions.infrastructure.models import AgentConversationBinding
-from flowweave.modules.users.application.security import tenant_user
-from flowweave.runtime.base import RuntimeConversationActivity, RuntimeEventBatch, RuntimeResult
-from flowweave.runtime.dependencies import runtime_context
-from flowweave.shared.errors import DomainError
-from flowweave.shared.models import BackgroundTask
+from talos.modules.agent_sessions.infrastructure.models import AgentConversationBinding
+from talos.modules.users.application.security import tenant_user
+from talos.runtime.base import RuntimeConversationActivity, RuntimeEventBatch, RuntimeResult
+from talos.runtime.dependencies import runtime_context
+from talos.shared.errors import DomainError
+from talos.shared.models import BackgroundTask
 
 parent_graph = child_fixtures.parent_graph
 parent_profile = child_fixtures.parent_profile
@@ -179,12 +179,18 @@ def test_child_attention_is_separate_and_system_ack_survives_polling(activity, s
     assert result["possibly_stuck_binding_ids"] == []
     assert result["child_activity"][0]["possibly_stuck"] == (status == "running")
     a.x.g.db.commit()
-    response = a.x.client.put(
-        a.x.root + "/unread", json={"unread": False, "unread_origin": "SYSTEM"}
-    )
+    response = a.x.client.put(a.x.root + "/unread", json={"unread": False})
     assert response.status_code == 200, response.text
-    poll(a)
+    assert response.json()["unread_origin"] == "SYSTEM"
+    acknowledged = poll(a)
     assert child(a).unread is False and child(a).unread_origin == "SYSTEM"
+    assert acknowledged["child_activity"][0]["unread"] is False
+    observe(a, "finished")
+    poll(a)
+    assert child(a).unread_origin is None
+    observe(a, status, stale=True)
+    poll(a)
+    assert child(a).unread is True and child(a).unread_origin == "SYSTEM"
     a.x.g.db.commit()
     a.x.client.put(a.x.root + "/unread", json={"unread": True})
     result = poll(a)

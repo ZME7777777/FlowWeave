@@ -1,4 +1,4 @@
-export type ViewName = 'nodes' | 'capabilities' | 'environments' | 'credentials' | 'models' | 'ldap-users' | 'conversation-management' | 'flows' | 'runs' | 'cases' | 'schedules' | 'workbench' | 'agent-workbench';
+export type ViewName = 'response-spaces' | 'nodes' | 'capabilities' | 'environments' | 'credentials' | 'models' | 'personal-assistant' | 'model-capabilities' | 'ldap-users' | 'conversation-management' | 'flows' | 'runs' | 'cases' | 'schedules' | 'workbench' | 'agent-workbench';
 
 export interface NodeDirectory {
   id: string; parent_id?: string | null; name: string; position: number; row_version: number;
@@ -128,9 +128,9 @@ export interface AgentProfileVersion {
 }
 export interface NamedDeleteReference { id: string; name: string }
 export interface BlockedCapabilityDelete {
-  id: string; name: string; relation: 'NODE_CAPABILITY' | 'NODE_CONTEXT' | 'CAPABILITY_COLLECTION' | 'BUILTIN_CAPABILITY' | 'AGENT_WORKSPACE' | 'AGENT_CONVERSATION' | 'CAPABILITY_GOVERNANCE';
+  id: string; name: string; relation: 'NODE_CAPABILITY' | 'NODE_CONTEXT' | 'CAPABILITY_COLLECTION' | 'BUILTIN_CAPABILITY' | 'AGENT_WORKSPACE' | 'AGENT_CONVERSATION' | 'AUTOMATIC_RUN' | 'CAPABILITY_GOVERNANCE';
   nodes?: NamedDeleteReference[]; collections?: NamedDeleteReference[];
-  workspaces?: NamedDeleteReference[]; conversations?: NamedDeleteReference[]; governance?: Array<{ id: string; relation: string }>;
+  workspaces?: NamedDeleteReference[]; conversations?: NamedDeleteReference[]; automatic_runs?: NamedDeleteReference[]; governance?: Array<{ id: string; relation: string }>;
 }
 export interface BlockedNodeDelete {
   id: string; name: string; relation: 'FLOW_NODE';
@@ -187,9 +187,13 @@ export interface WebsiteCredentialWrite {
   auth_type: 'USERNAME_PASSWORD' | 'PASSWORD' | 'TOKEN'; username?: string | null; secret?: string | null;
   row_version?: number | null;
 }
+export interface AgentWorkspaceGitCredentialBinding {
+  id: string; repository_url: string; has_token: boolean;
+}
 export interface AgentConversationCredentialSyncEntry extends WebsiteCredential {
   sync_state: 'CURRENT' | 'NEW' | 'MODIFIED' | 'UNRECORDED';
   inherited_from_binding_id?: string;
+  registered_in_runtime?: boolean;
 }
 export interface AgentConversationCredentialSyncState {
   initialized_at?: string | null;
@@ -213,7 +217,7 @@ export interface NodeAssetWrite {
 export type ModelProtocol = 'CHAT_COMPLETIONS' | 'RESPONSES' | 'ANTHROPIC';
 export interface ProviderModel {
   id?: string; model_name: string; enabled: boolean; is_default: boolean;
-  /** Manual override; null/undefined = FlowWeave derives it from the model name. */
+  /** Manual override; null/undefined = Talos derives it from the model name. */
   protocol?: ModelProtocol | null;
   /** Read-only: the protocol actually used for this model. */
   effective_protocol?: ModelProtocol;
@@ -223,6 +227,13 @@ export interface ProviderModel {
 export interface ProviderUsageQuery {
   url: string; method: 'GET' | 'POST'; expression: string; headers: Record<string, string>;
 }
+export interface ModelCapability {
+  model_name: string;
+  supports_vision: boolean;
+  default_supports_vision: boolean;
+  customized: boolean;
+}
+
 export interface ModelProvider {
   id: string; name: string; base_url: string; auth_type: 'API_KEY' | 'CODEX_OAUTH';
   protocols: ModelProtocol[];
@@ -236,6 +247,32 @@ export interface ModelProvider {
   row_version: number; models: ProviderModel[];
   created_at: string; updated_at: string;
 }
+
+export interface PersonalAssistantProfile {
+  default_model_provider_id: string | null;
+  default_model_name: string | null;
+  default_reasoning_effort: string | null;
+  workspace_id?: string | null;
+  capability_version_ids: string[];
+  credential_ids: string[];
+  /** Most recent unresolved background evaluation error, if any. */
+  evaluation_status?: PersonalAssistantEvaluationStatus | null;
+}
+
+export interface PersonalAssistantEvaluationStatus {
+  error_code: string | null;
+  attempts: number;
+  configuration_error: boolean;
+  updated_at?: string;
+}
+
+export interface PersonalAssistantMemory {
+  id: string; text: string; type: string; state: string; entities: string[];
+  occurred_start: string | null; mentioned_at: string | null; document_id: string | null;
+  binding_id: string | null;
+}
+
+export interface PersonalAssistantMemoryPage { items: PersonalAssistantMemory[]; total: number; }
 export interface ModelProviderWrite {
   name: string; auth_type: 'API_KEY' | 'CODEX_OAUTH'; base_url: string;
   api_key?: string | null; row_version?: number | null;
@@ -436,7 +473,7 @@ export interface NodeAttempt {
 }
 export interface GateRemediationResult {
   attempt: NodeAttempt;
-  /** Safe FlowWeave binding identity used to open the newly created revision conversation. */
+  /** Safe Talos binding identity used to open the newly created revision conversation. */
   binding_id: string;
 }
 export interface NodeRun {
@@ -527,7 +564,7 @@ export interface AutomaticRecordConfig {
   node_plans: Record<string, AutomaticNodePlan>;
 }
 export interface AutomaticRecordConfigDocument {
-  format: 'flowweave.continuous-record-config'; version: 1;
+  format: 'talos.continuous-record-config' | 'flowweave.continuous-record-config'; version: 1;
   exported_at?: string; source?: { flow_definition_id?: string; flow_run_id?: string };
   records: AutomaticRecordConfig[];
 }
@@ -543,7 +580,7 @@ export interface StepwiseRecordConfig {
   initial_configuration: StepwiseInitialConfiguration;
 }
 export interface StepwiseRecordConfigDocument {
-  format: 'flowweave.stepwise-record-config'; version: 1;
+  format: 'talos.stepwise-record-config' | 'flowweave.stepwise-record-config'; version: 1;
   exported_at?: string; source?: { flow_definition_id?: string; flow_run_id?: string };
   records: StepwiseRecordConfig[];
 }
@@ -818,6 +855,11 @@ export interface OpenHandsConversationEventBatch {
   task_control?: RuntimeTaskControlSnapshot[];
   monitoring?: AgentActivitySummary;
 }
+export interface AgentConversationMessageIndex {
+  history_cursor: string;
+  messages: Array<{ id: string; content: string }>;
+}
+
 export interface AgentConversationHydration {
   /** Native ancestry-validated continuation; omitted on a full recovery. */
   incremental_from?: string;
@@ -948,6 +990,7 @@ export interface AgentConversationCapabilityRegistration {
 
 export interface AgentSessionMcpReadiness {
   read_only_tool_call?: { name: string; is_error: boolean | null; business_code: number | null };
+  invalid_tools?: Array<{ index: number; name: string }>;
   state: 'READY' | 'UNAVAILABLE';
   error_kind: 'timeout' | 'connection' | 'unknown' | null;
   checked_at: string;
@@ -996,7 +1039,7 @@ export interface AgentConversationReference {
   history_tool?: string;
   event_id: string;
   content: string;
-  /** Server-authorized FlowWeave binding; required for new requests, absent only in legacy history. */
+  /** Server-authorized Talos binding; required for new requests, absent only in legacy history. */
   source_binding_id?: string;
   /** Whitespace-normalized offsets within the referenced formal event. */
   selection?: { compact_start: number; compact_end: number };
@@ -1077,6 +1120,7 @@ export interface AgentConversationSchedule {
   status: 'ACTIVE' | 'PAUSED';
   next_run_at?: string | null;
   last_run_at?: string | null;
+  execution_blocker?: string | null;
   row_version: number;
   created_at: string;
   updated_at: string;
@@ -1093,6 +1137,7 @@ export interface AgentConversationScheduleOccurrence {
   conversation?: AgentConversation | null;
   message_cursor?: string | null;
   error_detail?: string | null;
+  can_delete?: boolean;
   created_at: string;
 }
 
@@ -1200,6 +1245,7 @@ export interface AgentConversationActivity {
   waiting_user_input_actions?: Record<string, string>;
 }
 export interface AgentConversationSearchHit {
+  archived_at?: string | null;
   binding_id: string;
   event_id: string;
   title: string;
@@ -1314,7 +1360,7 @@ export interface WorkspaceGitCommitDetails { repository: WorkspaceGitRepository;
 export type WorkspaceGitChangeKind = 'STAGED' | 'UNSTAGED';
 export interface WorkspaceGitChangedFile { path: string; status: string }
 export interface WorkspaceGitChanges { repository: WorkspaceGitRepository; staged: WorkspaceGitChangedFile[]; unstaged: WorkspaceGitChangedFile[] }
-export interface WorkspaceGitFileDiff { path: string; diff: string; truncated: boolean }
+export interface WorkspaceGitFileDiff { path: string; diff: string; truncated: boolean; next_cursor?: string | null; continued_hunk?: boolean; hunk_too_large?: boolean; conflicted?: boolean }
 export type AgentWorkspaceDetails = AgentSessionWorkspaceDetails;
 export interface FlowRunRuntimeGeneration {
   generation: number;

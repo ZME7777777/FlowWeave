@@ -7,14 +7,14 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select, text
 
-from flowweave.modules.catalog.application import mcp_authentication
-from flowweave.modules.credentials.infrastructure.models import WebsiteCredential
-from flowweave.modules.users.application.security import tenant_user
-from flowweave.runtime.base import RuntimeMCP
-from flowweave.shared.errors import DomainError
-from flowweave.shared.models import MCPAuthenticationBinding, MCPAuthenticationUse
-from flowweave.shared.schemas import MCPAuthenticationWrite
-from flowweave.shared.settings import settings_context
+from talos.modules.catalog.application import mcp_authentication
+from talos.modules.credentials.infrastructure.models import WebsiteCredential
+from talos.modules.users.application.security import tenant_user
+from talos.runtime.base import RuntimeMCP
+from talos.shared.errors import DomainError
+from talos.shared.models import MCPAuthenticationBinding, MCPAuthenticationUse
+from talos.shared.schemas import MCPAuthenticationWrite
+from talos.shared.settings import settings_context
 
 TOKEN = "synthetic-mcp-token-never-real"
 
@@ -69,6 +69,30 @@ def bind(client, version, credential_id, expected=0):
 def imported_id(result):
     assert result.status_code == 201, result.text
     return result.json()["capabilities"][0]["capability_id"]
+
+
+def test_session_authentication_survives_catalog_deletion(client, db_session_factory, settings):
+    version = imported_id(import_mcp(client))
+    auth = credential(client)
+    assert bind(client, version, auth["id"]).status_code == 200
+    server = RuntimeMCP(
+        name="docs", config={"url": "https://mcp.example.test/mcp"}, capability_version_id=version
+    )
+    consumer = f"conversation:{uuid4()}"
+    with settings_context(settings), db_session_factory() as db:
+        _, initial = mcp_authentication.prepare_server(db, server, consumer_id=consumer)
+        db.commit()
+    deleted = client.delete(f"/api/v1/capabilities/{version}")
+    assert deleted.status_code == 204, deleted.text
+    with settings_context(settings), db_session_factory() as db:
+        _, restored = mcp_authentication.prepare_server(db, server, consumer_id=consumer)
+        assert restored == initial
+        assert (
+            db.scalar(
+                select(MCPAuthenticationUse).where(MCPAuthenticationUse.consumer_id == consumer)
+            )
+            is not None
+        )
 
 
 def test_binding_is_user_owned_cas_and_does_not_change_shared_version(client, db_session_factory):
@@ -260,12 +284,12 @@ def test_workspace_creation_registration_and_catalog_probe_use_same_owned_bindin
 ):
     from test_agent_workspaces import _ready_workspace_for_conversation
 
-    from flowweave.modules.agent_sessions.application import conversations
-    from flowweave.runtime.base import RuntimeMCPProbeResult, RuntimeProvider
-    from flowweave.runtime.dependencies import runtime_context
-    from flowweave.runtime.mock import MockRuntime
-    from flowweave.shared.artifact_store import artifact_store_context
-    from flowweave.shared.schemas import MCPReadOnlyToolCallWrite
+    from talos.modules.agent_sessions.application import conversations
+    from talos.runtime.base import RuntimeMCPProbeResult, RuntimeProvider
+    from talos.runtime.dependencies import runtime_context
+    from talos.runtime.mock import MockRuntime
+    from talos.shared.artifact_store import artifact_store_context
+    from talos.shared.schemas import MCPReadOnlyToolCallWrite
 
     auth = credential(client)
     version = imported_id(import_mcp(client))

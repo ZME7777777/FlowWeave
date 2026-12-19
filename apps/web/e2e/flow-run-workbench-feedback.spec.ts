@@ -318,7 +318,7 @@ test('step configuration is saved before start with all continuous and stepwise 
   await stepwiseDialog.getByRole('button', { name: '导入 / 粘贴' }).click();
   const importDialog = page.getByRole('dialog', { name: '导入逐步运行配置' });
   await importDialog.getByRole('textbox', { name: '粘贴逐步运行配置' }).fill(JSON.stringify({
-    format: 'flowweave.stepwise-record-config',
+    format: 'talos.stepwise-record-config',
     version: 1,
     records: [{ name: '导入逐步记录', start_node_key: 'second', initial_configuration: {
       startup_prompt: '导入的逐步启动提示词',
@@ -328,7 +328,7 @@ test('step configuration is saved before start with all continuous and stepwise 
   }));
   await importDialog.getByRole('button', { name: '确认导入' }).click();
   await expect.poll(() => stepwiseImportBody).toEqual(expect.objectContaining({
-    format: 'flowweave.stepwise-record-config',
+    format: 'talos.stepwise-record-config',
     version: 1,
   }));
   await expect(page.locator('.node-record-list > article.active')).toContainText('导入逐步记录');
@@ -454,7 +454,7 @@ test('stepwise record copy reuses the record selection and first-node configurat
     if (path === `/api/v1/flow-runs/${run.id}/stepwise-runs/${sourceRecord.id}` && request.method() === 'GET') return respond(sourceRecord);
     if (path === `/api/v1/flow-runs/${run.id}/stepwise-runs/config-exports` && request.method() === 'POST') {
       return respond({
-        format: 'flowweave.stepwise-record-config',
+        format: 'talos.stepwise-record-config',
         version: 1,
         records: [{
           name: sourceRecord.name,

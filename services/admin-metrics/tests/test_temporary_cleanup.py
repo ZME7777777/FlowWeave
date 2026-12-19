@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from flowweave_admin_metrics import sampler
+from talos_admin_metrics import sampler
 
 
 def test_cleanup_respects_age_managed_runtime_and_lock(monkeypatch):
@@ -20,7 +20,7 @@ def test_cleanup_respects_age_managed_runtime_and_lock(monkeypatch):
     monkeypatch.setattr(sampler.psycopg, "connect", lambda *args, **kwargs: Connection())
     monkeypatch.setattr(
         sampler,
-        "_observations",
+        "observations",
         lambda _: {
             "managed_resources": [
                 {
@@ -89,7 +89,7 @@ def test_collect_once_writes_through_psycopg_cursor_and_releases_lock(monkeypatc
     monkeypatch.setattr(sampler.psycopg, "connect", lambda *args, **kwargs: Connection())
     monkeypatch.setattr(
         sampler,
-        "_observations",
+        "observations",
         lambda _: {
             "services": [{"service": "api", "usage": {"cpu_usage_percent": 2.5}}],
         },

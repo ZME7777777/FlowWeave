@@ -22,4 +22,4 @@ RUN useradd --create-home --uid 10001 flowweave \
  && chown -R flowweave:flowweave /app
 USER flowweave
 EXPOSE 8091
-CMD ["uvicorn", "flowweave_admin.app:create_app", "--host", "0.0.0.0", "--port", "8091", "--factory"]
+CMD ["uvicorn", "talos_admin.app:create_app", "--host", "0.0.0.0", "--port", "8091", "--factory"]

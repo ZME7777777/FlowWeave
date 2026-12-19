@@ -7,6 +7,8 @@ import { expect, test, type Page, type Route } from '@playwright/test';
 import type { CaseBasics, CaseSessionConfig, CaseStage, OpenHandsConversationEvent } from '../src/types';
 import { orderOpenHandsConversationEvents } from '../src/components/conversationEvents';
 
+import { exerciseTerminalSelection, prepareTerminalClipboard, terminalSelectionOutput } from './terminalSelection';
+
 const now = '2026-10-19T00:00:00Z';
 
 async function openCasePanel(page: Page, name: '场景信息' | 'Agent 配置') {
@@ -65,7 +67,7 @@ async function settleWorkspaceLayout(page: Page) {
   });
 }
 
-async function openWorkspace(page: Page, events: unknown[] = [], includeSecondConversation = false, conversationTitle = '日报会话', scheduleOptions: { prompt?: string; occurrenceCount?: number; capabilityVersionIds?: string[]; credentialIds?: string[]; defaultCapabilityIds?: string[]; defaultCredentialIds?: string[] } = {}) {
+async function openWorkspace(page: Page, events: unknown[] = [], includeSecondConversation = false, conversationTitle = '日报会话', scheduleOptions: { prompt?: string; occurrenceCount?: number; capabilityVersionIds?: string[]; credentialIds?: string[]; defaultCapabilityIds?: string[]; defaultCredentialIds?: string[]; executionBlocker?: string; personalAssistantGroups?: Array<{ date: string; conversations: Array<{ id: string; display_title: string | null; lifecycle: string; unread: boolean; unread_origin: 'MANUAL' | 'SYSTEM' | null; origin: 'USER' | 'PROACTIVE'; conversation_kind: 'STANDARD' | 'DAILY_FOCUS'; created_at: string; last_message_at: string | null }> }> } = {}) {
   const writes: { method: string; id?: string; body: Record<string, unknown> }[] = [];
   let authenticated = false;
   const workspace = { id: 'schedule-workspace', display_name: 'Agent 工作区', desired_state: 'RUNNING', updated_at: now };
@@ -74,7 +76,8 @@ async function openWorkspace(page: Page, events: unknown[] = [], includeSecondCo
     streaming_callback_ready: true, write_available: true, execution_status: 'idle', model_provider_id: 'provider-1', model_name: 'model-1', reasoning_effort: 'high', created_at: now, updated_at: now,
   };
   const conversations = includeSecondConversation ? [conversation, { ...conversation, id: 'scheduled-conversation-2', display_title: '周报会话' }] : [conversation];
-  const schedules = [{ id: 'daily-schedule', workspace_id: workspace.id, binding_id: null, work_directory_id: 'automation-directory', work_directory_name: '自动化 · 每日项目检查', workspace_mode: 'AUTOMATION', conversation_mode: 'NEW', model_provider_id: 'provider-1', model_name: 'model-1', reasoning_effort: 'medium', capability_version_ids: scheduleOptions.capabilityVersionIds ?? [], credential_ids: scheduleOptions.credentialIds ?? [], name: '每日项目检查', prompt: '请检查项目状态。', cron_expression: '0 9 * * 1-5', status: 'ACTIVE', next_run_at: '2026-10-20T01:00:00Z', last_run_at: now, row_version: 1, created_at: now, updated_at: now }];
+  const personalAssistantGroups = scheduleOptions.personalAssistantGroups ?? [];
+  const schedules = [{ id: 'daily-schedule', workspace_id: workspace.id, binding_id: null, work_directory_id: 'automation-directory', work_directory_name: '自动化 · 每日项目检查', workspace_mode: 'AUTOMATION', conversation_mode: 'NEW', model_provider_id: 'provider-1', model_name: 'model-1', reasoning_effort: 'medium', capability_version_ids: scheduleOptions.capabilityVersionIds ?? [], credential_ids: scheduleOptions.credentialIds ?? [], name: '每日项目检查', prompt: '请检查项目状态。', cron_expression: '0 9 * * 1-5', status: 'ACTIVE', next_run_at: '2026-10-20T01:00:00Z', last_run_at: now, execution_blocker: scheduleOptions.executionBlocker ?? null, row_version: 1, created_at: now, updated_at: now }];
   const capabilities = [
     { id: 'capability-1', capability_key: '日报技能', capability_type: 'SKILL', description: '汇总每日检查结果', filename: 'daily.md', is_latest: true },
     { id: 'capability-2', capability_key: '周报技能', capability_type: 'SKILL', description: '汇总每周检查结果', filename: 'weekly.md', is_latest: true },
@@ -86,7 +89,7 @@ async function openWorkspace(page: Page, events: unknown[] = [], includeSecondCo
     credential_ids: scheduleOptions.defaultCredentialIds ?? ['credential-1'] as string[],
   });
   schedules[0].prompt = scheduleOptions.prompt ?? schedules[0].prompt;
-  schedules.push({ ...schedules[0], id: 'weekly-schedule', name: '每周复核', prompt: '复核周报。', row_version: 7 });
+  schedules.push({ ...schedules[0], id: 'weekly-schedule', name: '每周复核', prompt: '复核周报。', workspace_mode: 'EXISTING', work_directory_id: 'existing-directory', work_directory_name: '已有项目目录', row_version: 7 });
   await page.routeWebSocket('**/agent-workspaces/**/stream', () => undefined);
   await page.route('**/api/v1/**', async route => {
     const request = route.request();
@@ -96,6 +99,8 @@ async function openWorkspace(page: Page, events: unknown[] = [], includeSecondCo
       : json(route, { error: { code: 'AUTHENTICATION_REQUIRED', message: '请先登录' } }, 401);
     if (path.endsWith('/auth/login')) { authenticated = true; return json(route, { id: 'schedule-user', username: 'schedule-user', role: 'USER', can_use_agent_sessions: true }); }
     if (path.endsWith('/agent-workspaces/default')) return json(route, workspace);
+    if (path.endsWith('/personal-assistant/conversations')) return json(route, { groups: personalAssistantGroups });
+    if (path.endsWith('/personal-assistant/session-conversations')) return json(route, { items: [], next_cursor: null });
     if (path.endsWith('/session-configuration')) {
       const scope = configurationScope(request);
       if (request.method() === 'PUT') sessionConfigurations.set(scope, request.postDataJSON());
@@ -113,6 +118,11 @@ async function openWorkspace(page: Page, events: unknown[] = [], includeSecondCo
       const id = path.split('/').at(-1)!;
       writes.push({ method: 'DELETE', id, body: {} });
       schedules.splice(schedules.findIndex(item => item.id === id), 1);
+      return route.fulfill({ status: 204 });
+    }
+    if (/\/agent-workspaces\/[^/]+\/conversations\/[^/]+$/.test(path) && request.method() === 'DELETE') {
+      const bindingId = path.split('/').at(-1)!;
+      for (const group of personalAssistantGroups) group.conversations = group.conversations.filter(item => item.id !== bindingId);
       return route.fulfill({ status: 204 });
     }
     if (path.includes('/conversation-schedules/') && request.method() === 'PUT') {
@@ -142,6 +152,9 @@ async function openWorkspace(page: Page, events: unknown[] = [], includeSecondCo
     if (path.endsWith('/website-credentials')) return json(route, [{ id: 'credential-1', name: '测试认证', target_host: 'example.test', target_path: '/', include_subdomains: false, auth_type: 'TOKEN', has_username: false, has_secret: true, row_version: 1, environment_names: { token: 'TEST_TOKEN' }, created_at: now, updated_at: now }]);
     if (path.endsWith('/capabilities') || path.endsWith('/user-configurable-capabilities')) return json(route, capabilities);
     if (path.endsWith('/capability-collections')) return json(route, []);
+    if (/\/conversations\/[^/]+\/messages\/[^/]+$/.test(path) && request.method() === 'GET') {
+      return json(route, { error: { code: 'AGENT_MESSAGE_SUBMISSION_NOT_FOUND', message: 'not found' } }, 404);
+    }
     if (path.includes('/conversations/') && request.method() === 'GET') {
       const bindingId = path.match(/\/conversations\/([^/]+)/)?.[1];
       return json(route, conversations.find(item => item.id === bindingId) ?? { ...conversation, id: bindingId });
@@ -156,6 +169,128 @@ async function openWorkspace(page: Page, events: unknown[] = [], includeSecondCo
   await page.getByRole('button', { name: 'AI 工作台', exact: true }).click();
   return writes;
 }
+
+test('returning home from personal assistant clears the retained schedules panel', async ({ page }) => {
+  await openWorkspace(page);
+
+  const workspaceNav = page.getByRole('navigation', { name: 'Agent 工作区导航' });
+  await workspaceNav.getByRole('button', { name: '定时任务', exact: true }).click();
+  await expect(page).toHaveURL(/\/agent\/schedules$/);
+
+  await workspaceNav.getByRole('button', { name: '个人助手', exact: true }).click();
+  await expect(page).toHaveURL(/\/agent\/assistant$/);
+  await expect(page.locator('.personal-assistant-rail')).toBeVisible();
+  await expect(page.getByRole('region', { name: '会话定时任务' })).not.toBeVisible();
+
+  const assistantNav = page.getByRole('navigation', { name: '个人助手导航' });
+  await assistantNav.getByRole('button', { name: '主页', exact: true }).click();
+
+  await expect(page).toHaveURL(/\/agent$/);
+  await expect(page.getByRole('navigation', { name: 'Agent 工作区导航' }).getByRole('button', { name: '主页', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('navigation', { name: 'Agent 工作区导航' }).getByRole('button', { name: '定时任务', exact: true })).not.toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('.agent-workbench-rail')).toBeVisible();
+});
+
+test('schedule details identify the default or a selected workspace', async ({ page }) => {
+  await openWorkspace(page);
+  const navigation = page.getByRole('navigation', { name: 'Agent 工作区导航' });
+  await navigation.getByRole('button', { name: '定时任务', exact: true }).click();
+  const tasks = page.getByRole('region', { name: '会话定时任务' });
+
+  await tasks.getByRole('button', { name: /每日项目检查/ }).first().click();
+  await expect(tasks.getByText('默认工作区 · 自动化 · 每日项目检查', { exact: true })).toBeVisible();
+
+  await tasks.getByRole('button', { name: /每周复核/ }).first().click();
+  await expect(tasks.getByText('特定工作区 · 已有项目目录', { exact: true })).toBeVisible();
+});
+
+test('personal assistant companion is a movable page overlay', async ({ page }) => {
+  await openWorkspace(page);
+  await page.getByRole('navigation', { name: 'Agent 工作区导航' }).getByRole('button', { name: '个人助手', exact: true }).click();
+  const companion = page.locator('.personal-assistant-floating-avatar');
+  await expect(companion).toBeVisible();
+  await expect(companion).toHaveAttribute('aria-label', '智能助手，可拖动调整位置');
+  await expect(companion).toHaveCSS('width', '164px');
+  await companion.hover();
+  await expect(companion).toHaveClass(/is-attentive/);
+  await companion.click();
+  await expect(page.getByRole('group', { name: '智能助手正在挥手，可拖动调整位置' })).toBeVisible();
+  const before = await companion.boundingBox();
+  if (!before) throw new Error('Floating companion has no bounding box');
+  await page.mouse.move(before.x + 70, before.y + 70);
+  await page.mouse.down();
+  await page.mouse.move(before.x - 20, before.y - 20);
+  await page.mouse.up();
+  const after = await companion.boundingBox();
+  expect(after?.x).toBeLessThan(before.x);
+  expect(after?.y).toBeLessThan(before.y);
+  await expect.poll(() => page.evaluate(() => window.localStorage.getItem('talos.personal-assistant.avatar-position.v1'))).not.toBeNull();
+});
+
+test('personal assistant conversations expose a confirmed delete action', async ({ page }) => {
+  await openWorkspace(page, [], false, '日报会话', {
+    personalAssistantGroups: [{
+      date: '2026-10-19',
+      conversations: [{
+        id: 'personal-conversation', display_title: '需要清理的会话', lifecycle: 'ACTIVE', unread: false, unread_origin: null,
+        origin: 'USER', conversation_kind: 'STANDARD', created_at: now, last_message_at: now,
+      }],
+    }],
+  });
+  await page.goto('/agent/assistant/conversations/personal-conversation');
+  await expect(page.getByRole('button', { name: '操作会话 需要清理的会话' })).toBeVisible();
+  await page.getByRole('button', { name: '操作会话 需要清理的会话' }).click();
+  await page.getByRole('menuitem', { name: '删除会话' }).click();
+  await expect(page.getByRole('alertdialog', { name: '删除会话“需要清理的会话”？' })).toBeVisible();
+  await page.getByRole('button', { name: '删除会话', exact: true }).click();
+  await expect(page).toHaveURL(/\/agent\/assistant$/);
+  await expect(page.getByRole('button', { name: '需要清理的会话', exact: true })).toHaveCount(0);
+});
+
+test('sending a restored draft reads its authorized image and sends it inline', async ({ page }) => {
+  await openWorkspace(page);
+  const pixels = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/uioAAAAASUVORK5CYII=';
+  const image = {
+    filename: '截图.png', mime_type: 'image/png', byte_size: Buffer.from(pixels, 'base64').length,
+    path: '/runtime/workspace/project/.uploads/scheduled-conversation--screenshot.png',
+  };
+  const text = { filename: '说明.txt', mime_type: 'text/plain', byte_size: 4, path: '/runtime/workspace/project/.uploads/scheduled-conversation--notes.txt' };
+  await page.evaluate(({ image, text }) => {
+    localStorage.setItem(
+      'talos:agent-conversation-composer-draft:v2:agent-workspace:schedule-workspace:scheduled-conversation',
+      JSON.stringify({ content: '分析截图', attachments: [image, text], references: [], annotations: [] }),
+    );
+  }, { image, text });
+  const reads: string[] = [];
+  await page.route('**/workspace/file?*', route => {
+    const request = route.request();
+    if (request.resourceType() === 'fetch') {
+      const query = new URL(request.url()).searchParams;
+      reads.push(query.get('path') ?? '');
+      expect(query.get('binding_id')).toBe('scheduled-conversation');
+      expect(query.get('include_hidden')).toBe('true');
+    }
+    return route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from(pixels, 'base64') });
+  });
+  const submissions: unknown[] = [];
+  await page.route('**/conversations/scheduled-conversation/messages', route => {
+    submissions.push(route.request().postDataJSON());
+    return json(route, { accepted: true, event_id: 'image-user-event' });
+  });
+  await page.goto('/agent/conversations/scheduled-conversation');
+  const composer = page.getByRole('textbox', { name: '发送 Agent 消息', exact: true });
+  await expect(composer).toHaveValue('分析截图');
+  await composer.press('Enter');
+  await expect.poll(() => submissions.length).toBe(1);
+  expect(submissions).toEqual([
+    expect.objectContaining({
+      content: '分析截图',
+      attachments: [{ ...image, image_data_url: `data:image/png;base64,${pixels}` }, text],
+    }),
+  ]);
+  expect(reads.length).toBeGreaterThan(0);
+  expect(reads.every(path => path === image.path)).toBe(true);
+});
 
 for (const running of [false, true]) {
   test(`unconfirmed ${running ? 'running guidance' : 'idle message'} restores after refresh and reuses its submission identity`, async ({ page }) => {
@@ -202,10 +337,73 @@ for (const running of [false, true]) {
   });
 }
 
+test('refresh resolves an in-flight submission from the server fence instead of restoring it', async ({ page }) => {
+  await openWorkspace(page);
+  const deliveredEvent = { id: 'delivered-user', event_type: 'MESSAGE', payload: { source: 'user', content: '阻塞在当前步骤的消息', timestamp: now } };
+  let delivered = false;
+  const window = () => ({ events: delivered ? [deliveredEvent] : [], next_cursor: null, history_cursor: null });
+  await page.route('**/hydration', route => json(route, { events: { ...window(), result: { status: 'COMPLETED' } }, context: {}, readiness: { ready: true, execution_status: 'idle' } }));
+  await page.route('**/events*', route => json(route, window()));
+  const statusReads: string[] = [];
+  await page.route('**/conversations/scheduled-conversation/messages/*', route => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    statusReads.push(route.request().url());
+    if (statusReads.length < 2) return json(route, { submission_id: 'x', phase: 'DISPATCHING', event_id: null });
+    delivered = true;
+    return json(route, { submission_id: 'x', phase: 'DELIVERED', event_id: deliveredEvent.id });
+  });
+  await page.goto('/agent/conversations/scheduled-conversation');
+  const input = page.getByRole('textbox', { name: '发送 Agent 消息', exact: true });
+  await expect(input).toBeEnabled();
+  let release: (() => void) | undefined;
+  let posts = 0;
+  await page.route('**/conversations/scheduled-conversation/messages', async route => {
+    posts += 1;
+    await new Promise<void>(resolve => { release = resolve; });
+    return route.abort().catch(() => undefined);
+  });
+  await input.fill(deliveredEvent.payload.content);
+  await input.press('Enter');
+  await expect.poll(() => posts).toBe(1);
+  await input.fill('后续草稿');
+  await input.blur();
+  await page.reload();
+  release?.();
+  await expect.poll(() => statusReads.length, { timeout: 10_000 }).toBeGreaterThanOrEqual(2);
+  await expect(page.locator('.conversation-surface').getByText(deliveredEvent.payload.content, { exact: true })).toHaveCount(1);
+  await expect(input).toHaveValue('后续草稿');
+  await expect(page.getByRole('alert').filter({ hasText: '已恢复上次未确认发送的消息' })).toHaveCount(0);
+  expect(posts).toBe(1);
+  const key = 'talos:agent-conversation-composer-draft:v2:agent-workspace:schedule-workspace:scheduled-conversation';
+  const snapshot = await page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '{}'), key);
+  expect(snapshot.submissions ?? []).toHaveLength(0);
+});
+
+test('a duplicate submission already delivered is claimed instead of reported as an error', async ({ page }) => {
+  await openWorkspace(page);
+  const deliveredEvent = { id: 'duplicate-user', event_type: 'MESSAGE', payload: { source: 'user', content: '已经送达的消息', timestamp: now } };
+  let delivered = false;
+  const window = () => ({ events: delivered ? [deliveredEvent] : [], next_cursor: null, history_cursor: null });
+  await page.route('**/hydration', route => json(route, { events: { ...window(), result: { status: 'COMPLETED' } }, context: {}, readiness: { ready: true, execution_status: 'idle' } }));
+  await page.route('**/events*', route => json(route, window()));
+  await page.goto('/agent/conversations/scheduled-conversation');
+  const input = page.getByRole('textbox', { name: '发送 Agent 消息', exact: true });
+  await expect(input).toBeEnabled();
+  await page.route('**/conversations/scheduled-conversation/messages', route => {
+    delivered = true;
+    return json(route, { error: { code: 'AGENT_MESSAGE_SUBMISSION_EXISTS', message: '此消息已提交，请勿重复发送', details: { submission_id: 'x', phase: 'DELIVERED', event_id: deliveredEvent.id } } }, 409);
+  });
+  await input.fill(deliveredEvent.payload.content);
+  await input.press('Enter');
+  await expect(page.locator('.conversation-surface').getByText(deliveredEvent.payload.content, { exact: true })).toHaveCount(1);
+  await expect(input).toHaveValue('');
+  await expect(page.getByRole('alert').filter({ hasText: '此消息已提交' })).toHaveCount(0);
+});
+
 test('submission recovery restores complete context and isolates another conversation', async ({ page }) => {
   await openWorkspace(page, [], true);
   await page.goto('/agent/conversations/scheduled-conversation');
-  const key = 'flowweave:agent-conversation-composer-draft:v2:agent-workspace:schedule-workspace:scheduled-conversation';
+  const key = 'talos:agent-conversation-composer-draft:v2:agent-workspace:schedule-workspace:scheduled-conversation';
   // Seed the same durable snapshot written synchronously before a POST, with
   // server-authorized file metadata instead of a browser File object.
   await page.evaluate(({ key }) => localStorage.setItem(key, JSON.stringify({
@@ -270,7 +468,7 @@ for (const running of [false, true]) {
     await input.blur();
     confirm?.();
     await expect.poll(() => page.evaluate(() => Object.entries(localStorage)
-      .filter(([key]) => key.startsWith('flowweave:agent-conversation-composer-draft:'))
+      .filter(([key]) => key.startsWith('talos:agent-conversation-composer-draft:'))
       .flatMap(([, value]) => JSON.parse(value).submissions ?? []).length)).toBe(0);
     await page.reload();
     await expect(input).toHaveValue('下一条消息的草稿');
@@ -300,7 +498,7 @@ test('submission recovery storage failure leaves the input intact and prevents d
   await page.evaluate(() => {
     const original = Storage.prototype.setItem;
     Storage.prototype.setItem = function(key, value) {
-      if (key.startsWith('flowweave:agent-conversation-composer-draft:') && JSON.parse(value).submissions?.length) {
+      if (key.startsWith('talos:agent-conversation-composer-draft:') && JSON.parse(value).submissions?.length) {
         throw new DOMException('Quota exceeded', 'QuotaExceededError');
       }
       return original.call(this, key, value);
@@ -336,7 +534,7 @@ test('first submission persists its bootstrap identity before a refresh interrup
   await input.press('Enter');
   await expect.poll(() => identities.length).toBe(1);
   await expect(input).toHaveValue('');
-  expect(await page.evaluate(() => sessionStorage.getItem('flowweave.agent.bootstrap-recovery.v1'))).not.toBeNull();
+  expect(await page.evaluate(() => sessionStorage.getItem('talos.agent.bootstrap-recovery.v1'))).not.toBeNull();
   await page.reload();
   release?.();
   await expect.poll(() => identities.length).toBe(2);
@@ -344,7 +542,7 @@ test('first submission persists its bootstrap identity before a refresh interrup
   expect(identities[1]).toBe(identities[0]);
   await expect(page).toHaveURL(new RegExp(`/agent/conversations/${identities[0]}$`));
   await expect(input).toHaveValue('');
-  expect(await page.evaluate(() => sessionStorage.getItem('flowweave.agent.bootstrap-recovery.v1'))).toBeNull();
+  expect(await page.evaluate(() => sessionStorage.getItem('talos.agent.bootstrap-recovery.v1'))).toBeNull();
 });
 
 
@@ -409,7 +607,7 @@ test('fresh navigation opens case space and creates a scenario after the branch 
     }
     return json(route, cases);
   });
-  await page.evaluate(() => localStorage.removeItem('flowweave-workbench'));
+  await page.evaluate(() => localStorage.removeItem('talos-workbench'));
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('button', { name: '场景空间', exact: true })).toHaveAttribute('class', /active/);
   await expect(page.locator('.scenario-side-head')).toContainText('场景列表');
@@ -837,6 +1035,20 @@ test('schedule deletion removes only its task and keeps existing conversations',
   await expect(page.getByRole('button', { name: '日报会话', exact: true })).toBeVisible();
 });
 
+test('blocked schedule explains the missing model configuration without creating a run', async ({ page }) => {
+  const writes = await openWorkspace(page, [], false, '日报会话', {
+    executionBlocker: '原模型供应商已被删除，请重新选择模型供应商和模型后保存。',
+  });
+  await page.getByRole('button', { name: '定时任务', exact: true }).click();
+  await page.locator('.agent-schedule-tree-select').filter({ hasText: '每日项目检查' }).click();
+  await expect(page.getByRole('alert')).toContainText('原模型供应商已被删除');
+  await expect(page.locator('.agent-schedule-actions').getByRole('button', { name: '立即运行', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: '重新配置', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '编辑定时任务', exact: true })).toBeVisible();
+  await expect(page.getByLabel('模型供应商', { exact: true })).toBeVisible();
+  expect(writes.filter(item => item.method === 'POST')).toHaveLength(0);
+});
+
 test('conversation images resolve in the bound user project and preview with the current binding', async ({ page }) => {
   const root = '/runtime/workspace/project/users/00000000-0000-0000-0000-000000000001/my-project';
   const relative = 'artifacts/browser/native-conversation/前端截图.png';
@@ -1151,6 +1363,8 @@ for (const scope of ['root', 'directory'] as const) {
     await page.getByRole('button', { name: '返回工作区列表', exact: true }).click();
     await expect(expand).toHaveAttribute('aria-expanded', 'false');
     await expand.click();
+    // Reopening a manually collapsed group must include the selected route,
+    // even when it falls beyond the default first three conversations.
     await expect(targetRow).toBeInViewport();
     await expect(targetRow.getByRole('button', { name: target.display_title, exact: true })).toHaveClass(/active/);
     const readsAfterExpand = reads[scope];
@@ -1210,6 +1424,146 @@ test('workspace file tree collapses smoothly and ignores a short drag while coll
   await expect.poll(() => pane.evaluate(element => element.getBoundingClientRect().width)).toBeGreaterThanOrEqual(180);
 });
 
+
+test('workspace Markdown selection keeps native highlighting when offering a conversation reference', async ({ page }) => {
+  await openWorkspace(page);
+  const root = '/runtime/workspace/project';
+  const content = [
+    '接口说明',
+    '| 字段 | 说明 |\n| --- | --- |\n| 请求字段 | 请求参数的类型和范围 |\n| 响应字段 | 响应参数的类型和范围 |',
+    ...Array.from({ length: 80 }, (_, index) => `接口说明 ${index + 1}`),
+  ].join('\n\n');
+  await page.route('**/workspace/directory**', route => json(route, {
+    parent_path: root, entries: [{ path: `${root}/api.md`, kind: 'file', size: content.length }], next_cursor: null,
+  }));
+  await page.route('**/workspace/file?**', route => route.fulfill({ contentType: 'text/markdown', body: content }));
+  await page.goto('/agent/conversations/scheduled-conversation');
+  await page.getByRole('button', { name: '新建工作区页签', exact: true }).first().click();
+  await page.locator('.agent-workspace-tab-launcher.active').getByRole('button', { name: '文件', exact: true }).click();
+  await page.getByRole('button', { name: 'api.md', exact: true }).click();
+  const preview = page.locator('.agent-file-markdown-preview');
+  const first = preview.getByRole('cell', { name: '请求字段', exact: true });
+  const last = preview.getByRole('cell', { name: '响应参数的类型和范围', exact: true });
+  await expect(last).toBeVisible();
+  await settleWorkspaceLayout(page);
+  const textBounds = (cell: HTMLElement) => {
+    const range = document.createRange();
+    range.selectNodeContents(cell);
+    const { left, right, top, height } = range.getBoundingClientRect();
+    return { left, right, y: top + height / 2 };
+  };
+  const start = await first.evaluate(textBounds);
+  const end = await last.evaluate(textBounds);
+  const selectRows = async () => {
+    await page.mouse.move(start.left - 1, start.y);
+    await page.mouse.down();
+    await page.mouse.move(end.right + 1, end.y, { steps: 10 });
+    const quote = await page.evaluate(() => {
+      const selection = window.getSelection();
+      return selection?.rangeCount ? selection.getRangeAt(0).toString() : '';
+    });
+    await page.mouse.up();
+    return quote;
+  };
+  const action = page.getByRole('button', { name: '添加到会话', exact: true });
+  const quote = await selectRows();
+  expect(quote).toContain('请求字段');
+  expect(quote).toContain('响应字段');
+  await expect(action).toBeVisible();
+  await expect(page.locator('.agent-file-selection-highlights')).toHaveCount(0);
+  expect(await page.evaluate(() => window.getSelection()?.getRangeAt(0).toString())).toBe(quote);
+
+  const originalPosition = (await action.boundingBox())!.y;
+  await preview.evaluate(element => { element.scrollTop = 20; });
+  await expect.poll(async () => (await action.boundingBox())?.y).toBeCloseTo(originalPosition - 20, 0);
+  await preview.evaluate(element => { element.scrollTop = 400; });
+  await expect(action).toBeHidden();
+  expect(await page.evaluate(() => window.getSelection()?.getRangeAt(0).toString())).toBe(quote);
+  await preview.evaluate(element => { element.scrollTop = 0; });
+  await expect(action).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(action).toHaveCount(0);
+  const tableHeader = preview.getByRole('columnheader', { name: '字段', exact: true });
+  await tableHeader.click();
+  await selectRows();
+  await expect(action).toBeVisible();
+  await tableHeader.click();
+  await expect(action).toHaveCount(0);
+  await selectRows();
+  await expect(action).toBeVisible();
+  await action.click();
+  await expect(action).toHaveCount(0);
+  const reference = page.getByRole('dialog', { name: 'api.md 详情', exact: true });
+  await expect(reference.locator('blockquote')).toHaveText(quote);
+});
+
+test('fullscreen file tabs reuse highlighted source and preserve scroll while resizing', async ({ page, context }) => {
+  await openWorkspace(page);
+  const root = '/runtime/workspace/project';
+  const content = Array.from({ length: 900 }, (_, index) => `  public String quote${index}() { return "行情 ${index}"; }`).join('\n');
+  const updatedContent = 'public class Updated { public int price = 42; }';
+  await page.route('**/workspace/directory**', route => json(route, {
+    parent_path: root, entries: [
+      { path: `${root}/Quotes.java`, kind: 'file', size: content.length },
+      { path: `${root}/Updated.java`, kind: 'file', size: updatedContent.length },
+    ], next_cursor: null,
+  }));
+  await page.route('**/workspace/file?**', route => {
+    const body = new URL(route.request().url()).searchParams.get('path')?.endsWith('/Updated.java') ? updatedContent : content;
+    return route.fulfill({ contentType: 'text/plain', headers: { 'X-Preview-Total-Bytes': String(body.length) }, body });
+  });
+  await page.goto('/agent/conversations/scheduled-conversation');
+  await page.getByRole('button', { name: '新建工作区页签', exact: true }).first().click();
+  await page.locator('.agent-workspace-tab-launcher.active').getByRole('button', { name: '文件', exact: true }).click();
+  await page.getByRole('button', { name: 'Quotes.java', exact: true }).click();
+  const code = page.locator('.agent-file-code-preview code');
+  await expect(code).toHaveText(content);
+  await page.getByRole('button', { name: '全屏查看工作区工具', exact: true }).click();
+  await settleWorkspaceLayout(page);
+  const preview = page.locator('.agent-file-preview-selection');
+  await preview.evaluate(element => { element.scrollTop = 1800; });
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Profiler.enable');
+  await cdp.send('Profiler.startPreciseCoverage', { callCount: true, detailed: false });
+  await cdp.send('Performance.enable');
+  const before = await cdp.send('Performance.getMetrics');
+  const tabs = page.getByRole('navigation', { name: '工作区页签' });
+  for (let index = 0; index < 3; index += 1) {
+    await tabs.getByRole('button', { name: '日报会话', exact: true }).click();
+    await expect(page.getByRole('textbox', { name: '发送 Agent 消息', exact: true })).toBeVisible();
+    await tabs.getByRole('button', { name: '文件', exact: true }).click();
+    await expect(code).toBeVisible();
+  }
+  expect(await preview.evaluate(element => element.scrollTop)).toBe(1800);
+  const handle = page.getByRole('separator', { name: '调整文件目录宽度', exact: true });
+  const box = await handle.boundingBox();
+  if (!box) throw new Error('Expected file tree resize handle');
+  const startX = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(startX, y);
+  await page.mouse.down();
+  await page.mouse.move(startX + 100, y, { steps: 30 });
+  await expect.poll(async () => (await handle.boundingBox())!.x - box.x).toBeCloseTo(100, 0);
+  await page.mouse.up();
+  await settleWorkspaceLayout(page);
+  expect(await preview.evaluate(element => element.scrollTop)).toBe(1800);
+  const coverage = await cdp.send('Profiler.takePreciseCoverage');
+  const highlights = coverage.result.flatMap(script => script.functions)
+    .filter(fn => fn.functionName === 'highlightedCode').reduce((count, fn) => count + fn.ranges[0].count, 0);
+  const after = await cdp.send('Performance.getMetrics');
+  const durations = Object.fromEntries(['ScriptDuration', 'LayoutDuration', 'RecalcStyleDuration'].map(name => [
+    name, (after.metrics.find(metric => metric.name === name)?.value ?? 0) - (before.metrics.find(metric => metric.name === name)?.value ?? 0),
+  ]));
+  console.log('Workspace source interaction', { highlights, ...durations });
+  await cdp.send('Profiler.stopPreciseCoverage');
+  await cdp.detach();
+  expect(highlights).toBe(0);
+  await page.screenshot({ path: test.info().outputPath('fullscreen-source.png') });
+  await page.getByRole('button', { name: 'Updated.java', exact: true }).click();
+  await expect(code).toHaveText(updatedContent);
+  await expect(code.locator('.hljs-number')).toHaveText('42');
+});
 
 test('workspace file tree copies selected names and relative paths with shortcuts', async ({ page, context }) => {
   await openWorkspace(page);
@@ -1366,7 +1720,7 @@ test('clicking a conversation keeps the sidebar list at its current position', a
 
 test('workspace and pinned collapse preferences survive reopening with independent scopes', async ({ page }) => {
   await openWorkspace(page, [], true);
-  const preferenceKey = 'flowweave:sidebar-collapse:v1:schedule-user:agent-workspace:schedule-workspace';
+  const preferenceKey = 'talos:sidebar-collapse:v1:schedule-user:agent-workspace:schedule-workspace';
   await page.route('**/api/v1/agent-workspaces/schedule-workspace/pinned-conversations', route => json(route, [{
     id: 'pinned-conversation', display_title: '置顶的测试会话', title_state: 'MANUAL', lifecycle: 'ACTIVE', pinned: true,
     execution_status: 'idle', streaming_callback_ready: true, write_available: true, created_at: now, updated_at: now,
@@ -1395,7 +1749,7 @@ test('workspace and pinned collapse preferences survive reopening with independe
 });
 
 
-const pinnedOrderPreferenceKey = 'flowweave:pinned-conversation-order:v1:schedule-user:agent-workspace:schedule-workspace';
+const pinnedOrderPreferenceKey = 'talos:pinned-conversation-order:v1:schedule-user:agent-workspace:schedule-workspace';
 
 async function mockPinnedSidebar(page: Page) {
   await openWorkspace(page);
@@ -1567,7 +1921,7 @@ test('pinned order tolerates stale duplicate ids, corrupt storage and unavailabl
   await page.evaluate(() => {
     const original = Storage.prototype.setItem;
     Storage.prototype.setItem = function(key, value) {
-      if (key.startsWith('flowweave:pinned-conversation-order:')) throw new DOMException('Blocked', 'SecurityError');
+      if (key.startsWith('talos:pinned-conversation-order:')) throw new DOMException('Blocked', 'SecurityError');
       return original.call(this, key, value);
     };
   });
@@ -2216,12 +2570,12 @@ for (const mode of ['create', 'edit'] as const) {
 
 test('credential select all excludes synced credentials and disables itself when nothing remains', async ({ page }) => {
   await openWorkspace(page);
-  let entries = ['CURRENT', 'NEW', 'MODIFIED', 'UNRECORDED'].map((state, index) => ({ id: `credential-${index}`, name: `同步认证${index}`, target_host: 'example.test', target_path: '/', auth_type: 'TOKEN', sync_state: state }));
+  let entries = ['CURRENT', 'NEW', 'MODIFIED', 'UNRECORDED', 'UNRECORDED'].map((state, index) => ({ id: `credential-${index}`, name: `同步认证${index}`, target_host: 'example.test', target_path: '/', auth_type: 'TOKEN', sync_state: state, registered_in_runtime: index === 3 }));
   const syncWrites: unknown[] = [];
   await page.route('**/credential-sync', route => {
     if (route.request().method() === 'POST') {
       syncWrites.push(route.request().postDataJSON());
-      entries = entries.map(item => ({ ...item, sync_state: 'CURRENT' }));
+      entries = entries.map(item => ({ ...item, sync_state: 'CURRENT', registered_in_runtime: false }));
     }
     return json(route, { initialized_at: now, credentials: entries });
   });
@@ -2230,15 +2584,18 @@ test('credential select all excludes synced credentials and disables itself when
   const dialog = page.getByRole('dialog', { name: '会话配置' });
   await dialog.getByRole('tab', { name: '认证', exact: true }).click();
   await expect(dialog.getByRole('button', { name: '同步认证0（已同步）', exact: true })).toBeDisabled();
-  await expect(dialog.locator('.agent-capability-list > button.selected:not(.locked)')).toHaveCount(2);
-  await dialog.getByRole('button', { name: '全选认证', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: /同步认证3/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog.getByRole('button', { name: /同步认证3/ })).toContainText('已注册 · 版本未确认');
+  await expect(dialog.getByRole('button', { name: /同步认证4/ })).toHaveAttribute('aria-pressed', 'false');
   await expect(dialog.locator('.agent-capability-list > button.selected:not(.locked)')).toHaveCount(3);
+  await dialog.getByRole('button', { name: '全选认证', exact: true }).click();
+  await expect(dialog.locator('.agent-capability-list > button.selected:not(.locked)')).toHaveCount(4);
   await dialog.getByRole('button', { name: '取消全选认证', exact: true }).click();
   await expect(dialog.locator('.agent-capability-list > button.selected:not(.locked)')).toHaveCount(0);
   await dialog.getByRole('button', { name: '全选认证', exact: true }).click();
   await dialog.getByRole('button', { name: '同步认证', exact: true }).click();
   await expect(dialog.getByRole('button', { name: '全选认证', exact: true })).toBeDisabled();
-  expect(syncWrites).toEqual([{ credential_ids: ['credential-1', 'credential-2', 'credential-3'] }]);
+  expect(syncWrites).toEqual([{ credential_ids: ['credential-1', 'credential-2', 'credential-3', 'credential-4'] }]);
 });
 
 test('capability filtering keeps dialog and footer geometry stable', async ({ page }) => {
@@ -2479,6 +2836,64 @@ test('scheduled conversation drafts survive creating tasks and editing from task
   await expect(page).toHaveURL(/\/agent\/schedules$/);
 });
 
+test('interim Markdown stays in the work process as subagents and the final reply arrive', async ({ page }) => {
+  await openWorkspace(page);
+  const user: OpenHandsConversationEvent = { id: 'stage-user', event_type: 'MESSAGE', payload: { source: 'user', parent_id: '__root__', content: '请检查主链路。', timestamp: now } };
+  const stage: OpenHandsConversationEvent = {
+    id: 'stage-note', event_type: 'MESSAGE', payload: { source: 'agent', parent_id: user.id, final_reply: false, timestamp: now,
+      content: '# 主链路检查\n\n- 先检查读取顺序\n\n```text\nraw → history\n```' },
+  };
+  const task: OpenHandsConversationEvent = {
+    id: 'stage-task', event_type: 'TOOL_CALL', payload: { source: 'agent', parent_id: stage.id, action_id: 'stage-task', tool_call_id: 'stage-call', event_name: 'TaskAction', tool_name: 'task',
+      runtime_task: { phase: 'REQUESTED', action_event_id: 'stage-task', tool_call_id: 'stage-call', subagent_type: 'general-purpose', description: '核对归档链路' }, timestamp: now },
+  };
+  const reply: OpenHandsConversationEvent = {
+    id: 'stage-final', event_type: 'MESSAGE', payload: { source: 'agent', parent_id: task.id, final_reply: true, timestamp: now, content: '# 主链路检查完成' },
+  };
+  let stream: import('@playwright/test').WebSocketRoute | undefined;
+  let events = [user];
+  let finished = false;
+  const batch = () => ({ events, next_cursor: events.at(-1)?.id, history_cursor: null, result: { status: finished ? 'COMPLETED' : 'RUNNING' } });
+  const readiness = () => ({ ready: finished, execution_status: finished ? 'idle' : 'running' });
+  await page.routeWebSocket('**/agent-workspaces/**/stream', route => { stream = route; });
+  await page.route('**/conversations/scheduled-conversation/hydration*', route => json(route, { events: batch(), readiness: readiness(), context: {} }));
+  await page.route('**/conversations/scheduled-conversation/events*', route => json(route, batch()));
+  await page.route('**/conversations/scheduled-conversation/input-readiness', route => json(route, readiness()));
+  await page.goto('/agent/conversations/scheduled-conversation');
+  await expect.poll(() => Boolean(stream)).toBe(true);
+
+  events = [...events, stage];
+  stream!.send(JSON.stringify({ type: 'event', event: stage }));
+  const turn = page.locator('[data-conversation-turn="stage-user"]');
+  const note = turn.locator('[data-conversation-event-id="stage-note"]');
+  const stageHeading = note.getByRole('heading', { name: '主链路检查', exact: true });
+  await expect(note.getByText('阶段说明', { exact: true })).toBeVisible();
+  await expect(stageHeading).toBeVisible();
+  await expect(note).toHaveCSS('border-inline-start-width', '2px');
+  await expect(note.getByRole('listitem')).toHaveText('先检查读取顺序');
+  await expect(note.locator('pre')).toContainText('raw → history');
+  await expect(turn.locator('.conversation-message.assistant')).toHaveCount(0);
+  const noteNode = await note.elementHandle();
+
+  events = [...events, task];
+  stream!.send(JSON.stringify({ type: 'event', event: task }));
+  await expect(turn.getByText('子智能体 general-purpose · 核对归档链路', { exact: true })).toBeVisible();
+  expect(await note.evaluate((node, original) => node === original, noteNode)).toBe(true);
+
+  events = [...events, reply];
+  finished = true;
+  stream!.send(JSON.stringify({ type: 'message_complete' }));
+  const answer = turn.locator('.conversation-message.assistant');
+  const answerHeading = answer.getByRole('heading', { name: '主链路检查完成' });
+  await expect(answerHeading).toBeVisible();
+  await expect(note).toBeHidden();
+  await turn.getByLabel('展开工作过程', { exact: true }).click();
+  await expect(note.getByText('阶段说明', { exact: true })).toBeVisible();
+  const fontSize = (heading: typeof stageHeading) => heading.evaluate(element => parseFloat(getComputedStyle(element).fontSize));
+  expect(await fontSize(stageHeading)).toBeLessThan(await fontSize(answerHeading));
+  await expect(answer.getByText('阶段说明', { exact: true })).toHaveCount(0);
+});
+
 test('many subagents stay inside the floating card without scrolling it', async ({ page }) => {
   const tasks = Array.from({ length: 37 }, (_, index) => {
     const actionId = `card-task-${index}`;
@@ -2622,7 +3037,7 @@ for (const initiallyOpen of [true, false]) {
     await page.goto('/agent/conversations/scheduled-conversation');
     const card = page.locator('.agent-workspace-summary');
     if (!initiallyOpen) await page.getByRole('button', { name: '隐藏悬浮信息卡', exact: true }).click();
-    const preference = () => page.evaluate(() => localStorage.getItem('flowweave:environment-card-open') !== 'false');
+    const preference = () => page.evaluate(() => localStorage.getItem('talos:environment-card-open') !== 'false');
     const expectRestored = async () => {
       await expect(card).toHaveAttribute('aria-hidden', String(!initiallyOpen));
       if (initiallyOpen) await expect(card).toBeVisible(); else await expect(card).toBeHidden();
@@ -2664,7 +3079,7 @@ for (const initiallyOpen of [true, false]) {
       await expect(card).toHaveAttribute('aria-hidden', String(!visible));
       if (visible) await expect(card).toBeVisible(); else await expect(card).toBeHidden();
       await expect(page.getByRole('button', { name: visible ? '隐藏悬浮信息卡' : '显示悬浮信息卡', exact: true }).first()).toHaveAttribute('aria-pressed', String(visible));
-      expect(await page.evaluate(() => localStorage.getItem('flowweave:environment-card-open') !== 'false')).toBe(initiallyOpen);
+      expect(await page.evaluate(() => localStorage.getItem('talos:environment-card-open') !== 'false')).toBe(initiallyOpen);
     };
     for (const close of ['last-tab', 'panel', 'fullscreen']) {
       await page.getByRole('button', { name: '新建工作区页签', exact: true }).first().click();
@@ -2789,9 +3204,26 @@ test('assistant messages render inline and display LaTex formulas', async ({ pag
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   const copyButtons = answer.getByRole('button', { name: '复制公式' });
   await expect(copyButtons).toHaveCount(2);
+  for (const button of await copyButtons.all()) {
+    await expect(button).toBeVisible();
+    await expect(button).toHaveText('');
+    await expect(button).toHaveCSS('width', '24px');
+    await expect(button).toHaveCSS('position', 'static');
+    await expect(button).toHaveCSS('height', '24px');
+    await expect(button.locator('svg')).toHaveCSS('width', '14px');
+    await expect(button.locator('svg')).toHaveCSS('height', '14px');
+    await expect(button.locator('svg path')).not.toHaveCSS('stroke', 'none');
+  }
   await copyButtons.nth(0).click();
+  const copiedButton = answer.getByRole('button', { name: '公式已复制' });
+  await expect(copiedButton).toHaveText('');
+  await expect(copiedButton).toHaveCSS('width', '24px');
+  await expect(copiedButton).toHaveCSS('height', '24px');
+  await expect(copiedButton.locator('svg')).toHaveCSS('width', '14px');
+  await expect(copiedButton.locator('svg')).toHaveCSS('height', '14px');
+  await expect(copiedButton.locator('svg path')).not.toHaveCSS('stroke', 'none');
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('$E = mc^2$');
-  await copyButtons.nth(1).click();
+  await answer.locator('.conversation-formula[data-formula-display=true]').getByRole('button', { name: '复制公式' }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('$$\n\\frac{\\text{盘前最新价} - \\text{preClose}}{\\text{preClose}}\n$$');
 });
 
@@ -3037,7 +3469,7 @@ test('fullscreen tools occupy the entire workbench region and restore the conver
   await expect(page.locator('.agent-workspace-summary')).toBeVisible();
   await settleWorkspaceLayout(page);
   expect(await page.locator('.agent-workbench-content').evaluate(element=>element.getBoundingClientRect().width)).toBe(contentWidth);
-  await expect(page.locator('.agent-workspace-summary').getByText('来源', { exact: true })).toBeInViewport();
+  await expect(page.locator('.agent-workspace-summary').getByText('输入', { exact: true })).toBeInViewport();
   await expect(page.locator('.agent-workspace-tab-launcher.active')).toBeHidden();
   await tabs.getByRole('button',{name:'新标签页',exact:true}).click();
   await expect(main).toBeHidden();
@@ -3257,22 +3689,59 @@ test('launcher opens Git history without closing the workspace tools', async ({ 
     repository, commit: { id: 'abcdef123456', short_id: 'abcdef', author: 'FlowWeave', date: now, subject: 'Initial commit' }, files: [{ path: 'scripts/run.py', status: 'M' }],
   }));
   await page.route('**/api/v1/agent-workspaces/schedule-workspace/workspace/git/diff?**', route => json(route, {
-    path: 'scripts/run.py', diff: "@@ -1 +1 @@\n-print('old')\n+print('new')\n", truncated: false,
+    path: 'scripts/run.py',
+    diff: "@@ -1,81 +1,81 @@\n-print('old')\n+print('new')\n" + ' context\n'.repeat(80)
+      + '@@ -100 +100,2 @@\n tail\n+added tail\n@@ -120,2 +121 @@\n-removed tail\n last\n',
+    truncated: false,
   }));
   await page.locator('.agent-git-log button').filter({ hasText: 'Initial commit' }).click();
   await page.getByRole('tree', { name: '提交文件树' }).getByRole('button', { name: 'run.py M' }).click();
   const diff = page.locator('.agent-git-file-diff-review');
-  await expect(diff.locator('.agent-diff-split .addition')).toContainText("print('new')");
-  await expect(diff.locator('.agent-diff-split .deletion')).toContainText("print('old')");
+  await expect(diff.locator('.agent-diff-split .addition').filter({ hasText: "print('new')" })).toBeVisible();
+  await expect(diff.locator('.agent-diff-split .deletion').filter({ hasText: "print('old')" })).toBeVisible();
   await expect(diff.locator('.addition .hljs-string .agent-diff-inline-change')).toHaveText('new');
   await expect(diff.locator('.deletion .hljs-string .agent-diff-inline-change')).toHaveText('old');
   await expect(diff.locator('.agent-diff-split-viewport>.agent-diff-scroll-end-spacer')).toHaveCount(1);
+  const leftRail = diff.getByRole('scrollbar', { name: '修改前垂直滚动' });
+  const rightRail = diff.getByRole('scrollbar', { name: '修改后垂直滚动' });
+  for (const label of ['定位修改', '定位新增', '定位删除']) {
+    await expect(diff.getByRole('button', { name: label, exact: true })).toHaveCount(2);
+  }
+  await expect(diff.getByRole('button', { name: '定位冲突', exact: true })).toHaveCount(0);
+  await expect(leftRail).toHaveAttribute('aria-valuenow', '0');
+  const thumb = await leftRail.boundingBox();
+  if (!thumb) throw new Error('Expected the left Diff scrollbar thumb');
+  await page.mouse.move(thumb.x + thumb.width / 2, thumb.y + thumb.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(thumb.x + thumb.width / 2, thumb.y + thumb.height / 2 + 90, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(async () => Number(await rightRail.getAttribute('aria-valuenow'))).toBeGreaterThan(0);
+  await expect.poll(async () => rightRail.getAttribute('aria-valuenow')).toBe(await leftRail.getAttribute('aria-valuenow'));
+  await rightRail.press('Home');
+  await expect(leftRail).toHaveAttribute('aria-valuenow', '0');
+  await diff.locator('.agent-diff-scroll-rail.after').getByRole('button', { name: '定位新增' }).click();
+  await expect(diff.locator('.agent-diff-split .addition').filter({ hasText: 'added tail' })).toBeInViewport();
   await diff.getByRole('button', { name: '统一', exact: true }).click();
-  await expect(diff.locator('.agent-diff-unified .addition')).toContainText("print('new')");
+  await expect(diff.locator('.agent-diff-unified .addition').filter({ hasText: "print('new')" })).toBeVisible();
   await expect(diff.locator('.agent-diff-unified .addition .agent-diff-inline-change')).toHaveText('new');
   await expect(diff.locator('.agent-diff-unified .deletion .agent-diff-inline-change')).toHaveText('old');
   await expect(diff.locator('.agent-diff-unified>.agent-diff-scroll-end-spacer')).toHaveCount(1);
   await diff.getByRole('button', { name: '下一处改动' }).click();
+
+  await page.route('**/api/v1/agent-workspaces/schedule-workspace/workspace/git/changes?**', route => json(route, {
+    repository, staged: [], unstaged: [{ path: 'conflict.txt', status: 'U' }],
+  }));
+  await page.route('**/api/v1/agent-workspaces/schedule-workspace/workspace/git/working-diff?**', route => json(route, {
+    path: 'conflict.txt', diff: '@@ -1 +1,5 @@\n+<<<<<<< HEAD\n ours\n+=======\n+theirs\n+>>>>>>> other\n',
+    truncated: false, conflicted: true,
+  }));
+  await page.getByRole('navigation', { name: '工作区页签' }).getByRole('button', { name: '文件', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Git 视图' }).getByRole('button', { name: '本地改动', exact: true }).press('Enter');
+  await page.getByRole('navigation', { name: '未暂存' }).getByText('conflict.txt', { exact: true }).click();
+  const conflictDiff = page.locator('.agent-git-working-review .agent-git-file-diff-review');
+  await expect(conflictDiff.getByText('合并冲突 · 当前分支与工作区')).toBeVisible();
+  await expect(conflictDiff.getByRole('button', { name: '定位冲突', exact: true })).toHaveCount(2);
+  await expect(conflictDiff.getByRole('button', { name: '定位新增', exact: true })).toHaveCount(0);
 });
 
 test('terminal tabs use the terminal icon', async ({ page }) => {
@@ -3282,6 +3751,50 @@ test('terminal tabs use the terminal icon', async ({ page }) => {
   await page.locator('.agent-workspace-tab-launcher.active').getByRole('button', { name: '终端', exact: true }).click();
 
   await expect(page.locator('.agent-workspace-tabs > .active .lucide-square-terminal')).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: /打开工作区工具/ }).click();
+  await expect(page.locator('.agent-workspace-tabs .lucide-square-terminal')).toHaveCount(1);
+});
+
+test('a new workspace tab follows the active terminal tab', async ({ page }) => {
+  await openWorkspace(page);
+  await page.goto('/agent/conversations/scheduled-conversation');
+  await page.getByRole('button', { name: '新建工作区页签', exact: true }).first().click();
+  await page.locator('.agent-workspace-tab-launcher.active').getByRole('button', { name: '终端', exact: true }).click();
+
+  await page.getByRole('button', { name: '新建工作区页签', exact: true }).first().click();
+  const tabOrder = await page.locator('.agent-workspace-tabs').evaluate(tabs => Array.from(tabs.children)
+    .filter(tab => tab.tagName === 'DIV' && !tab.classList.contains('fixed'))
+    .map(tab => tab.querySelector('.lucide-square-terminal') ? 'terminal' : tab.querySelector('.agent-workspace-tab-select span')?.textContent));
+  expect(tabOrder.slice(-2)).toEqual(['terminal', '新标签页']);
+});
+
+test('double-clicking the root workspace opens tools without a conversation and keeps the rail', async ({ page }) => {
+  await openWorkspace(page);
+  await page.goto('/agent/conversations/scheduled-conversation');
+  await page.getByRole('textbox', { name: '发送 Agent 消息' }).fill('保留工作区切换前的草稿');
+  const workspaceToggle = page.locator('[data-workspace-group-id="root"] .agent-workspace-group-toggle');
+  await expect(workspaceToggle).toHaveAttribute('aria-expanded', 'true');
+  await workspaceToggle.evaluate(button => {
+    (window as unknown as { workspaceExpansionChanges: string[] }).workspaceExpansionChanges = [];
+    new MutationObserver(records => {
+      for (const record of records) if (record.attributeName === 'aria-expanded') {
+        (window as unknown as { workspaceExpansionChanges: string[] }).workspaceExpansionChanges.push(button.getAttribute('aria-expanded')!);
+      }
+    }).observe(button, { attributes: true });
+  });
+  await workspaceToggle.dblclick();
+  await expect(page.locator('.agent-workspace-drawer.fullscreen')).toBeVisible();
+  await expect(page.locator('.agent-workbench-rail')).toBeVisible();
+  await expect(page.locator('.agent-workbench-main')).toBeHidden();
+  const launcher = page.locator('.agent-workspace-tab-launcher.active');
+  await expect(launcher.getByRole('button', { name: '文件', exact: true })).toBeVisible();
+  await expect(launcher.getByRole('button', { name: '终端', exact: true })).toBeVisible();
+  await expect(launcher.getByRole('button', { name: 'Git 历史', exact: true })).toHaveCount(0);
+  await expect(page.locator('.agent-workspace-tabs .fixed')).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { workspaceExpansionChanges: string[] }).workspaceExpansionChanges)).toEqual([]);
+  await page.getByRole('button', { name: '日报会话', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: '发送 Agent 消息' })).toHaveValue('保留工作区切换前的草稿');
 });
 
 test('expanded tools squeeze and reflow the transcript and composer without covering them', async ({ page }) => {
@@ -3405,7 +3918,7 @@ test('tool boundaries follow available space and small boundary movements keep t
 test('tool drag settles hidden on release and capture or focus ending', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1080 });
   await openWorkspace(page);
-  await page.evaluate(() => localStorage.setItem('flowweave:environment-card-open', 'false'));
+  await page.evaluate(() => localStorage.setItem('talos:environment-card-open', 'false'));
   await page.goto('/agent/conversations/scheduled-conversation');
   const composer = page.getByRole('textbox', { name: '发送 Agent 消息' });
   await composer.fill('松手后保持隐藏');
@@ -3486,8 +3999,8 @@ test('held tool drags follow the pointer and keep iframe capture across both bou
   await expect(drawer).not.toHaveClass(/fullscreen/);
 });
 
-for (const interaction of ['pointer', 'keyboard'] as const) {
-  test(`message scale previews cached history before rendering and locates it by formal identity (${interaction})`, async ({ page }) => {
+for (const interaction of ['pointer', 'keyboard', 'index'] as const) {
+  test(`message scale previews history before rendering and locates it by formal identity (${interaction})`, async ({ page }) => {
     await page.setViewportSize({ width: 1920, height: 1080 });
     const latest = [
       { id: 'scale-latest-user', event_type: 'MESSAGE', payload: { source: 'user', parent_id: '__root__', content: '当前提问', timestamp: now } },
@@ -3503,7 +4016,26 @@ for (const interaction of ['pointer', 'keyboard'] as const) {
     const other = [message('scale-other-user', '另一个会话的提问')];
     let historyReads = 0;
     let latestReads = 0;
+    let indexReads = 0;
+    let releaseHistory!: () => void;
+    const historyGate = new Promise<void>(resolve => { releaseHistory = resolve; });
     await openWorkspace(page, latest, true);
+    if (interaction === 'index') {
+      await page.route('**/conversations/scheduled-conversation/message-index?*', route => {
+        const historyCursor = new URL(route.request().url()).searchParams.get('history_cursor');
+        expect(historyCursor).toBe('scale-page-1');
+        indexReads += 1;
+        return json(route, {
+          history_cursor: historyCursor,
+          messages: [
+            { id: oldest.id, content: oldest.payload.content },
+            { id: contextMessage.id, content: '带引用的真实历史提问' },
+            { id: emptyMessage.id, content: '' },
+            { id: displayMessage.id, content: '历史展示正文' },
+          ],
+        });
+      });
+    }
     await page.route('**/api/v1/agent-workspaces/schedule-workspace/conversations/*/hydration', route => {
       const isOther = new URL(route.request().url()).pathname.includes('/scheduled-conversation-2/');
       return json(route, {
@@ -3511,14 +4043,17 @@ for (const interaction of ['pointer', 'keyboard'] as const) {
         readiness: { ready: true, execution_status: 'idle' }, context: {},
       });
     });
-    await page.route('**/api/v1/agent-workspaces/schedule-workspace/conversations/*/events*', route => {
+    await page.route('**/api/v1/agent-workspaces/schedule-workspace/conversations/*/events*', async route => {
       const url = new URL(route.request().url());
       if (url.pathname.includes('/scheduled-conversation-2/')) return json(route, { events: other, history_cursor: null, next_cursor: null });
       const cursor = url.searchParams.get('history_cursor');
       if (cursor === 'scale-bridge') return json(route, { events: [], history_cursor: 'scale-page-1', next_cursor: null });
       if (cursor) historyReads += 1;
       else latestReads += 1;
-      if (cursor === 'scale-page-1') return json(route, { events: [displayMessage, ...latest], history_cursor: 'scale-page-2', next_cursor: null });
+      if (cursor === 'scale-page-1') {
+        if (interaction === 'index') await historyGate;
+        return json(route, { events: [displayMessage, ...latest], history_cursor: 'scale-page-2', next_cursor: null });
+      }
       if (cursor === 'scale-page-2') return json(route, {
         events: [oldest, contextMessage, emptyMessage, message('scale-protocol', '[FLOWWEAVE_INTERNAL]\n内部协议'), displayMessage],
         history_cursor: null, next_cursor: null,
@@ -3529,9 +4064,9 @@ for (const interaction of ['pointer', 'keyboard'] as const) {
     const surface = page.locator('.conversation-surface');
     const scale = page.getByRole('navigation', { name: '用户消息导航' });
     const tooltip = page.getByRole('tooltip');
-    await expect.poll(() => historyReads).toBe(2);
-    // Older cached messages are still absent from the transcript DOM, but
-    // must already have distinct, accurate navigation previews.
+    if (interaction !== 'index') await expect.poll(() => historyReads).toBe(2);
+    // Older messages are still absent from the transcript DOM, but must
+    // already have distinct, accurate navigation previews.
     await expect(surface.locator('[data-user-event-id="scale-history-oldest"]')).toHaveCount(0);
     await expect(scale.getByRole('button')).toHaveCount(5);
     expect(await scale.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label')))).toEqual([
@@ -3541,6 +4076,10 @@ for (const interaction of ['pointer', 'keyboard'] as const) {
       '定位到用户消息：历史展示正文',
       '定位到用户消息：当前提问',
     ]);
+    if (interaction === 'index') {
+      expect(indexReads).toBe(1);
+      await expect(surface.locator('[data-user-event-id="scale-history-display"]')).toHaveCount(0);
+    }
     const requestsBeforePreview = { historyReads, latestReads };
     const scrollBeforePreview = await surface.evaluate(element => element.scrollTop);
     for (const [label, content] of [
@@ -3550,25 +4089,29 @@ for (const interaction of ['pointer', 'keyboard'] as const) {
       ['历史展示正文', '历史展示正文'],
     ]) {
       const tick = scale.getByRole('button', { name: `定位到用户消息：${label}`, exact: true });
-      if (interaction === 'pointer') await tick.hover();
+      if (interaction !== 'keyboard') await tick.hover();
       else await tick.focus();
       await expect(tooltip).toHaveText(content);
       await expect(surface.locator('[data-user-event-id="scale-history-oldest"]')).toHaveCount(0);
     }
-    expect({ historyReads, latestReads }).toEqual(requestsBeforePreview);
+    if (interaction !== 'index') expect({ historyReads, latestReads }).toEqual(requestsBeforePreview);
     expect(await surface.evaluate(element => element.scrollTop)).toBe(scrollBeforePreview);
     if (interaction === 'pointer') await page.screenshot({ path: '../../.tmp/fr639-cached-message-preview.png' });
     const target = scale.getByRole('button', { name: '定位到用户消息：最早的真实提问 保留第二行内容', exact: true });
-    if (interaction === 'pointer') await target.click();
+    if (interaction !== 'keyboard') await target.click();
     else { await target.focus(); await target.press('Enter'); }
+    releaseHistory();
     const revealed = surface.locator('[data-user-event-id="scale-history-oldest"]');
     await expect(revealed).toBeInViewport();
     await expect(scale.getByRole('button')).toHaveCount(5);
     await expect(surface.locator('[data-user-event-id="scale-history-display"]')).toHaveCount(1);
-    if (interaction === 'pointer') await target.hover();
+    if (interaction !== 'keyboard') await target.hover();
     else await target.focus();
     await expect(tooltip).toHaveText(oldest.payload.content);
-    expect({ historyReads, latestReads }).toEqual(requestsBeforePreview);
+    if (interaction === 'index') {
+      expect(indexReads).toBe(1);
+      expect(historyReads).toBe(2);
+    } else expect({ historyReads, latestReads }).toEqual(requestsBeforePreview);
     await page.getByRole('button', { name: '周报会话', exact: true }).click();
     await expect(scale.getByRole('button')).toHaveCount(1);
     await expect(scale.getByRole('button')).toHaveAccessibleName('定位到用户消息：另一个会话的提问');
@@ -3750,8 +4293,8 @@ test('Runtime browser loading covers delayed module rendering and rejects unrela
   await iframe.evaluate(element=>{
     const iframe=element as HTMLIFrameElement;
     const id=iframe.srcdoc.match(/const id="([^"]+)"/)?.[1];
-    window.dispatchEvent(new MessageEvent('message',{origin:'null',source:window,data:{kind:'flowweave-browser-preview-load',id,phase:'ready'}}));
-    window.dispatchEvent(new MessageEvent('message',{origin:'null',source:iframe.contentWindow,data:{kind:'flowweave-browser-preview-load',id:'wrong-load',phase:'ready'}}));
+    window.dispatchEvent(new MessageEvent('message',{origin:'null',source:window,data:{kind:'talos-browser-preview-load',id,phase:'ready'}}));
+    window.dispatchEvent(new MessageEvent('message',{origin:'null',source:iframe.contentWindow,data:{kind:'talos-browser-preview-load',id:'wrong-load',phase:'ready'}}));
   });
   await expect(loading).toBeVisible();
   await page.screenshot({path:path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../.tmp/fr631-loading.png')});
@@ -4446,10 +4989,30 @@ test('workspace source summary shows two items and keeps all sources discoverabl
   await page.getByLabel('搜索当前会话').focus();
   await page.locator('.agent-workspace-summary').screenshot({ path: '../../.tmp/sources-refined.png' });
   await viewAll.click();
-  const sources = page.getByRole('region', { name: '全部会话来源' });
-  await expect(sources).toContainText('first.txt');
-  await expect(sources).toContainText('second.txt');
-  await expect(sources).toContainText('example.test/source');
+  const inputs = page.getByRole('region', { name: '全部会话输入' });
+  await expect(inputs).toContainText('first.txt');
+  await expect(inputs).toContainText('second.txt');
+  await expect(inputs).toContainText('example.test/source');
+});
+
+test('workspace source summary separates formal Agent output resources', async ({ page }) => {
+  await openWorkspace(page, [
+    { id: 'output-user', event_type: 'MESSAGE', payload: { source: 'user', parent_id: '__root__', content: '生成产物 https://example.test/input', timestamp: now } },
+    { id: 'output-reply', event_type: 'MESSAGE', payload: { source: 'agent', parent_id: 'output-user', final_reply: true, timestamp: now, content: '下载 [日报](reports/daily.md)，并查看 ![图表](https://example.test/chart.png) 和 https://example.test/result' } },
+  ]);
+  await page.getByRole('button', { name: '日报会话', exact: true }).click();
+  const card = page.locator('.agent-workspace-summary-card');
+  await expect(card.getByText('输入', { exact: true })).toBeVisible();
+  await expect(card.getByText('输出', { exact: true })).toBeVisible();
+  await expect(card.locator('.agent-workspace-source-list').last().locator('button b')).toHaveText(['日报', '图表']);
+  await page.getByRole('button', { name: '查看全部', exact: true }).last().click();
+  const outputs = page.getByRole('region', { name: '全部会话输出' });
+  await expect(outputs).toContainText('Agent 输出 · 文件');
+  await expect(outputs).toContainText('Agent 输出 · 图片');
+  await expect(outputs).toContainText('Agent 输出 · 链接');
+  await expect(outputs).not.toContainText('example.test/input');
+  await expect(outputs.getByRole('link', { name: /图表/ })).toHaveAttribute('href', 'https://example.test/chart.png');
+  await expect(page.locator('.agent-workspace-tabs').getByText(/^输出/)).toBeVisible();
 });
 
 
@@ -4586,6 +5149,39 @@ test('conversation search scrolls to each occurrence within a long reply', async
   await expect(input).toBeFocused();
 });
 
+
+test('long quoted comments keep the user bubble inside the conversation column', async ({ page }) => {
+  const annotations = Array.from({ length: 4 }, (_, index) => ({
+    id: `quoted-comment-${index}`,
+    anchor_kind: 'CONVERSATION_TEXT',
+    anchor: { conversation_title: '会话引用', quote: '原消息片段' },
+    comment: '请检查这些引用里的项目状态并补充需要跟进的事项。'.repeat(7 + index),
+  }));
+  await openWorkspace(page, [
+    { id: 'quoted-user', event_type: 'MESSAGE', payload: { source: 'user', parent_id: '__root__', content: '请根据引用再次调整。', timestamp: now, collaboration_annotations: annotations } },
+  ]);
+  await page.goto('/agent/conversations/scheduled-conversation');
+  const bubble = page.locator('[data-user-event-id="quoted-user"]');
+  const chips = bubble.getByRole('button', { name: /会话引用/ });
+  await expect(chips).toHaveCount(4);
+  await expect(page.locator('.agent-workspace-summary')).toBeVisible();
+
+  for (const width of [1920, 1024]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await settleWorkspaceLayout(page);
+    const overflow = await bubble.evaluate(element => {
+      const bounds = element.getBoundingClientRect();
+      const column = element.closest('.conversation-surface-content')!.getBoundingClientRect();
+      const surface = element.closest('.conversation-surface')!;
+      return {
+        bubble: Math.max(column.left - bounds.left, bounds.right - column.right),
+        surface: surface.scrollWidth - surface.clientWidth,
+      };
+    });
+    expect(overflow.bubble).toBeLessThanOrEqual(1);
+    expect(overflow.surface).toBeLessThanOrEqual(1);
+  }
+});
 
 test('conversation search shares the floating card visibility width and separate surface', async ({ page }) => {
   await openWorkspace(page, [
@@ -5213,11 +5809,45 @@ test('flow action popover escapes a clipped list and keeps selection and actions
   await expect(menu).toHaveCount(0);
 });
 
+test('queued message previews distinguish references from attachments', async ({ page }) => {
+  await openWorkspace(page);
+  await page.evaluate(() => {
+    const queueScope = 'schedule-workspace:scheduled-conversation';
+    const emptyMessage = { scope: 'scheduled-conversation', content: '', items: [], references: [], annotations: [], deliveryState: 'queued' };
+    localStorage.setItem(`talos.agent.queue-mode.v1:${queueScope}`, 'disabled');
+    localStorage.setItem(`talos.agent.message-queue.v1:${queueScope}`, JSON.stringify([
+      {
+        ...emptyMessage, id: 'conversation-selection',
+        annotations: [{ id: 'quote', anchor_kind: 'CONVERSATION_TEXT', anchor: { event_id: 'quoted-event', quote: '选中的会话文本' }, comment: '' }],
+      },
+      {
+        ...emptyMessage, id: 'file-selection',
+        annotations: [{ id: 'range', anchor_kind: 'WORKSPACE_FILE_RANGE', anchor: { path: 'notes.md', selection: { start_line: 1, start_column: 1, end_line: 2, end_column: 1 } }, comment: '' }],
+      },
+      {
+        ...emptyMessage, id: 'file-attachment',
+        items: [{ filename: 'notes.md', mime_type: 'text/markdown', byte_size: 16, path: 'uploads/notes.md' }],
+      },
+      {
+        ...emptyMessage, id: 'mixed-content', content: '请对照这些资料',
+        references: [{ sourceBindingId: 'previous-conversation', eventId: 'conversation', content: '上一段会话' }],
+        workspaceReferences: [{ path: 'notes.md', kind: 'file', display_name: 'notes.md' }],
+        items: [{ filename: 'diagram.png', mime_type: 'image/png', byte_size: 16, path: 'uploads/diagram.png' }],
+      },
+    ]));
+  });
+  await page.goto('/agent/conversations/scheduled-conversation');
+  const queue = page.getByRole('region', { name: '消息投递队列' });
+  for (const preview of ['会话引用 1 条', '文件片段引用 1 条', '文件附件 1 个', '请对照这些资料 · 会话引用 1 条 · 工作区引用 1 条 · 图片附件 1 个']) {
+    await expect(queue.getByText(preview, { exact: true })).toBeVisible();
+  }
+});
+
 test('queued message action popover preserves upward placement outside dismissal and editing', async ({ page }) => {
   await openWorkspace(page);
   await page.evaluate(() => {
-    localStorage.setItem('flowweave.agent.message-queue.v1:schedule-workspace:scheduled-conversation', JSON.stringify([{ id: 'edge-message', scope: 'scheduled-conversation', content: '边界排队消息', items: [], references: [], annotations: [], deliveryState: 'queued' }]));
-    localStorage.setItem('flowweave.agent.queue-mode.v1:schedule-workspace:scheduled-conversation', 'disabled');
+    localStorage.setItem('talos.agent.message-queue.v1:schedule-workspace:scheduled-conversation', JSON.stringify([{ id: 'edge-message', scope: 'scheduled-conversation', content: '边界排队消息', items: [], references: [], annotations: [], deliveryState: 'queued' }]));
+    localStorage.setItem('talos.agent.queue-mode.v1:schedule-workspace:scheduled-conversation', 'disabled');
   });
   await page.goto('/agent/conversations/scheduled-conversation');
   const trigger = page.getByRole('button', { name: '更多排队消息操作 1', exact: true });
@@ -5514,8 +6144,15 @@ test('long conversation windows every revealed history page and restores search 
   });
   await page.goto('/agent/conversations/scheduled-conversation');
   const surface = page.locator('.agent-workbench-main .conversation-surface');
+  const ticks = page.locator('.conversation-message-index-list > button');
+  const expectedTickLabels = turns.map((_, index) => `定位到用户消息：历史问题 ${index}`);
+  const expectCompleteScale = () => expect.poll(() => ticks.evaluateAll(buttons => (
+    buttons.map(button => button.getAttribute('aria-label'))
+  ))).toEqual(expectedTickLabels);
   await expect(surface.locator('[data-conversation-event-id="window-reply-179"]')).toBeVisible();
   await expect.poll(() => historyReads.length, { timeout: 30000 }).toBe(11);
+  await expect(surface.locator('[data-conversation-turn="window-user-0"]')).toHaveCount(0);
+  await expectCompleteScale();
   await surface.hover();
   await page.mouse.wheel(0, -300);
   for (let pageNumber = 0; pageNumber < 11; pageNumber += 1) {
@@ -5523,6 +6160,7 @@ test('long conversation windows every revealed history page and restores search 
     if (before === 180) break;
     await surface.evaluate(element => { element.scrollTop = 0; element.dispatchEvent(new Event('scroll')); });
     await expect.poll(() => surface.locator('[data-conversation-turn]').count()).toBeGreaterThan(before);
+    await expectCompleteScale();
   }
   await expect(surface.locator('[data-conversation-turn]')).toHaveCount(180);
   await expect.poll(() => surface.locator('[data-virtualized="true"]').count()).toBeGreaterThan(160);
@@ -5655,15 +6293,21 @@ for (const scenario of ['local', 'remote', 'conflict'] as const) {
 }
 
 for (const remoteStatus of ['verified', 'unverified'] as const) {
-  test(`Git only marks unpushed commits after checking the live remote (${remoteStatus})`, async ({ page }) => {
+  test(`Git file-tree arrows show cached divergence when remote status is ${remoteStatus}`, async ({ page }) => {
     await openWorkspace(page);
-    const repository = { path: '/runtime/workspace/project', branch: 'main', head: 'a'.repeat(40), upstream: 'origin/main', ahead: 2, behind: 0, remote_status: remoteStatus };
+    const root = '/runtime/workspace/project';
+    const repository = { path: `${root}/repo`, branch: 'main', head: 'a'.repeat(40), upstream: 'origin/main', ahead: 2, behind: 0, remote_status: remoteStatus };
     await page.route('**/workspace?**', route => json(route, {
-      root: repository.path, working_directory: repository.path,
-      scope: { kind: 'ROOT', display_name: '根工作区' }, files: [], repositories: [repository], runtime: {}, ide: { gateway: { supported: false } },
+      root, working_directory: root,
+      scope: { kind: 'ROOT', display_name: '根工作区' }, files: [], repositories: [], runtime: {}, ide: { gateway: { supported: false } },
     }));
     await page.route('**/workspace/git/repositories?**', route => json(route, { repositories: [repository] }));
     await page.route('**/workspace/git/branches?**', route => json(route, { repository, branches: [{ ref: 'refs/heads/main', name: 'main', remote: false }] }));
+    await page.route('**/workspace/directory**', route => json(route, {
+      parent_path: root,
+      entries: [{ path: repository.path, kind: 'directory', size: 0 }],
+      next_cursor: null,
+    }));
     let refreshed = false;
     await page.route('**/workspace/git/sync?**', route => {
       refreshed = true;
@@ -5676,20 +6320,11 @@ for (const remoteStatus of ['verified', 'unverified'] as const) {
     }));
     await page.goto('/agent/conversations/scheduled-conversation');
     await page.getByRole('button', { name: '新建工作区页签', exact: true }).first().click();
-    await page.locator('.agent-workspace-tab-launcher.active').getByRole('button', { name: 'Git 历史', exact: true }).click();
-    const sidebar = page.getByRole('complementary', { name: 'Git', exact: true });
-    await expect(sidebar.getByText('已存在的提交', { exact: true })).toBeVisible();
-    if (remoteStatus === 'unverified') {
-      await expect(sidebar.getByRole('region', { name: '分支同步状态' })).toContainText('远端状态待确认');
-      await expect(sidebar.getByText('待推送', { exact: true })).toHaveCount(0);
-      await expect(sidebar.getByRole('button', { name: '仅看待推送' })).toHaveCount(0);
-      await sidebar.getByRole('button', { name: '同步远端 Git 状态', exact: true }).click();
-      await expect(sidebar.getByRole('region', { name: '分支同步状态' })).toContainText('已与远端同步');
-      await expect(sidebar.getByText('待推送', { exact: true })).toHaveCount(0);
-    } else {
-      await expect(sidebar.getByRole('region', { name: '分支同步状态' })).toContainText('2 个提交待推送');
-      await expect(sidebar.getByText('待推送', { exact: true })).toHaveCount(1);
-    }
+    await page.locator('.agent-workspace-tab-launcher.active').getByRole('button', { name: '文件', exact: true }).click();
+    const fileTree = page.getByRole('tree', { name: '工作区目录树' });
+    await expect(fileTree.locator('.agent-file-tree-sync')).toContainText('↗2');
+    if (remoteStatus === 'unverified') await expect(fileTree.locator('.agent-file-tree-sync')).toHaveClass(/unverified/);
+    else await expect(fileTree.locator('.agent-file-tree-sync')).not.toHaveClass(/unverified/);
   });
 }
 
@@ -5816,3 +6451,94 @@ test('skill updates retain row positions and stage all updates across filters', 
   expect(registrations).toHaveLength(1);
   expect(new Set(registrations[0])).toEqual(new Set(latest.map(item => item.id)));
 });
+
+for (const scenario of ['skill-update', 'mixed-ready', 'mixed-unavailable', 'unavailable-only', 'filtered-empty'] as const) {
+  test(`capability saving preserves non-MCP changes and skips empty registration: ${scenario}`, async ({ page }) => {
+    await openWorkspace(page);
+    const oldSkill = { id: 'save-skill-v1', capability_type: 'SKILL', capability_key: '保存技能', revision_number: 1, is_latest: false, description: '原技能版本', filename: 'SKILL.md', document: {} };
+    const latestSkill = { ...oldSkill, id: 'save-skill-v2', revision_number: 2, is_latest: true };
+    const plugin = { ...latestSkill, id: 'save-plugin', capability_type: 'PLUGIN', capability_key: '保存插件' };
+    const readyMcp = { ...latestSkill, id: 'save-ready-mcp', capability_type: 'MCP', capability_key: '已连接 MCP' };
+    const unavailableMcp = { ...readyMcp, id: 'save-unavailable-mcp', capability_key: '不可用 MCP' };
+    const hasSkillChange = scenario === 'skill-update' || scenario.startsWith('mixed-');
+    const hasRegisteredReadyMcp = scenario === 'skill-update' || scenario === 'filtered-empty';
+    const addsReadyMcp = scenario === 'mixed-ready';
+    let active = [...(hasSkillChange ? [oldSkill] : []), ...(hasRegisteredReadyMcp ? [readyMcp] : [])];
+    const catalog = [oldSkill, latestSkill, plugin, readyMcp, unavailableMcp];
+    const registrations: string[][] = [];
+    const probes: string[] = [];
+    const conversation = () => ({
+      id: 'scheduled-conversation', lifecycle: 'ACTIVE', display_title: '日报会话',
+      streaming_callback_ready: true, write_available: true, created_at: now, updated_at: now,
+      capabilities: active.map(item => ({ ...item, digest: item.id })),
+    });
+    await page.route('**/api/v1/user-configurable-capabilities', route => json(route, catalog));
+    await page.route('**/api/v1/agent-workspaces/schedule-workspace/conversations/scheduled-conversation', route => json(route, conversation()));
+    await page.route('**/mcp-readiness', route => {
+      const id = new URL(route.request().url()).pathname.split('/').at(-2)!;
+      probes.push(id);
+      return json(route, { state: id === readyMcp.id ? 'READY' : 'UNAVAILABLE', error_kind: id === readyMcp.id ? null : 'connection', checked_at: now });
+    });
+    await page.route('**/capabilities/batch', route => {
+      const ids = route.request().postDataJSON().capability_version_ids as string[];
+      registrations.push(ids);
+      if (!ids.length || ids.includes(unavailableMcp.id)) return json(route, { error: { code: 'INVALID_COMMAND', message: 'Invalid capability registration' } }, 422);
+      active = [...active.filter(item => !ids.some(id => catalog.find(candidate => candidate.id === id)?.capability_key === item.capability_key)), ...catalog.filter(item => ids.includes(item.id))];
+      return json(route, { conversation: conversation(), completed: true,
+        loaded_capability_version_ids: ids, already_loaded_capability_version_ids: [], failure: null });
+    });
+    await page.goto('/agent/conversations/scheduled-conversation');
+    await page.getByRole('button', { name: '会话配置', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: '会话配置' });
+    if (hasSkillChange) {
+      await dialog.getByRole('button', { name: '同步 保存技能 到 v2', exact: true }).click();
+      await expect(dialog.getByText('待保存', { exact: true })).toBeVisible();
+      if (scenario.startsWith('mixed-')) await dialog.locator('.agent-capability-list').getByRole('button').filter({ hasText: plugin.capability_key }).click();
+    }
+    if (scenario !== 'skill-update') {
+      await dialog.locator('.agent-capability-list').getByRole('button').filter({ hasText: addsReadyMcp ? readyMcp.capability_key : unavailableMcp.capability_key }).click();
+    }
+    const save = dialog.getByRole('button', { name: '保存', exact: true });
+    await expect(save).toBeEnabled();
+    await save.click();
+    await expect(dialog).toHaveCount(0);
+    const expected = [...(hasSkillChange ? [latestSkill.id] : []), ...(scenario.startsWith('mixed-') ? [plugin.id] : []), ...(addsReadyMcp ? [readyMcp.id] : [])];
+    expect(registrations).toEqual(expected.length ? [expected] : []);
+    expect(probes).toContain(hasRegisteredReadyMcp || addsReadyMcp ? readyMcp.id : unavailableMcp.id);
+    if (hasSkillChange) {
+      await page.getByRole('button', { name: '会话配置', exact: true }).click();
+      await expect(dialog.locator('[data-capability-key="保存技能"]').getByText('v2', { exact: true })).toBeVisible();
+      await expect(dialog.getByRole('button', { name: '同步 保存技能 到 v2', exact: true })).toHaveCount(0);
+    }
+  });
+}
+
+for (const platform of ['MacIntel', 'Win32'] as const) {
+  test(`workspace terminal supports native selection and clears successful copies (${platform})`, async ({ page }) => {
+    await prepareTerminalClipboard(page, platform);
+    await openWorkspace(page);
+    let dimensions = { cols: 80, rows: 24 };
+    const inputs: string[] = [];
+    await page.routeWebSocket('**/*terminal*', socket => {
+      const url = new URL(socket.url());
+      dimensions = { cols: Number(url.searchParams.get('columns')), rows: Number(url.searchParams.get('rows')) };
+      socket.onMessage(message => {
+        const payload = JSON.parse(String(message));
+        if (payload.type === 'input') inputs.push(payload.data);
+        if (payload.type === 'resize') dimensions = { cols: payload.columns, rows: payload.rows };
+      });
+      socket.send(terminalSelectionOutput);
+    });
+    await page.goto('/agent/conversations/scheduled-conversation');
+    await page.getByRole('button', { name: '新建工作区页签', exact: true }).first().click();
+    await page.locator('.agent-workspace-tab-launcher.active').getByRole('button', { name: '终端', exact: true }).click();
+    const terminal = page.locator('.agent-workspace-terminal');
+    await expect(terminal).toContainText('已连接');
+    await exerciseTerminalSelection(page, terminal.locator('.xterm-screen'), () => dimensions, inputs);
+    await terminal.locator('.xterm-screen').click({ position: { x: 20, y: 8 }, clickCount: 2 });
+    await expect(terminal.locator('.xterm-selection > div')).not.toHaveCount(0);
+    await terminal.locator('.xterm-screen').click({ position: { x: 20, y: 8 }, button: 'right' });
+    await page.getByRole('menuitem', { name: '复制当前行', exact: true }).click();
+    await expect(terminal.locator('.xterm-selection > div')).toHaveCount(0);
+  });
+}

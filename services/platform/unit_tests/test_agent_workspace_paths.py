@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from flowweave.modules.agent_workspaces.application.workspace import _host_path
-from flowweave.shared.errors import DomainError
+from talos.modules.agent_workspaces.application.workspace import _host_path
+from talos.shared.errors import DomainError
 
 
 @pytest.mark.parametrize(

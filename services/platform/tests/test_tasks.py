@@ -6,18 +6,18 @@ from time import sleep
 
 from sqlalchemy import select
 
-from flowweave.modules.orchestration.application.service import (
+from talos.modules.orchestration.application.service import (
     _runtime_input_upload_handle,
     recover_exhausted_transient_flow_run_provision_tasks,
 )
-from flowweave.modules.sandboxes.infrastructure.models import (
+from talos.modules.sandboxes.infrastructure.models import (
     FlowRunRuntime,
     FlowRunRuntimeAllocation,
     FlowRunRuntimeSecretReference,
     ManagedSandbox,
     RuntimeGeneration,
 )
-from flowweave.modules.tasks.application.service import (
+from talos.modules.tasks.application.service import (
     claim,
     cleanup_terminal,
     enqueue,
@@ -25,8 +25,8 @@ from flowweave.modules.tasks.application.service import (
     recover_expired,
     succeed,
 )
-from flowweave.modules.users.application.security import FLOWWEAVE_USER_ID
-from flowweave.shared.models import (
+from talos.modules.users.application.security import TALOS_USER_ID
+from talos.shared.models import (
     BackgroundTask,
     EnvironmentVersion,
     FlowDefinition,
@@ -38,7 +38,7 @@ from flowweave.shared.models import (
 
 def test_background_task_claim_index_matches_ready_queue_query() -> None:
     migration = Path("migrations/versions/0131_background_task_claim_index.py").read_text()
-    task_service = Path("src/flowweave/modules/tasks/application/service.py").read_text()
+    task_service = Path("src/talos/modules/tasks/application/service.py").read_text()
 
     assert "ix_background_tasks_claim_ready" in migration
     assert "state IN ('PENDING', 'RETRY')" in migration
@@ -50,8 +50,8 @@ def test_background_task_claim_index_matches_ready_queue_query() -> None:
 def test_runtime_input_upload_uses_frozen_flow_run_generation_route(settings):
     from uuid import uuid4
 
-    from flowweave.runtime.base import StartAttemptRequest
-    from flowweave.runtime.openhands import OpenHandsRuntime
+    from talos.runtime.base import StartAttemptRequest
+    from talos.runtime.openhands import OpenHandsRuntime
 
     conversation_id = str(uuid4())
     request = StartAttemptRequest(
@@ -160,7 +160,7 @@ def _exhausted_flow_run_provision_task(
         fence_token="33333333-3333-4333-8333-333333333333",
     )
     task = BackgroundTask(
-        owner_user_id=FLOWWEAVE_USER_ID,
+        owner_user_id=TALOS_USER_ID,
         task_type="PROVISION_FLOW_RUN_RUNTIME",
         aggregate_type="FLOW_RUN",
         aggregate_id=run.id,
@@ -229,7 +229,7 @@ def test_exhausted_deterministic_flow_run_provision_is_not_retried(db_session_fa
 def test_exhausted_flow_run_provision_is_not_retried_after_run_deletion(db_session_factory):
     with db_session_factory() as db:
         task = BackgroundTask(
-            owner_user_id=FLOWWEAVE_USER_ID,
+            owner_user_id=TALOS_USER_ID,
             task_type="PROVISION_FLOW_RUN_RUNTIME",
             aggregate_type="FLOW_RUN",
             aggregate_id="11111111-1111-4111-8111-111111111111",
@@ -258,7 +258,7 @@ def _run_worker_until(worker, predicate, *, max_steps: int = 12) -> None:
 
 
 def _sandbox_desired_state(db_session_factory, sandbox_id: str) -> str | None:
-    from flowweave.shared.models import ManagedSandbox
+    from talos.shared.models import ManagedSandbox
 
     with db_session_factory() as db:
         sandbox = db.get(ManagedSandbox, sandbox_id)
@@ -439,7 +439,7 @@ def test_worker_maintenance_recovers_a_lease_that_expires_after_startup(
 ):
     """A restart just before expiry must not strand the task until another restart."""
 
-    from flowweave.bootstrap.worker import TaskWorker
+    from talos.bootstrap.worker import TaskWorker
 
     worker = TaskWorker(worker_container)
     worker._recover_startup()
@@ -471,7 +471,7 @@ def test_worker_maintenance_recovers_a_lease_that_expires_after_startup(
 def test_worker_maintenance_retries_a_full_terminal_cleanup_batch_soon(
     worker_container, db_session_factory
 ):
-    from flowweave.bootstrap.worker import TaskWorker
+    from talos.bootstrap.worker import TaskWorker
 
     now = datetime.now(UTC)
     worker = TaskWorker(
@@ -504,7 +504,7 @@ def test_worker_maintenance_retries_a_full_terminal_cleanup_batch_soon(
 
 
 def test_lease_heartbeat_prevents_recovery_and_second_claim(db_session_factory, settings):
-    from flowweave.bootstrap.worker import LeaseHeartbeat
+    from talos.bootstrap.worker import LeaseHeartbeat
 
     with db_session_factory() as db:
         task = enqueue(
@@ -636,7 +636,7 @@ def _asset_payload(_skill=None):
 def _prepare_starting_attempt(worker_client, worker_container, _skill=None):
     """Create a plain Flow node and advance it through start confirmation."""
 
-    from flowweave.bootstrap.worker import TaskWorker
+    from talos.bootstrap.worker import TaskWorker
 
     asset_response = worker_client.post("/api/v1/node-assets", json=_asset_payload())
     assert asset_response.status_code == 201, asset_response.text
@@ -766,8 +766,8 @@ def test_worker_recovers_terminal_flow_run_runtime_stop_delivery(
 ):
     """A pre-FR-323 terminal Run must not retain a live Runtime forever."""
 
-    from flowweave.bootstrap.worker import TaskWorker
-    from flowweave.shared.models import FlowRun, FlowRunRuntime
+    from talos.bootstrap.worker import TaskWorker
+    from talos.shared.models import FlowRun, FlowRunRuntime
 
     asset = worker_client.post(
         "/api/v1/node-assets", json=_asset_payload(worker_skill_capability)
@@ -841,9 +841,9 @@ def test_worker_recovers_terminal_flow_run_runtime_stop_delivery(
 def test_cancelled_run_stops_started_runtime_through_worker(
     monkeypatch, worker_client, worker_container, worker_skill_capability
 ):
-    from flowweave.bootstrap.worker import TaskWorker
-    from flowweave.modules.tasks.application import handlers
-    from flowweave.runtime.base import RuntimeHandle
+    from talos.bootstrap.worker import TaskWorker
+    from talos.modules.tasks.application import handlers
+    from talos.runtime.base import RuntimeHandle
 
     stopped_runs: list[str] = []
     monkeypatch.setattr(
@@ -917,8 +917,8 @@ def test_cancelled_run_stops_started_runtime_through_worker(
 def test_cancel_attempt_stops_only_current_node_runtime(
     worker_client, worker_container, worker_skill_capability
 ):
-    from flowweave.bootstrap.worker import TaskWorker
-    from flowweave.runtime.base import RuntimeHandle
+    from talos.bootstrap.worker import TaskWorker
+    from talos.runtime.base import RuntimeHandle
 
     asset = worker_client.post(
         "/api/v1/node-assets", json=_asset_payload(worker_skill_capability)
@@ -995,9 +995,9 @@ def test_worker_rolls_back_business_result_when_task_success_is_fenced(
 
     from sqlalchemy import func
 
-    from flowweave.bootstrap import worker as worker_module
-    from flowweave.bootstrap.worker import TaskWorker
-    from flowweave.shared.models import NodeAttempt, RunEvent
+    from talos.bootstrap import worker as worker_module
+    from talos.bootstrap.worker import TaskWorker
+    from talos.shared.models import NodeAttempt, RunEvent
 
     asset = worker_client.post(
         "/api/v1/node-assets", json=_asset_payload(worker_skill_capability)
@@ -1065,17 +1065,17 @@ def test_late_poll_result_is_discarded_after_concurrent_cancel(
 
     from sqlalchemy import func
 
-    from flowweave.bootstrap.worker import TaskWorker
-    from flowweave.modules.orchestration.application.service import process_poll_runtime
-    from flowweave.runtime.base import (
+    from talos.bootstrap.worker import TaskWorker
+    from talos.modules.orchestration.application.service import process_poll_runtime
+    from talos.runtime.base import (
         RuntimeEvent,
         RuntimeEventBatch,
         RuntimeHandle,
         RuntimeResult,
         StartAttemptRequest,
     )
-    from flowweave.runtime.dependencies import runtime_context
-    from flowweave.shared.models import ArtifactVersion, BackgroundTask, RunEvent
+    from talos.runtime.dependencies import runtime_context
+    from talos.shared.models import ArtifactVersion, BackgroundTask, RunEvent
 
     asset = worker_client.post(
         "/api/v1/node-assets", json=_asset_payload(worker_skill_capability)
@@ -1147,8 +1147,8 @@ def test_late_poll_result_is_discarded_after_concurrent_cancel(
             return None
 
     def poll() -> None:
-        from flowweave.shared.artifact_store import artifact_store_context
-        from flowweave.shared.settings import settings_context
+        from talos.shared.artifact_store import artifact_store_context
+        from talos.shared.settings import settings_context
 
         with (
             runtime_context(BlockingTerminalRuntime()),
@@ -1223,17 +1223,17 @@ def test_worker_runtime_io_runs_without_database_transaction(
 ):
     """Worker freezes runtime input, ends the read transaction, then performs external I/O."""
 
-    from flowweave.bootstrap.worker import TaskWorker
-    from flowweave.modules.orchestration.public import process_poll_runtime
-    from flowweave.modules.tasks.application.service import claim, succeed
-    from flowweave.runtime.base import (
+    from talos.bootstrap.worker import TaskWorker
+    from talos.modules.orchestration.public import process_poll_runtime
+    from talos.modules.tasks.application.service import claim, succeed
+    from talos.runtime.base import (
         RuntimeEventBatch,
         RuntimeHandle,
         RuntimeResult,
         StartAttemptRequest,
     )
-    from flowweave.runtime.dependencies import runtime_context
-    from flowweave.shared.settings import settings_context
+    from talos.runtime.dependencies import runtime_context
+    from talos.shared.settings import settings_context
 
     asset = worker_client.post(
         "/api/v1/node-assets", json=_asset_payload(worker_skill_capability)
@@ -1337,12 +1337,12 @@ def test_worker_gate_io_is_transaction_free_and_late_result_is_discarded(
 
     from sqlalchemy import func, update
 
-    from flowweave.bootstrap.worker import TaskWorker
-    from flowweave.modules.gates.public import GateResult
-    from flowweave.modules.orchestration import application as orchestration_application
-    from flowweave.modules.orchestration.public import process_gate_stage
-    from flowweave.modules.tasks.application.service import claim, succeed
-    from flowweave.shared.models import GateEvaluation, NodeAttempt, RunEvent
+    from talos.bootstrap.worker import TaskWorker
+    from talos.modules.gates.public import GateResult
+    from talos.modules.orchestration import application as orchestration_application
+    from talos.modules.orchestration.public import process_gate_stage
+    from talos.modules.tasks.application.service import claim, succeed
+    from talos.shared.models import GateEvaluation, NodeAttempt, RunEvent
 
     asset = worker_client.post(
         "/api/v1/node-assets", json=_asset_payload(worker_skill_capability)

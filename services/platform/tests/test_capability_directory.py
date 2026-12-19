@@ -3,7 +3,7 @@ from uuid import uuid4
 
 import pytest
 
-from flowweave.shared.models import CapabilityBlob, CapabilityPackage, CapabilityVersion
+from talos.shared.models import CapabilityBlob, CapabilityPackage, CapabilityVersion
 
 
 @pytest.fixture

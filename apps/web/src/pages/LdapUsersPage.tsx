@@ -169,7 +169,7 @@ export function LdapUsersPage() {
       const platform = isPlatformUser(item);
       if (selectedOrganizationId === PLATFORM_DIRECTORY && !platform) return false;
       if (descendantIds && (platform || !item.organization_id || !descendantIds.has(item.organization_id))) return false;
-      return !term || [item.username, item.display_name ?? '', item.email ?? '', platform ? 'FlowWeave 平台' : item.organization_id ? organizationPaths.get(item.organization_id) ?? '' : ''].some(value => value.toLocaleLowerCase().includes(term));
+      return !term || [item.username, item.display_name ?? '', item.email ?? '', platform ? 'Talos 平台' : item.organization_id ? organizationPaths.get(item.organization_id) ?? '' : ''].some(value => value.toLocaleLowerCase().includes(term));
     });
   }, [allUsers, descendantIds, organizationPaths, query, selectedOrganizationId]);
   const enabledCount = allUsers.filter(item => item.enabled).length;
@@ -186,20 +186,20 @@ export function LdapUsersPage() {
       <div><span className="eyebrow">USER DIRECTORY</span><h1>用户管理</h1><p>管理 LDAP 用户授权和平台账户资料。</p></div>
       <div className="ldap-users-metrics"><span><ShieldCheck size={15}/>{enabledCount} 个可登录</span><span><Bot size={15}/>{agentSessionCount} 个可用 Agent</span><button className="secondary" disabled={directory.isFetching} onClick={() => void directory.refetch()}><RefreshCw size={14} className={directory.isFetching ? 'spin' : ''}/>刷新目录</button></div>
     </header>
-    <div className="ldap-users-notice"><ShieldCheck size={17}/><span>LDAP 用户可按账号或组织授权；FlowWeave 平台账户按既有角色访问，可编辑姓名和邮箱。</span></div>
+    <div className="ldap-users-notice"><ShieldCheck size={17}/><span>LDAP 用户可按账号或组织授权；Talos 平台账户按既有角色访问，可编辑姓名和邮箱。</span></div>
     {directory.isLoading ? <div className="empty">正在读取用户目录…</div> : directory.isError ? <div className="empty error">{directory.error.message}</div> : <div className="ldap-directory-layout">
       <aside className="ldap-org-panel">
         <div className="ldap-org-panel-title"><FolderTree size={16}/><b>用户目录</b><small>右侧开关授权 Agent</small><span>{organizations.length + 1}</span></div>
         <div className={`ldap-org-row ldap-org-all${selectedOrganizationId === null ? ' selected' : ''}`}><span className="ldap-org-expander-spacer"/><button className="ldap-org-select" type="button" onClick={() => setSelectedOrganizationId(null)}><UsersRound size={14}/><span>全部用户</span><small>{allUsers.length}</small>{enabledCount > 0 && <i>{enabledCount}</i>}</button></div>
-        <div className="ldap-org-tree-scroll"><ul className="ldap-org-tree">{tree.roots.map(node => <OrganizationTreeNode key={node.id} node={node} depth={0} selectedId={selectedOrganizationId} expanded={expanded} onSelect={setSelectedOrganizationId} onToggle={toggleExpanded} onAgentSessionAccessChange={(organizationId, enabled) => organizationAgentSessionUpdate.mutate({ organizationId, enabled })} agentSessionAccessPending={organizationAgentSessionUpdate.isPending}/>)}<li><div className={`ldap-org-row${selectedOrganizationId === PLATFORM_DIRECTORY ? ' selected' : ''}`}><span className="ldap-org-expander-spacer"/><button type="button" className="ldap-org-select" title="FlowWeave 平台" onClick={() => setSelectedOrganizationId(PLATFORM_DIRECTORY)}><Building2 size={14}/><span>FlowWeave 平台</span><small>{platformUsers.length}</small></button></div></li></ul></div>
+        <div className="ldap-org-tree-scroll"><ul className="ldap-org-tree">{tree.roots.map(node => <OrganizationTreeNode key={node.id} node={node} depth={0} selectedId={selectedOrganizationId} expanded={expanded} onSelect={setSelectedOrganizationId} onToggle={toggleExpanded} onAgentSessionAccessChange={(organizationId, enabled) => organizationAgentSessionUpdate.mutate({ organizationId, enabled })} agentSessionAccessPending={organizationAgentSessionUpdate.isPending}/>)}<li><div className={`ldap-org-row${selectedOrganizationId === PLATFORM_DIRECTORY ? ' selected' : ''}`}><span className="ldap-org-expander-spacer"/><button type="button" className="ldap-org-select" title="Talos 平台" onClick={() => setSelectedOrganizationId(PLATFORM_DIRECTORY)}><Building2 size={14}/><span>Talos 平台</span><small>{platformUsers.length}</small></button></div></li></ul></div>
       </aside>
       <div className="ldap-user-panel">
-        <div className="ldap-users-toolbar"><div><b>{selectedOrganizationId === PLATFORM_DIRECTORY ? 'FlowWeave 平台' : selectedOrganization?.name ?? '全部用户'}</b><span>{selectedOrganizationId === PLATFORM_DIRECTORY ? `${platformUsers.length} 个平台账户` : selectedOrganization ? `包含下级组织 · ${selectedOrganization.totalUsers} 人` : `${allUsers.length} 个用户`}</span></div><label>搜索用户<input value={query} onChange={event => setQuery(event.target.value)} placeholder="按账号、姓名、邮箱或组织搜索"/></label></div>
+        <div className="ldap-users-toolbar"><div><b>{selectedOrganizationId === PLATFORM_DIRECTORY ? 'Talos 平台' : selectedOrganization?.name ?? '全部用户'}</b><span>{selectedOrganizationId === PLATFORM_DIRECTORY ? `${platformUsers.length} 个平台账户` : selectedOrganization ? `包含下级组织 · ${selectedOrganization.totalUsers} 人` : `${allUsers.length} 个用户`}</span></div><label>搜索用户<input value={query} onChange={event => setQuery(event.target.value)} placeholder="按账号、姓名、邮箱或组织搜索"/></label></div>
         <div className="ldap-user-table-wrap"><table className="ldap-user-table"><thead><tr><th>允许登录</th><th>Agent 会话</th><th>账号</th><th>姓名</th><th>组织</th><th>邮箱</th><th>状态</th><th>操作</th></tr></thead><tbody>{visible.map(item => {
           if (isPlatformUser(item)) return <tr key={`platform-${item.id}`}>
             <td><span className="ldap-access granted">{item.enabled ? item.role === 'SUPER_ADMIN' ? '默认允许' : '允许' : '未启用'}</span></td>
             <td><span className={item.agent_session_access ? 'ldap-access granted' : 'ldap-access'}>{item.agent_session_access ? item.role === 'SUPER_ADMIN' ? '默认允许' : '允许' : '未授权'}</span></td>
-            <td><b>{item.username}</b></td><td>{item.display_name || '—'}</td><td>FlowWeave 平台</td><td>{item.email || '—'}</td><td><span className="ldap-access">平台账户</span></td>
+            <td><b>{item.username}</b></td><td>{item.display_name || '—'}</td><td>Talos 平台</td><td>{item.email || '—'}</td><td><span className="ldap-access">平台账户</span></td>
             <td><button className="secondary" type="button" aria-label={`编辑 ${item.username} 的资料`} onClick={() => setEditingUser(item)}>编辑资料</button></td>
           </tr>;
           const loginChanging = loginUpdate.isPending && loginUpdate.variables?.externalSubject === item.external_subject;

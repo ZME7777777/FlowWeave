@@ -17,18 +17,18 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, inspect
 from sqlalchemy.orm import Session, sessionmaker
 
-from flowweave.bootstrap.api import create_app
-from flowweave.bootstrap.container import Container, build_container
-from flowweave.bootstrap.settings import Settings
-from flowweave.runtime.contract import OPENHANDS_PACKAGE_VERSIONS
-from flowweave.shared import models as _models  # noqa: F401
-from flowweave.shared.database import create_sync_session_factory
-from flowweave.shared.domain.openhands import (
+from talos.bootstrap.api import create_app
+from talos.bootstrap.container import Container, build_container
+from talos.bootstrap.settings import Settings
+from talos.runtime.contract import OPENHANDS_PACKAGE_VERSIONS
+from talos.shared import models as _models  # noqa: F401
+from talos.shared.database import create_sync_session_factory
+from talos.shared.domain.openhands import (
     OPENHANDS_SOURCE_ARCHIVE_SHA256,
     OPENHANDS_SOURCE_COMMIT,
 )
-from flowweave.shared.models import EnvironmentVersion, TerminalEnvironment
-from flowweave.shared.sandbox import sandbox_context
+from talos.shared.models import EnvironmentVersion, TerminalEnvironment
+from talos.shared.sandbox import sandbox_context
 
 _OPENHANDS_SOURCE_ARCHIVE_DIGEST = OPENHANDS_SOURCE_ARCHIVE_SHA256
 
@@ -111,7 +111,7 @@ def test_database_url() -> Iterator[str]:
             "postgres:16.9-alpine3.21"
             "@sha256:36e8aabaa6fa6037537cff64011fa45a200fe2ba202141b9aca48cff3df7ad42"
         ),
-        username="flowweave",
+        username="talos",
         password="flowweave_test",
         dbname="flowweave_platform_test",
         driver="psycopg",
@@ -125,8 +125,8 @@ def settings(test_database_url: str, tmp_path_factory: pytest.TempPathFactory) -
     return Settings(
         database_url=test_database_url,
         credentials_master_key="Qy0d9T_0Y4GxN31PqYqzRo6YD_s-hnbJFRb_v8xQwFc=",
-        flowweave_admin_password="flowweave-test-password",
-        flowweave_user_password="user-test-password",
+        talos_admin_password="flowweave-test-password",
+        talos_user_password="user-test-password",
         runtime_adapter="mock",
         execution_mode="inline",
         seed_demo=False,
@@ -205,7 +205,7 @@ def client(settings: Settings, sync_session_factory: sessionmaker[Session]) -> I
     with TestClient(create_app(settings)) as value:
         logged_in = value.post(
             "/api/v1/auth/login",
-            json={"username": "flowweave", "password": settings.flowweave_admin_password},
+            json={"username": "talos", "password": settings.talos_admin_password},
         )
         assert logged_in.status_code == 200, logged_in.text
         value.environment_version_id = _seed_ready_environment(sync_session_factory)  # type: ignore[attr-defined]
@@ -220,8 +220,8 @@ def worker_client(
         logged_in = value.post(
             "/api/v1/auth/login",
             json={
-                "username": "flowweave",
-                "password": worker_settings.flowweave_admin_password,
+                "username": "talos",
+                "password": worker_settings.talos_admin_password,
             },
         )
         assert logged_in.status_code == 200, logged_in.text
@@ -236,7 +236,7 @@ def public_client(
     with TestClient(create_app(settings)) as value:
         logged_in = value.post(
             "/api/v1/auth/login",
-            json={"username": "flowweave", "password": settings.flowweave_admin_password},
+            json={"username": "talos", "password": settings.talos_admin_password},
         )
         assert logged_in.status_code == 200, logged_in.text
         value.environment_version_id = _seed_ready_environment(sync_session_factory)  # type: ignore[attr-defined]
@@ -256,7 +256,7 @@ def user_client(
     with TestClient(create_app(settings)) as value:
         logged_in = value.post(
             "/api/v1/auth/login",
-            json={"username": "user", "password": settings.flowweave_user_password},
+            json={"username": "user", "password": settings.talos_user_password},
         )
         assert logged_in.status_code == 200, logged_in.text
         value.environment_version_id = _seed_ready_environment(sync_session_factory)  # type: ignore[attr-defined]

@@ -11,21 +11,21 @@ from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import QueuePool
 
-from flowweave.modules.agent_sessions.application import conversations as workspace
-from flowweave.modules.agent_sessions.application import flow_node_conversations as node
-from flowweave.modules.agent_sessions.application.conversation_cache import ConversationCacheKey
-from flowweave.modules.agent_sessions.presentation import router as node_router
-from flowweave.modules.agent_workspaces.presentation import router as workspace_router
-from flowweave.modules.conversations.presentation import router as run_router
-from flowweave.runtime.base import RuntimeEvent, RuntimeEventBatch, RuntimeHandle
-from flowweave.runtime.read_budget import hydration_time_left
-from flowweave.shared.application.transactions import (
+from talos.modules.agent_sessions.application import conversations as workspace
+from talos.modules.agent_sessions.application import flow_node_conversations as node
+from talos.modules.agent_sessions.application.conversation_cache import ConversationCacheKey
+from talos.modules.agent_sessions.presentation import router as node_router
+from talos.modules.agent_workspaces.presentation import router as workspace_router
+from talos.modules.conversations.presentation import router as run_router
+from talos.runtime.base import RuntimeEvent, RuntimeEventBatch, RuntimeHandle
+from talos.runtime.read_budget import hydration_time_left
+from talos.shared.application.transactions import (
     register_commit_action,
     register_rollback_action,
 )
-from flowweave.shared.errors import DomainError
-from flowweave.shared.http import run_formal_events
-from flowweave.shared.observability import Metrics
+from talos.shared.errors import DomainError
+from talos.shared.http import run_formal_events
+from talos.shared.observability import Metrics
 
 
 @pytest.fixture(autouse=True)
@@ -351,7 +351,7 @@ async def test_event_routes_delegate_three_phases_with_exact_scope_and_cursor(
 
 @pytest.mark.parametrize("host", ["workspace", "node"])
 def test_native_event_read_and_product_projection_preserve_formal_batch(monkeypatch, host):
-    from flowweave.runtime.base import RuntimeResult
+    from talos.runtime.base import RuntimeResult
 
     prepared = _locator(host)
     locator = prepared.locator if host == "workspace" else prepared

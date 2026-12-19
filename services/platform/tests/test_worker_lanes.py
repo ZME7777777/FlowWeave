@@ -7,8 +7,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from flowweave.bootstrap.settings import Settings
-from flowweave.bootstrap.worker import (
+from talos.bootstrap.settings import Settings
+from talos.bootstrap.worker import (
     _ALL_TASK_TYPES,
     _AUXILIARY_TASK_TYPES,
     _DELIVERY_TASK_TYPES,
@@ -18,7 +18,7 @@ from flowweave.bootstrap.worker import (
     _RUNTIME_TASK_TYPES,
     TaskWorker,
 )
-from flowweave.modules.tasks.application.handlers import HANDLERS
+from talos.modules.tasks.application.handlers import HANDLERS
 
 
 def test_worker_lanes_cover_each_handler_once_with_bounded_total_concurrency() -> None:
@@ -41,7 +41,9 @@ def test_worker_lanes_cover_each_handler_once_with_bounded_total_concurrency() -
 
 def test_single_worker_uses_one_generic_lane() -> None:
     worker = object.__new__(TaskWorker)
-    worker.container = SimpleNamespace(settings=Settings(worker_concurrency=1))
+    worker.container = SimpleNamespace(
+        settings=Settings(worker_concurrency=1, runtime_poll_worker_concurrency=1)
+    )
 
     assert worker._lane_specs() == (("all", _ALL_TASK_TYPES, 1),)
 
@@ -122,11 +124,11 @@ def test_poll_tasks_use_their_dedicated_executor_and_database_pool() -> None:
 
 
 def test_lease_heartbeat_uses_one_unpooled_connection_and_shared_slot() -> None:
-    from flowweave.bootstrap.worker import LeaseHeartbeat
+    from talos.bootstrap.worker import LeaseHeartbeat
 
     source = Path(LeaseHeartbeat.__module__.replace(".", "/") + ".py")
     del source
-    worker_source = Path("src/flowweave/bootstrap/worker.py").read_text()
+    worker_source = Path("src/talos/bootstrap/worker.py").read_text()
 
     assert "poolclass=NullPool" in worker_source
     assert "with self.slots:" in worker_source
@@ -134,10 +136,10 @@ def test_lease_heartbeat_uses_one_unpooled_connection_and_shared_slot() -> None:
 
 
 def test_admin_control_routes_use_their_reserved_database_lane() -> None:
-    admin_router = Path("src/flowweave/modules/admin_control/router.py").read_text()
-    http = Path("src/flowweave/shared/http.py").read_text()
-    container = Path("src/flowweave/bootstrap/container.py").read_text()
-    database = Path("src/flowweave/shared/infrastructure/database.py").read_text()
+    admin_router = Path("src/talos/modules/admin_control/router.py").read_text()
+    http = Path("src/talos/shared/http.py").read_text()
+    container = Path("src/talos/bootstrap/container.py").read_text()
+    database = Path("src/talos/shared/infrastructure/database.py").read_text()
 
     assert "run_blocking_admin" in admin_router
     assert "run_sync" not in admin_router
@@ -204,13 +206,14 @@ async def test_stalled_poll_executor_does_not_block_runtime_control_executor() -
         assert await asyncio.wait_for(blocked, timeout=1) == "poll-released"
 
 
-def test_temporary_sidebar_expiration_uses_maintenance_lane_and_restores_owner() -> None:
-    from flowweave.modules.users.application.security import current_user_id
+@pytest.mark.parametrize(
+    "task_type", ["EXPIRE_AGENT_SIDEBAR_CONVERSATION", "DELETE_FLOW_RUN_SCHEDULE"]
+)
+def test_user_cleanup_uses_maintenance_lane_and_restores_owner(task_type: str) -> None:
+    from talos.modules.users.application.security import current_user_id
 
-    task = SimpleNamespace(
-        task_type="EXPIRE_AGENT_SIDEBAR_CONVERSATION", owner_user_id="sidebar-owner"
-    )
+    task = SimpleNamespace(task_type=task_type, owner_user_id="cleanup-owner")
     assert task.task_type in _MAINTENANCE_TASK_TYPES
     assert task.task_type in HANDLERS
     with TaskWorker._task_tenant_context(task):
-        assert current_user_id() == "sidebar-owner"
+        assert current_user_id() == "cleanup-owner"

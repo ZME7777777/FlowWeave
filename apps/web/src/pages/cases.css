@@ -416,7 +416,7 @@ html:has(.scenario-space){overscroll-behavior:none}
 .case-flow-node.accepted{border-color:#bddac8;background:#f2f9f4}.case-flow-node.accepted>i{background:#2f8f5a}
 .case-flow-node.active,.case-flow-node.executing{border-color:#2f8f5a;box-shadow:0 0 0 2px #dff0e5}.case-flow-node.active>i,.case-flow-node.executing>i{background:#2f8f5a}
 .case-flow-node.failed,.case-flow-node.start_blocked,.case-flow-node.end_blocked{border-color:#e4b9b3;background:#fff6f5}.case-flow-node.failed>i,.case-flow-node.start_blocked>i,.case-flow-node.end_blocked>i{background:#c0584c}
-/* 右侧信息栏：与 FlowWeave 配色一致，去掉黑色大按钮 */
+/* 右侧信息栏：与 Talos 配色一致，去掉黑色大按钮 */
 .case-stage-info-actions .case-record-link{border:1px solid #bcd7c7;background:#eef6f0;color:#215f41;font-weight:600}
 .case-stage-info-actions .case-record-link:hover{background:#e2f0e7}
 .case-stage-info-actions .case-rerun{border:1px dashed #c6d6cb;color:#4d755f}

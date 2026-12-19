@@ -7,8 +7,8 @@ from typing import Any, cast
 
 import pytest
 
-from flowweave.modules.agent_workspaces.application import task_watchdog
-from flowweave.runtime.base import RuntimeConversationIdentity, RuntimeEvent, RuntimeEventBatch
+from talos.modules.agent_workspaces.application import task_watchdog
+from talos.runtime.base import RuntimeConversationIdentity, RuntimeEvent, RuntimeEventBatch
 
 
 @pytest.fixture(autouse=True)

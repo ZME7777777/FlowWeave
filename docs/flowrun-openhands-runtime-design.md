@@ -3,13 +3,13 @@
 > 状态：`FR-00 FROZEN`
 > 日期：2026-08-21
 > OpenHands 事实基线：`software-agent-sdk`
-> upstream anchor `ce5716a3c0a955a85bb0cc4dcfaa94d5fefcda50`；FlowWeave `baseline` 在合并
+> upstream anchor `ce5716a3c0a955a85bb0cc4dcfaa94d5fefcda50`；Talos `baseline` 在合并
 > upstream `main` 后可追加受审计扩展，实际 commit 由 Runtime source lock 固定；四个发布包版本为 `1.58.2`
 > 本文冻结目标架构和后续迁移边界，不表示后续运行时代码已经落地。
 
 ## 1. 决策摘要
 
-FlowWeave 后续采用以下唯一生产拓扑：
+Talos 后续采用以下唯一生产拓扑：
 
 1. 不再运行顶层共享 OpenHands Agent Server，也不存在共享
    `OPENHANDS_BASE_URL` fallback。
@@ -20,10 +20,10 @@ FlowWeave 后续采用以下唯一生产拓扑：
    OpenHands conversation ID 和事件树。
 4. 容器只是可替换的计算载体。Workspace、Conversation/Event、Bash Event 和 OpenHands 必需的
    persistence 均位于容器外，替换容器后必须使用原 conversation ID 重新加载。
-5. FlowWeave 不保存 Conversation 消息、HEAD、事件树、运行状态、cursor 或消息状态机，不解释谁在
+5. Talos 不保存 Conversation 消息、HEAD、事件树、运行状态、cursor 或消息状态机，不解释谁在
    “对话”。它只保存连接定位、FlowRun 引用、授权和独立审计事实。
-6. FlowWeave 仍是能力治理控制面；由 FlowWeave 显式绑定的 Skill、MCP、Plugin、Hook、
-   Agent Definition 等不可变版本由 FlowWeave 冻结，但只通过 OpenHands 正式创建字段、
+6. Talos 仍是能力治理控制面；由 Talos 显式绑定的 Skill、MCP、Plugin、Hook、
+   Agent Definition 等不可变版本由 Talos 冻结，但只通过 OpenHands 正式创建字段、
    类型、Loader 和事件生命周期原生加载与执行。OpenHands 原生 ambient Plugin 发现允许保留。
 7. Sandbox Controller 收缩并更名为 Runtime Provider。它仍负责物理容器和宿主机资源生命周期，但
    不管理 Conversation 或任何 Agent 功能。
@@ -38,7 +38,7 @@ ID 作为逻辑根，并可复用父 FlowRun 的物理 Runtime allocation。不�
 
 ## 2. OpenHands 能力事实与架构选择
 
-锁定的 FlowWeave `baseline` 源码已经证明：
+锁定的 Talos `baseline` 源码已经证明：
 
 - `StartConversationRequest.workspace` 的正式类型是 `LocalWorkspace`。
 - Agent Server 的 Event Service 要求服务进程本地可见的 `LocalWorkspace`。
@@ -53,13 +53,13 @@ ID 作为逻辑根，并可复用父 FlowRun 的物理 Runtime allocation。不�
 - 正式 `POST /api/conversations/prepare-for-sandbox-pause` 可在暂停/替换前让服务准备释放运行态。
 
 因此，固定目标版本不支持“一个中央 Agent Server 原生管理多个独立纯 DockerWorkspace 执行容器”。
-若在 FlowWeave 中搭建该拓扑，就必须发明上游不存在的远程执行协议，违反 OpenHands-first 原则。
-目标拓扑只能是每个 FlowRun 一个完整 Agent Server Runtime，FlowWeave 在其前面做连接定位和资源治理。
+若在 Talos 中搭建该拓扑，就必须发明上游不存在的远程执行协议，违反 OpenHands-first 原则。
+目标拓扑只能是每个 FlowRun 一个完整 Agent Server Runtime，Talos 在其前面做连接定位和资源治理。
 
 ## 3. 目标拓扑
 
 ~~~text
-FlowWeave API / Worker（控制面）
+Talos API / Worker（控制面）
   |
   | flow_run_id + runtime_session_id + openhands_conversation_id
   v
@@ -85,7 +85,7 @@ FlowRun 宿主机持久根目录（不随容器删除）
 ~~~
 
 稳定对象是 FlowRun Runtime Session 和上述持久目录；容器 ID、IP、端口、进程 ID、临时 API key 和
-generation 都不是 Conversation 身份。FlowWeave 的 API 不向客户端暴露可绕过授权的物理容器地址。
+generation 都不是 Conversation 身份。Talos 的 API 不向客户端暴露可绕过授权的物理容器地址。
 创建 FlowRun 后由 Worker 主体预置首个 generation；API 只在 Session 激活后调用 OpenHands 正式会话
 接口。Runtime Provider 按 manager scope 和显式角色标签把 API/Worker 接入该 Run 的专属网络：API
 代理已授权的会话交互，Worker 执行创建、替换和恢复任务；二者都不持有 Docker Socket，Provider 也不
@@ -115,25 +115,25 @@ Conversation，并进入会话页面。服务端不得在缺少节点上下文�
 Setup Session 从平台内部启动镜像或本 Environment 已发布版本建立可交互终端。发布时先将
 用户在终端中完成的文件系统冻结为不可变用户 base image，再由 Runtime Provider 调用
 OpenHands 正式 `openhands.agent_server.docker.build` 能力（即 `DockerDevWorkspace` 使用的 build 链）
-将该 base image 打包为包含固定 OpenHands Agent Server、SDK、Tools、Workspace 和 FlowWeave 固定
+将该 base image 打包为包含固定 OpenHands Agent Server、SDK、Tools、Workspace 和 Talos 固定
 overlay 的 Runtime Image。构建结果必须冻结：
 
 - 平台 Setup 启动镜像引用及创建会话时解析的内容 digest；
 - 用户 base image repository 和 digest；
-- OpenHands upstream anchor、FlowWeave `baseline` source commit、source archive digest 和四包版本；
+- OpenHands upstream anchor、Talos `baseline` source commit、source archive digest 和四包版本；
 - overlay digest、build target、platform 和构建日志摘要；
 - 最终 Runtime Image repository 和 image digest；
 - `contract_check.py`、基础 Tool/Workspace 探针和安全扫描结果。
 
 FlowRun 启动和 replacement 只使用已发布 Runtime Image digest，遵循 `DockerWorkspace` 的预构建镜像
 启动语义，不在故障恢复关键路径重新构建镜像。这样既使用 OpenHands 原生动态打包能力，又保证替换
-快速、可复现且不依赖浮动 tag。FlowWeave 不自建另一套 Agent Server Dockerfile 生成协议。
+快速、可复现且不依赖浮动 tag。Talos 不自建另一套 Agent Server Dockerfile 生成协议。
 
 “基本预置能力”来自上述固定 OpenHands Runtime 层和用户 base image。FlowRun/Conversation 特定且由
-FlowWeave 显式绑定的 Skill、MCP、Plugin、Hook、Agent Definition、Policy 与 Memory 不烘焙进可变
+Talos 显式绑定的 Skill、MCP、Plugin、Hook、Agent Definition、Policy 与 Memory 不烘焙进可变
 镜像，而按 Snapshot Runtime Manifest 只读物化，并在创建 Conversation 时通过 OpenHands 正式字段或
 Loader 加载。OpenHands 对 HOME 和项目目录的 ambient Plugin 原生扫描按上游默认保留；
-FlowWeave 不再用私有请求字段或构建时源码补丁禁用它。
+Talos 不再用私有请求字段或构建时源码补丁禁用它。
 
 ## 5. 持久化与可替换性
 
@@ -146,7 +146,7 @@ FlowWeave 不再用私有请求字段或构建时源码补丁禁用它。
 | `state/conversations` | Conversation、Event、lease、HEAD | OpenHands |
 | `state/bash-events` | Bash command/event 文件 | OpenHands |
 | `state/persistence` | `OH_PERSISTENCE_DIR` 所需持久 Store | OpenHands |
-| `capabilities/<digest>` | 固定 Skill/Plugin/Memory 等显式物化内容 | FlowWeave 治理；OpenHands 只读加载 |
+| `capabilities/<digest>` | 固定 Skill/Plugin/Memory 等显式物化内容 | Talos 治理；OpenHands 只读加载 |
 
 禁止把上述目录继续放在 `/runtime/workspace` tmpfs。容器只允许把缓存、进程临时文件、日志缓冲和
 worktree 临时目录放在可丢弃层；若启用 OpenHands worktree，必须先另行把其持久化和清理契约纳入
@@ -165,7 +165,7 @@ Runtime 只挂载 `state/persistence → /runtime/state/persistence`，绝不再
 
 固定 OpenHands `1.54.0` 的正式命令执行器会在 Agent 驱动的子进程前移除 `OH_SECRET_KEY`、
 `SESSION_API_KEY` 和全部 `OH_SESSION_API_KEYS_*`，因此模型生成的 Shell／Tool 不能通过环境读取
-Runtime 持久化或会话密钥。FlowWeave 仍把这些值仅注入 Agent Server 启动边界，并对 Runtime Provider
+Runtime 持久化或会话密钥。Talos 仍把这些值仅注入 Agent Server 启动边界，并对 Runtime Provider
 日志和所有安全事件投影递归屏蔽敏感字段、URL 凭据及识别出的 API-key 字面量（包含 `sk-oh-*`）；
 浏览器、审计和 Relay 不得依赖上游单层脱敏。
 
@@ -178,11 +178,11 @@ Runtime 被物理删除不等于 FlowRun 状态被删除。只有显式删除 Fl
 
 - `runtime_session_id`：FlowRun 生命周期内稳定，一对一绑定 `flow_run_id`。
 - `generation`：从 1 开始单调递增，标识某次物理 Agent Server 实例。
-- `active_generation`：唯一允许 FlowWeave 新建连接和写命令的 generation。
+- `active_generation`：唯一允许 Talos 新建连接和写命令的 generation。
 - `instance_id/container_id/endpoint`：generation 级物理事实，不进入 Conversation locator。
 - 所有启动、激活、替换、停止和删除命令携带 expected generation/row version；过期 Worker fail closed。
 
-FlowWeave 的 generation fence 与 OpenHands Conversation lease 同时生效：前者阻止平台把新命令路由给
+Talos 的 generation fence 与 OpenHands Conversation lease 同时生效：前者阻止平台把新命令路由给
 旧容器，后者保护共享 Conversation 存储。任何时刻最多一个 generation 可对持久 Conversation 写入。
 
 ### 6.2 正常替换
@@ -203,7 +203,7 @@ FlowWeave 的 generation fence 与 OpenHands Conversation lease 同时生效：�
 
 若 N 已退出或无法响应，第 3 步记录为不可达，直接停止/隔离残留容器并等待 lease takeover 条件。N+1
 可以立即并行完成镜像和 Server 预热，但在取得 Conversation 写所有权前不得接收消息。恢复失败只把该
-FlowRun 标为 `DEGRADED/RECONNECTING`，不得影响其他 FlowRun、FlowWeave API、Environment 管理或流程
+FlowRun 标为 `DEGRADED/RECONNECTING`，不得影响其他 FlowRun、Talos API、Environment 管理或流程
 查询。重试必须复用同一 N+1 记录，禁止每次轮询无限创建容器。
 
 若 N 在网络分区后重新出现，generation fence 必须继续拒绝其路由，Runtime Provider 随后停止并删除它。
@@ -222,13 +222,13 @@ OpenHands 是以下数据的唯一事实源：
 - run/pause/confirmation/condense/task/goal 等 Agent 生命周期；
 - Conversation cursor、stats 和服务内 lease。
 
-FlowWeave 不再写 `AgentMessage` 副本，不维护 Conversation 业务状态机，不把 WebSocket/REST cursor 变成
+Talos 不再写 `AgentMessage` 副本，不维护 Conversation 业务状态机，不把 WebSocket/REST cursor 变成
 第二事件存储，不按 AUTO、HUMAN_CREATED、节点、用户或 Agent 创建不同类型的 Conversation。断线后由
-客户端经 FlowWeave 授权代理，使用 locator 重新连接 OpenHands 原生 Conversation。
+客户端经 Talos 授权代理，使用 locator 重新连接 OpenHands 原生 Conversation。
 
 ### 7.2 最小 locator
 
-FlowWeave 只持久化：
+Talos 只持久化：
 
 ~~~text
 flow_run_id
@@ -254,7 +254,7 @@ Conversation 的触发器。
 产品 UI/API 统一展示“会话、提问、回复”，删除“自动会话/人工会话”“节点消息/用户消息”“谁回答”
 等产品角色和分支状态机。OpenHands 线协议仍必须保留其正式 `user` 和 `assistant` role：向 OpenHands
 发送提问时使用正式 `user` 消息，展示 Agent 结果时读取正式 `assistant` 消息。该技术映射不重新成为
-FlowWeave 的领域角色。
+Talos 的领域角色。
 
 认证主体、权限主体和审计 actor 继续保留，因为它们回答“谁有权执行/谁执行了操作”，而不是“谁是
 Conversation 中的发言角色”。系统/Tool 事件按 OpenHands 原生事件展示为运行活动，不伪装成提问或回复。
@@ -283,10 +283,10 @@ Runtime Provider 不得：
 
 ## 9. 能力原生加载契约
 
-FlowWeave 保留版本、digest、权限、审批、Secret Reference、供应链扫描和 Snapshot Runtime Manifest；
+Talos 保留版本、digest、权限、审批、Secret Reference、供应链扫描和 Snapshot Runtime Manifest；
 Conversation 创建时将固定内容物化为 OpenHands 正式输入：
 
-| 能力 | FlowWeave 仅负责 | OpenHands 原生负责 |
+| 能力 | Talos 仅负责 | OpenHands 原生负责 |
 |---|---|---|
 | Skill | 固定 Version/内容/digest、只读物化、触发配置 | `AgentSkills`、trigger、activation、invoke |
 | MCP | 固定 server 配置和 Secret Reference，调用边界解密 | 正式 MCP 配置、连接、Tool 注册和 OAuth state |
@@ -296,25 +296,25 @@ Conversation 创建时将固定内容物化为 OpenHands 正式输入：
 | Profile/Policy | 固定无 Secret spec 和允许边界 | 正式 `agent`、confirmation/security/condenser 等字段 |
 | Memory | 固定来源内容和 digest，物化为只读 bundle | 正式 `load_memory` 生命周期从 `<working_dir>/.openhands/memory/MEMORY.md` 加载 |
 
-每次创建 Conversation 都从该 FlowRun 冻结 Snapshot 编译 FlowWeave 显式绑定能力的正式请求；不得
+每次创建 Conversation 都从该 FlowRun 冻结 Snapshot 编译 Talos 显式绑定能力的正式请求；不得
 从浮动 Marketplace、可变 Server Profile Store 或旧平台消息状态恢复这些显式绑定能力。OpenHands 对
-HOME/项目的 ambient Plugin 扫描是例外：它保持上游原生默认语义，不纳入 FlowWeave Snapshot 唯一性
-承诺。FR-10 必须删除仍由 FlowWeave 注册、执行、按文本投影或修改 OpenHands 源码的旁路；Memory
+HOME/项目的 ambient Plugin 扫描是例外：它保持上游原生默认语义，不纳入 Talos Snapshot 唯一性
+承诺。FR-10 必须删除仍由 Talos 注册、执行、按文本投影或修改 OpenHands 源码的旁路；Memory
 的 USER/PROJECT 冻结内容按会话工作目录合并成只读 project Memory bundle，避免进程级 HOME 在同一
 FlowRun 多 Conversation 间串扰，再由 OpenHands 正式 `load_memory` 生命周期原生加载。固定镜像真实
 create/smoke 验证仍集中在 FR-12。
 
 固定 OpenHands 1.54.0 已正式负责 Agent Profile v1→v2 迁移、LLM Profile 预检、Provider Connection
-凭据的 read-at-use 解析、Secret serializer 探测，以及 subscription LLM 的 condenser dispatch。FlowWeave
+凭据的 read-at-use 解析、Secret serializer 探测，以及 subscription LLM 的 condenser dispatch。Talos
 不复制这些存储迁移、凭据刷新或 condenser 调度生命周期；镜像门禁以实际迁移、轮换后重读、嵌套 Secret
-识别和 subscription condenser 行为验收，而不冻结上游字段全集或默认值表。FlowWeave 仍只持有不可变
+识别和 subscription condenser 行为验收，而不冻结上游字段全集或默认值表。Talos 仍只持有不可变
 Snapshot 引用、权限、用量归属和调用边界 Secret Reference；显式 Agent JSON 继续避免从可变 Server
 Profile Store 恢复产品事实。
 
-FlowWeave 的独立标题任务、失败兜底和手动标题 CAS 仍是当前产品事实；即使新的冻结源码包含更多
+Talos 的独立标题任务、失败兜底和手动标题 CAS 仍是当前产品事实；即使新的冻结源码包含更多
 上游标题路径修复，也不得在没有独立行为验收和产品决策时自动打开 OpenHands `autotitle` 或删除平台
 标题边界。
-没有对应 FlowWeave 产品需求的 OpenHands 能力不因此进入范围。
+没有对应 Talos 产品需求的 OpenHands 能力不因此进入范围。
 
 ## 10. 数据模型草案
 
@@ -394,7 +394,7 @@ FR-01–FR-11 每个切片只实现一个独立代码边界，完成时只对受
 - kill -9、进程崩溃、健康失败、网络分区、替换中 Worker 重启和旧容器复活都不会产生双 writer。
 - replacement 使用相同持久状态恢复原 conversation ID、event identity 和 Workspace 文件；不创建空会话
   冒充恢复。
-- 一个 FlowRun 的容器异常不影响其他 FlowRun 和 FlowWeave 控制面可用性。
+- 一个 FlowRun 的容器异常不影响其他 FlowRun 和 Talos 控制面可用性。
 - Skill、MCP、Plugin、Hook、Agent Definition 等均由 OpenHands 正式 create/Loader/事件加载，无平台
   Agent 执行器或私有协议旁路。
 - API/UI 只呈现会话、提问、回复和 reconnecting；认证/授权/审计 actor 正确但不污染内容角色。
@@ -507,7 +507,7 @@ HTTP 服务重建使用同一测试进程内的新服务 owner；它不替代跨
 子 Conversation 显式使用 `isolation="shared"`，复用父会话的 Runtime Session 和已验证工作目录；
 FlowRun 子会话不创建 NodeRun／Attempt，也不取得节点接受、重跑或流程推进权限。
 
-子会话使用正式 OpenHands 创建、事件和控制生命周期；FlowWeave 只持有用户隔离的父子 locator、
+子会话使用正式 OpenHands 创建、事件和控制生命周期；Talos 只持有用户隔离的父子 locator、
 冻结配置、授权和审计。需要补齐的创建幂等、首轮运行前治理、可信 invocation 与父 Agent 管理工具
 在 SDK baseline 中以正式类型／Tool／服务实现，不用平台执行器、私有 MCP 或提示词协议模拟。
 新能力通过新增 V3 契约及固定源码归档治理，既有 V1／V2 Run 不自动获得工具或更新镜像。

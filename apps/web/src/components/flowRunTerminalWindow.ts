@@ -4,5 +4,5 @@ export function openStandaloneFlowRunTerminal(runId: string, runName: string) {
   url.hash = '';
   url.searchParams.set('terminalRun', runId);
   url.searchParams.set('terminalName', runName);
-  window.open(url, `flowweave-terminal-${runId}`, 'popup=yes,width=1280,height=820');
+  window.open(url, `talos-terminal-${runId}`, 'popup=yes,width=1280,height=820');
 }

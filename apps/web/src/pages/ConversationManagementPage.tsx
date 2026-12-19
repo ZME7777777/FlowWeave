@@ -5,7 +5,7 @@ import { LaunchOptionMenu } from '../components/LaunchOptionMenu';
 import { useProductDialog } from '../components/ProductDialogContext';
 import { Pagination } from '../components/Pagination';
 import './conversation-management.css';
-import { api } from '../api/client';
+import { api, randomId } from '../api/client';
 import type { AgentConversation, AgentConversationManagementArchiveResult, AgentConversationDeletionJob, AgentConversationManagementPage, ManagedAgentConversation } from '../types';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -163,7 +163,7 @@ export function ConversationManagementPage({ onRestored, onArchived, onDeleted, 
     retry: false,
     mutationFn: (selection: ConversationSelection) => {
       const signature = JSON.stringify(selection);
-      if (deleteRequestKey.current?.selection !== signature) deleteRequestKey.current = { selection: signature, key: crypto.randomUUID() };
+      if (deleteRequestKey.current?.selection !== signature) deleteRequestKey.current = { selection: signature, key: randomId() };
       return api.startAgentConversationDeletion(selection.workspaceId, selection.bindingIds, selection.workDirectoryId, deleteRequestKey.current.key);
     },
     onSuccess: (job: AgentConversationDeletionJob, selection: ConversationSelection) => {

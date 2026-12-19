@@ -118,7 +118,7 @@ test('logout clears temporary tabs before the next login', async ({ page }) => {
   await openSettings(page, '供应商配置');
   await page.getByRole('button', { name: '账户与设置' }).click();
   await page.getByRole('menuitem', { name: '退出登录' }).click();
-  await expect(page.getByRole('heading', { name: '登录 FlowWeave' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '登录 Talos' })).toBeVisible();
   await page.getByLabel('账号').fill('flowweave');
   await page.getByLabel('密码').fill('test-password');
   await page.getByRole('button', { name: '进入工作空间' }).click();
@@ -132,16 +132,16 @@ for (const storage of ['corrupt', 'unavailable'] as const) {
   test(`temporary tabs remain usable with ${storage} session storage`, async ({ page }) => {
     await mockSettingsApi(page);
     await page.addInitScript(mode => {
-      if (mode === 'corrupt') sessionStorage.setItem('flowweave.context-tabs.v1:temporary-tab-admin', '{invalid');
+      if (mode === 'corrupt') sessionStorage.setItem('talos.context-tabs.v1:temporary-tab-admin', '{invalid');
       else {
         const getItem = Storage.prototype.getItem;
         const setItem = Storage.prototype.setItem;
         Storage.prototype.getItem = function (key) {
-          if (key.startsWith('flowweave.context-tabs.')) throw new Error('storage disabled');
+          if (key.startsWith('talos.context-tabs.')) throw new Error('storage disabled');
           return getItem.call(this, key);
         };
         Storage.prototype.setItem = function (key, value) {
-          if (key.startsWith('flowweave.context-tabs.')) throw new Error('storage disabled');
+          if (key.startsWith('talos.context-tabs.')) throw new Error('storage disabled');
           return setItem.call(this, key, value);
         };
       }

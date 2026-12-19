@@ -8,9 +8,9 @@ import pytest
 from sqlalchemy import delete, select, update
 from sqlalchemy.exc import DBAPIError
 
-from flowweave.modules.catalog.application import memory_sources
-from flowweave.runtime.request import frozen_memory_policy
-from flowweave.shared.models import (
+from talos.modules.catalog.application import memory_sources
+from talos.runtime.request import frozen_memory_policy
+from talos.shared.models import (
     CapabilityBlob,
     CapabilityPackage,
     CapabilityVersion,

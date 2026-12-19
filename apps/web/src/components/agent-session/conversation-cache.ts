@@ -9,9 +9,9 @@ import type { AgentConversationContext, AgentConversationInputReadiness, OpenHan
 export const INACTIVE_CONVERSATION_CACHE_LIMIT = 5;
 export const INACTIVE_CONVERSATION_CACHE_TTL_MS = 5 * 60 * 1000;
 
-const CACHE_IDENTITY_KEY = 'flowweave:agent-session-cache-identity.v1';
-const SNAPSHOT_KEY_PREFIX = 'flowweave:agent-session-shell.v1:';
-const CONTEXT_KEY_PREFIX = 'flowweave:agent-session-context.v1:';
+const CACHE_IDENTITY_KEY = 'talos:agent-session-cache-identity.v1';
+const SNAPSHOT_KEY_PREFIX = 'talos:agent-session-shell.v1:';
+const CONTEXT_KEY_PREFIX = 'talos:agent-session-context.v1:';
 const SNAPSHOT_VERSION = 1;
 const MAX_SNAPSHOT_EVENTS = 16;
 const MAX_SNAPSHOT_TEXT_LENGTH = 8_000;

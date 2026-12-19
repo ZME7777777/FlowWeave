@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { createPortal } from 'react-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, ArrowDown, Bot, Boxes, Check, ChevronDown, ChevronRight, CirclePause, CirclePlay, ClipboardList, Clock3, ExternalLink, FileText, GitBranch, GripVertical, Copy, Download, Info, Link2, ListChecks, LoaderCircle, Pencil, Play, Plus, RotateCcw, Search, Settings2, Trash2, Upload, X } from 'lucide-react';
-import { api, caseMaterialFileUrl } from '../api/client';
+import { api, caseMaterialFileUrl, randomId } from '../api/client';
 import type { Case, CaseBasics, CaseMaterial, CaseStage, CaseStageExecution } from '../types';
 import { CapabilityManager } from '../components/agent-session/AgentSessionWorkbench';
 import { CaseSessionPage } from './CaseSessionPage';
@@ -10,11 +10,20 @@ import { useEscapeClose } from '../components/useEscapeClose';
 import { useProductDialog } from '../components/ProductDialogContext';
 import { CaseChoice } from './CaseChoice';
 import { withoutDeploymentBase } from '../deploymentPath';
+import { openFlowRunFromCase } from '../utils/openFlowRunFromCase';
 import './cases.css';
 
 const CASE_STATE: Record<Case['state'], string> = { DRAFT: '草稿', ACTIVE: '进行中', PAUSED: '已暂停', COMPLETED: '已完成', ARCHIVED: '已归档' };
 const STAGE_STATE: Record<CaseStage['state'], string> = { PENDING: '待启动', ACTIVE: '待启动', REVIEW_PENDING: '等待 Agent 复核', COMPLETED: '已完成', SKIPPED: '已跳过' };
 const errorMessage = (error: unknown) => error instanceof Error ? error.message : '保存失败，请重试。';
+async function deleteCaseAfterStopping(id: string): Promise<void> {
+  for (let attempt = 0; attempt < 60; attempt += 1) {
+    const result = await api.deleteCase(id);
+    if (!result.stopping) return;
+    await new Promise<void>(resolve => window.setTimeout(resolve, 2_000));
+  }
+  throw new Error('停止请求仍在后台收口；场景数据已保留，请稍后再次删除。');
+}
 const stageExecutionLabel = (stage: CaseStage) => {
   if (stage.state === 'REVIEW_PENDING') return '等待 Agent 复核';
   if (!stage.current_execution_flow_run_id) return stage.state === 'ACTIVE' ? '当前阶段' : STAGE_STATE[stage.state];
@@ -35,12 +44,6 @@ const nodeStateLabel = (state: string) => ({
   CANCELLED: '已取消', START_BLOCKED: '启动受阻', END_BLOCKED: '完成受阻',
   FAILED: '执行失败', ACTIVE: '执行中',
 })[state] ?? state;
-
-function openFlowRunFromCase(path: string, onNavigate: (path: string, replace?: boolean) => void) {
-  const state = { ...(window.history.state ?? {}), flowweavePendingReturn: { path: `${withoutDeploymentBase(window.location.pathname)}${window.location.search}${window.location.hash}`, view: 'cases' } };
-  window.history.replaceState(state, '', window.location.href);
-  onNavigate(path);
-}
 
 /** Lay the stage's nodes out as a left-to-right layered DAG (longest-path layering). */
 function layoutStageGraph(nodes: NonNullable<CaseStageExecution['nodes']>, edges: NonNullable<CaseStageExecution['edges']>) {
@@ -510,7 +513,7 @@ function ScenarioWorkspace({ item, workspaceId, onUpdated, onDelete, onOpenConve
   const start = useMutation({
     mutationFn: (session: 'CURRENT' | 'NEW') => {
       if (session === 'CURRENT' && currentRound?.state === 'FAILED') return api.retryCaseControlRound(item.id, currentRound.id);
-      startKey.current ??= crypto.randomUUID();
+      startKey.current ??= randomId();
       return api.startCase(item.id, { session, expected_row_version: item.row_version }, startKey.current);
     },
     onSuccess: result => {
@@ -530,9 +533,12 @@ function ScenarioWorkspace({ item, workspaceId, onUpdated, onDelete, onOpenConve
     } else if (round?.state === 'FAILED') setOpeningRound(undefined);
   }, [item.control_rounds, item.row_version, openingRound, onOpenConversation]);
   const deleteCase = async () => {
-    if (!await dialog.confirm({ title: `删除 Case“${item.name}”？`, message: '会永久删除 Case、其阶段控制元数据、协调会话及专属工作目录，无法恢复。关联 FlowRun 历史会保留。进行中的执行、运行中会话或未完成受控计划会阻止删除。', confirmLabel: '删除 Case', tone: 'danger' })) return;
+    if (!await dialog.confirm({ title: `删除 Case“${item.name}”？`, message: '会永久删除 Case、其阶段控制元数据、协调会话、专属工作目录，以及 Case 自有的执行记录、节点会话、工作区、产物和容器。若相关执行或会话仍在运行，系统会先自动停止并后台收口；停止完成后继续删除。阶段模板、被其他 Case 共用的执行与手动关联 FlowRun 会保留。', confirmLabel: '停止并删除', tone: 'danger' })) return;
     setDeleting(true); setError('');
-    try { await api.deleteCase(item.id); onDelete(); }
+    try {
+      await deleteCaseAfterStopping(item.id);
+      onDelete();
+    }
     catch (reason) { setError(errorMessage(reason)); }
     finally { setDeleting(false); }
   };
@@ -635,7 +641,7 @@ export function CasesPage({ onNavigate, sessionRoute }: { onNavigate: (path: str
       const parsed = JSON.parse(await file.text());
       const imported: Array<Case & { copy_report?: { skipped: Array<{ item: string; reason: string }> } }> = [];
       const failures: string[] = [];
-      if (parsed && !Array.isArray(parsed) && parsed.format === 'flowweave.case-bundle') {
+      if (parsed && !Array.isArray(parsed) && ['talos.case-bundle', 'flowweave.case-bundle'].includes(parsed.format)) {
         // Current format: one server-side transaction per Case, same path as "复制".
         for (const entry of parsed.cases as Array<Record<string, unknown>>) {
           try {
@@ -686,8 +692,11 @@ export function CasesPage({ onNavigate, sessionRoute }: { onNavigate: (path: str
     finally { setBatchBusy(false); }
   };
   const batchDelete = async () => {
-    if (!checkedCases.length || !await batchDialog.confirm({ title: `删除 ${checkedCases.length} 个场景？`, message: '会永久删除所选 Case、阶段控制元数据、协调会话及专属工作目录，无法恢复。关联 FlowRun 历史会保留。进行中的执行、运行中会话或未完成受控计划会阻止对应场景删除。', confirmLabel: '批量删除', tone: 'danger' })) return;
-    await runBatch('批量删除', async item => { await api.deleteCase(item.id); remove(item.id); });
+    if (!checkedCases.length || !await batchDialog.confirm({ title: `删除 ${checkedCases.length} 个场景？`, message: '会永久删除所选 Case、阶段控制元数据、协调会话、专属工作目录，以及 Case 自有的执行记录、节点会话、工作区、产物和容器。若相关执行或会话仍在运行，系统会先自动停止并后台收口；停止完成后继续删除。阶段模板、被其他 Case 共用的执行与手动关联 FlowRun 会保留。', confirmLabel: '停止并删除', tone: 'danger' })) return;
+    await runBatch('批量删除', async item => {
+      await deleteCaseAfterStopping(item.id);
+      remove(item.id);
+    });
   };
   return <main className="scenario-space"><aside><header className="scenario-side-head"><label className="case-sidebar-search"><Search size={13}/><input aria-label="搜索场景" placeholder="搜索场景…" value={query} onChange={event => setQuery(event.target.value)}/></label><button className="primary" aria-label="新建场景" onClick={() => setCreating(true)}><Plus size={14}/><span>新建</span></button></header>
     <div className="case-batch-bar"><label className="case-batch-all"><input type="checkbox" aria-label="全选场景" checked={visibleCases.length > 0 && checkedCases.length === visibleCases.length} onChange={event => setCheckedIds(event.target.checked ? new Set(visibleCases.map(item => item.id)) : new Set())}/><span>{checkedCases.length ? `已选 ${checkedCases.length}` : '全选'}</span></label><button type="button" aria-label="批量复制" title="批量复制" disabled={!checkedCases.length || batchBusy} onClick={batchCopy}><Copy size={13}/><span>复制</span></button><button type="button" aria-label="批量导出" title="批量导出" disabled={!checkedCases.length || batchBusy} onClick={batchExport}><Download size={13}/><span>导出</span></button><button type="button" aria-label="导入场景" title="导入场景（由导出生成的 JSON）" disabled={batchBusy} onClick={() => importInput.current?.click()}><Upload size={13}/><span>导入</span></button><input ref={importInput} type="file" accept="application/json,.json" hidden onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void batchImport(file); }}/><button type="button" className="danger" aria-label="批量删除" title="批量删除" disabled={!checkedCases.length || batchBusy} onClick={batchDelete}><Trash2 size={13}/><span>删除</span></button></div>{batchNotice && <p className="error case-batch-notice">{batchNotice}</p>}

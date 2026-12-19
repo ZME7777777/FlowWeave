@@ -6,9 +6,9 @@ from subprocess import CompletedProcess
 
 import pytest
 
-from flowweave.modules.catalog.application import capability_imports, plugin_sources
-from flowweave.shared.errors import DomainError
-from flowweave.shared.schemas import CapabilityValidateWrite
+from talos.modules.catalog.application import capability_imports, plugin_sources
+from talos.shared.errors import DomainError
+from talos.shared.schemas import CapabilityValidateWrite
 
 
 def test_agent_definition_markdown_is_normalized_from_native_frontmatter() -> None:

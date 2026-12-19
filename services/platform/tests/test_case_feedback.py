@@ -1,5 +1,6 @@
 """Real PostgreSQL delivery receipts, Worker leases and native identity fences."""
 
+import json
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from types import SimpleNamespace
@@ -11,12 +12,12 @@ from test_case_event_inbox import emit, event_case  # noqa: F401
 from test_case_flow_tools import flow_case  # noqa: F401
 from test_case_native_tools import native_case  # noqa: F401
 
-from flowweave.bootstrap.worker import _DELIVERY_TASK_TYPES, TaskWorker
-from flowweave.modules.cases.application import feedback, native_tools, service
-from flowweave.modules.cases.infrastructure.models import CaseExecutionEvent, CaseFeedbackDelivery
-from flowweave.modules.model_providers.infrastructure.models import ProviderModel
-from flowweave.modules.tasks.application.handlers import handle, record_terminal_failure
-from flowweave.modules.tasks.application.service import (
+from talos.bootstrap.worker import _DELIVERY_TASK_TYPES, TaskWorker
+from talos.modules.cases.application import coordination, feedback, native_tools, service
+from talos.modules.cases.infrastructure.models import CaseExecutionEvent, CaseFeedbackDelivery
+from talos.modules.model_providers.infrastructure.models import ProviderModel
+from talos.modules.tasks.application.handlers import handle, record_terminal_failure
+from talos.modules.tasks.application.service import (
     TaskDeferred,
     claim,
     defer,
@@ -24,12 +25,30 @@ from flowweave.modules.tasks.application.service import (
     recover_expired,
     succeed,
 )
-from flowweave.modules.users.application.security import tenant_bypass, tenant_user
-from flowweave.runtime.base import RuntimeHandle, RuntimeInputReadiness, RuntimeResult
-from flowweave.shared.database import now
-from flowweave.shared.errors import DomainError
-from flowweave.shared.models import BackgroundTask, TaskState
-from flowweave.shared.schemas import CaseSessionConfigWrite, CaseUpdateWrite
+from talos.modules.users.application.security import tenant_bypass, tenant_user
+from talos.runtime.base import RuntimeHandle, RuntimeInputReadiness, RuntimeResult
+from talos.shared.database import now
+from talos.shared.errors import DomainError
+from talos.shared.models import BackgroundTask, TaskState
+from talos.shared.schemas import CaseSessionConfigWrite, CaseUpdateWrite
+
+
+def event_payload(message: str) -> dict:
+    marker = "---FLOWWEAVE_MESSAGE_CONTEXT_V6---\n"
+    assert message.startswith(marker)
+    return json.loads(message[len(marker) :])
+
+
+def test_event_message_is_compact_and_rules_live_in_startup_prompt():
+    rules = coordination._rules()
+    first = coordination._prompt({"name": "场景", "case_id": "c1"}, "w1", "r1")
+    assert "read_case_node_session" not in first and len(first) < len(rules) // 4
+    for rule in (
+        "read_case_node_session",
+        "read_case_material",
+        "保存的会话配置变更供后续轮次使用",
+    ):
+        assert rule in rules
 
 
 @pytest.fixture
@@ -133,16 +152,17 @@ def execute(g, *, expected_wait=None):
 
 def test_execution_source_atomic_batch_and_receipt_replay(feedback_case):
     g = feedback_case
-    first, second = enqueue_event(g), enqueue_event(g, "ATTEMPT_WAITING_INPUT")
+    enqueue_event(g)
+    enqueue_event(g, "ATTEMPT_WAITING_INPUT")
     assert len(deliveries(g)) == 2
     execute(g)
     rows = deliveries(g)
     assert {row.state for row in rows} == {"DELIVERED"}
     assert len({row.batch_id for row in rows}) == len({row.message_event_id for row in rows}) == 1
     assert len(g.posts) == len(g.runs) == 1
-    for source in (first, second):
-        assert str(source.cursor) in g.posts[0][1]
-    assert "read_case_material" in g.posts[0][1]
+    payload = event_payload(g.posts[0][1])
+    assert len(payload["platform_facts"]) == 2
+    assert "read_case_material" not in g.posts[0][1]  # standing rules live in the startup prompt
     execute(g)  # A second member's task consumes the same receipt.
     assert len(g.posts) == len(g.runs) == 1
     assert len(service.get_case(g.db, g.item.id)["feedback_deliveries"]) == 2
@@ -316,7 +336,11 @@ def test_material_and_saved_config_edits_enqueue_once_without_secrets(feedback_c
     }
     execute(g)
     assert "test-provider-key" not in g.posts[0][1]
-    assert "保存的会话配置变更供后续轮次使用" in g.posts[0][1]
+    assert [f["fact_type"] for f in event_payload(g.posts[0][1])["platform_facts"]] == [
+        "MATERIALS_CHANGED",
+        "SESSION_CONFIG_CHANGED",
+    ]
+    assert "保存的会话配置变更供后续轮次使用" not in g.posts[0][1]
     # A tool configuration result is not separately fed back to itself.
     feedback.record_case_change(g.db, g.item, "SESSION_CONFIG_CHANGED")
     g.db.commit()
@@ -590,7 +614,7 @@ def test_feedback_registration_preparation_is_local_and_rejects_revoked_grants(
     flow_case,  # noqa: F811
     monkeypatch,
 ):
-    from flowweave.modules.cases.infrastructure.models import CaseMaterialToolGrant
+    from talos.modules.cases.infrastructure.models import CaseMaterialToolGrant
 
     g = flow_case
     native_tools.prepare_coordinator_tools(g.db, g.entry.id, g.binding)
@@ -610,3 +634,37 @@ def test_feedback_registration_preparation_is_local_and_rejects_revoked_grants(
     g.db.flush()
     with pytest.raises(DomainError):
         native_tools.coordinator_tool_endpoints(g.db, g.binding.id)
+
+
+def test_node_finished_is_held_then_merged_into_gate_evaluated(feedback_case):
+    g = feedback_case
+    g.attempt.state = "END_GATES"
+    # The real frozen shape: a list of policy dicts (enabled may be omitted).
+    g.attempt.gate_policies_json = [
+        {
+            "id": "__platform_output_contract__",
+            "stage": "END",
+            "gate_type": "PLATFORM_OUTPUT_CONTRACT",
+            "enabled": True,
+            "config": {"system_owned": True},
+        },
+        {"id": "author-1", "stage": "END", "gate_type": "PROMPT", "config": {}},
+    ]
+    g.db.commit()
+    enqueue_event(g, "RUNTIME_COMPLETION_PROJECTED")
+    execute(g, expected_wait="NODE_END_GATES_RUNNING")
+    assert g.posts == [] and {row.state for row in deliveries(g)} == {"PENDING"}
+    gate = enqueue_event(g, "GATE_STAGE_FINISHED")
+    g.attempt.state = "WAITING_ACCEPTANCE"
+    g.db.commit()
+    # The first task owns the suppressed fact, so it is retained until its row is terminal.
+    execute(g, expected_wait="CASE_FEEDBACK_BACKLOG")
+    execute(g)
+    rows = deliveries(g)
+    assert len(rows) == 2 and {row.state for row in rows} == {"DELIVERED"}
+    assert len(g.posts) == 1
+    assert str(gate.cursor) in g.posts[0][1]
+    assert "NODE_EXECUTION_FINISHED" not in g.posts[0][1]
+    facts = event_payload(g.posts[0][1])["platform_facts"]
+    assert [fact["fact_type"] for fact in facts] == ["GATE_EVALUATED"]
+    assert facts[0]["node_name"]  # people read the node's name, not an id

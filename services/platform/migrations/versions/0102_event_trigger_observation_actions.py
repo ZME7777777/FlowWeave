@@ -15,7 +15,7 @@ depends_on = None
 
 
 def upgrade() -> None:
-    # Disable every historical trigger that requested a FlowWeave-side
+    # Disable every historical trigger that requested a Talos-side
     # Conversation/Runtime mutation.  Preserve the row for audit, but retire
     # its executable type before tightening the database constraint.
     op.execute(

@@ -7,12 +7,12 @@ from unittest.mock import Mock
 import httpx
 import pytest
 
-from flowweave.modules.catalog.application import market_sources, skill_market
-from flowweave.modules.users.application.security import tenant_user
-from flowweave.modules.users.infrastructure.models import User
-from flowweave.shared.errors import DomainError
-from flowweave.shared.market_schemas import MarketSkillImportWrite, MarketSource
-from flowweave.shared.settings import settings_context
+from talos.modules.catalog.application import market_sources, skill_market
+from talos.modules.users.application.security import tenant_user
+from talos.modules.users.infrastructure.models import User
+from talos.shared.errors import DomainError
+from talos.shared.market_schemas import MarketSkillImportWrite, MarketSource
+from talos.shared.settings import settings_context
 
 
 @pytest.fixture(autouse=True)
@@ -171,7 +171,7 @@ def test_full_skill_directory_frozen_and_provenance_persisted(
     assert published.status_code == 201, published.text
     from sqlalchemy import select
 
-    from flowweave.shared.models import CapabilityImport
+    from talos.shared.models import CapabilityImport
 
     with db_session_factory() as db:
         imported = db.scalar(select(CapabilityImport))

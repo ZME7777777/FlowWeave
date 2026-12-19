@@ -10,20 +10,20 @@ from sqlalchemy import func, select, text
 from test_case_flow_tools import flow_case  # noqa: F401
 from test_case_native_tools import native_case, run_locked_case_probe  # noqa: F401
 
-from flowweave.modules.cases.application import materials, native_tools
-from flowweave.modules.cases.infrastructure.models import (
+from talos.modules.cases.application import materials, native_tools
+from talos.modules.cases.infrastructure.models import (
     CaseArtifactReference,
     CaseMaterialToolGrant,
 )
-from flowweave.modules.orchestration.application import service as orchestration
-from flowweave.modules.runs.infrastructure.models import (
+from talos.modules.orchestration.application import service as orchestration
+from talos.modules.runs.infrastructure.models import (
     CandidateOutputSet,
     NodeAttempt,
     NodeRun,
 )
-from flowweave.modules.users.application.security import tenant_user
-from flowweave.shared.errors import DomainError
-from flowweave.shared.schemas import ArtifactWrite
+from talos.modules.users.application.security import tenant_user
+from talos.shared.errors import DomainError
+from talos.shared.schemas import ArtifactWrite
 
 
 @pytest.fixture
@@ -151,7 +151,7 @@ def test_native_reads_file_chunks_and_standard_url_without_login(material_case):
 
 @pytest.mark.parametrize("change", ["round", "binding", "directory", "terminal", "permission"])
 def test_each_read_revalidates_current_authority(material_case, change):
-    from flowweave.modules.users.infrastructure.models import User
+    from talos.modules.users.infrastructure.models import User
 
     g = material_case
     if change == "round":
@@ -321,7 +321,7 @@ def test_distinct_runtime_container_reads_authorized_standard_content(material_c
     g = material_case
     # Use a fresh governed capability for the separate container's reachable URL.
     g.db.query(CaseMaterialToolGrant).delete()
-    from flowweave.modules.agent_sessions.infrastructure.models import AgentConversationCapability
+    from talos.modules.agent_sessions.infrastructure.models import AgentConversationCapability
 
     g.db.query(AgentConversationCapability).filter_by(
         binding_id=g.binding.id, capability_key=native_tools.MATERIALS.server_name

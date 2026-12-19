@@ -16,17 +16,17 @@ import httpx
 import pytest
 from pydantic import SecretStr
 
-from flowweave.bootstrap.settings import Settings
-from flowweave.runtime.base import RuntimeHandle
-from flowweave.runtime.child_contract import V3_ARCHIVE_SHA256, V3_SOURCE_COMMIT
-from flowweave.runtime.child_creation import NativeChildLaunchRequest, verify_child_configuration
-from flowweave.runtime.child_governance import (
+from talos.bootstrap.settings import Settings
+from talos.runtime.base import RuntimeHandle
+from talos.runtime.child_contract import V3_ARCHIVE_SHA256, V3_SOURCE_COMMIT
+from talos.runtime.child_creation import NativeChildLaunchRequest, verify_child_configuration
+from talos.runtime.child_governance import (
     NativeChildPreparationOverrides,
     NativeChildStaticSecret,
 )
-from flowweave.runtime.child_governance_contract import V4_SOURCE_COMMIT
-from flowweave.runtime.openhands import OpenHandsRuntime
-from flowweave.shared.errors import DomainError
+from talos.runtime.child_governance_contract import V4_SOURCE_COMMIT
+from talos.runtime.openhands import OpenHandsRuntime
+from talos.shared.errors import DomainError
 
 
 @pytest.mark.parametrize("profile", ["OH_FW_V3", "OH_FW_V4"])

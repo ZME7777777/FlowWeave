@@ -15,7 +15,7 @@ depends_on = None
 
 
 def upgrade() -> None:
-    # Existing Event Services may have been created before FlowWeave forced
+    # Existing Event Services may have been created before Talos forced
     # stream=True. OpenHands cannot report or retrofit their token callback, so
     # keep them fail-closed until they are migrated through a native fork.
     with op.batch_alter_table("agent_conversation_bindings") as batch:

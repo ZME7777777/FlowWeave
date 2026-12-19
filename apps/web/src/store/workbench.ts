@@ -2,9 +2,9 @@ import { create } from 'zustand';
 import { createJSONStorage, persist, type StateStorage } from 'zustand/middleware';
 import type { ViewName } from '../types';
 
-const STORAGE_KEY = 'flowweave-workbench';
+const STORAGE_KEY = 'talos-workbench';
 const STORAGE_VERSION = 4;
-const VIEWS = new Set<ViewName>(['nodes', 'capabilities', 'environments', 'credentials', 'models', 'ldap-users', 'conversation-management', 'flows', 'runs', 'cases', 'schedules', 'workbench', 'agent-workbench']);
+const VIEWS = new Set<ViewName>(['response-spaces','nodes', 'capabilities', 'environments', 'credentials', 'models', 'personal-assistant', 'model-capabilities', 'ldap-users', 'conversation-management', 'flows', 'runs', 'cases', 'schedules', 'workbench', 'agent-workbench']);
 
 interface RunDirectoryState {
   selectedFlowId?: string;
@@ -14,6 +14,7 @@ interface RunDirectoryState {
   recordFilter: 'ALL' | 'MANUAL' | 'AUTOMATIC';
   recordSearch: string;
   selectedRecordKeys: string[];
+  selectedRunIds: string[];
 }
 
 interface WorkbenchState {
@@ -86,12 +87,13 @@ export const useWorkbenchStore = create<WorkbenchState>()(
         recordFilter: 'ALL',
         recordSearch: '',
         selectedRecordKeys: [],
+        selectedRunIds: [],
       },
       focusRunDirectory: (flowId, runId) => set(state => ({
         view: 'runs', pendingRunDirectoryFocusId: runId,
         runDirectory: { ...state.runDirectory, selectedFlowId: flowId, selectedRunId: runId,
           expandedFlowIds: [...new Set([...state.runDirectory.expandedFlowIds, flowId])],
-          recordFilter: 'ALL', recordSearch: '', selectedRecordKeys: [] },
+          recordFilter: 'ALL', recordSearch: '', selectedRecordKeys: [], selectedRunIds: [] },
       })),
       clearRunDirectoryFocus: runId => set(state => state.pendingRunDirectoryFocusId === runId ? { pendingRunDirectoryFocusId: undefined } : {}),
       setView: view => set({ view }),

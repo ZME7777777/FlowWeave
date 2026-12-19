@@ -25,15 +25,15 @@ def check():
     from sqlalchemy.exc import OperationalError
     from sqlalchemy.exc import TimeoutError as PoolTimeout
 
-    from flowweave.bootstrap.settings import Settings
-    from flowweave.modules.environments.application.service import lock_referenceable_version
-    from flowweave.modules.environments.infrastructure.models import (
+    from talos.bootstrap.settings import Settings
+    from talos.modules.environments.application.service import lock_referenceable_version
+    from talos.modules.environments.infrastructure.models import (
         EnvironmentVersion,
         TerminalEnvironment,
     )
-    from flowweave.shared.errors import DomainError
-    from flowweave.shared.http import run_blocking, run_blocking_control
-    from flowweave.shared.infrastructure.database import Database
+    from talos.shared.errors import DomainError
+    from talos.shared.http import run_blocking, run_blocking_control
+    from talos.shared.infrastructure.database import Database
 
     url = os.environ["TEST_DATABASE_URL"]
     require(
@@ -154,8 +154,8 @@ def check():
         }
 
         async def lanes():
-            from flowweave.modules.tasks.application.service import claim
-            from flowweave.modules.users.application.security import tenant_bypass
+            from talos.modules.tasks.application.service import claim
+            from talos.modules.users.application.security import tenant_bypass
 
             held_async = [await database.engine.connect() for _ in range(2)]
             try:

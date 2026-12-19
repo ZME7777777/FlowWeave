@@ -5,7 +5,7 @@ const settings = ['environments', 'credentials', 'models', 'ldap-users'];
 const labels = ['终端环境', '认证管理', '供应商配置', '用户管理'];
 async function setup(page: Page, seed = true) {
   await page.addInitScript(({ userId, views, seed }) => {
-    if (seed && !sessionStorage.getItem(`flowweave.context-tabs.v2:${userId}`)) sessionStorage.setItem(`flowweave.context-tabs.v2:${userId}`, JSON.stringify([...views].reverse().map(view => ({ kind: 'settings', view }))));
+    if (seed && !sessionStorage.getItem(`talos.context-tabs.v2:${userId}`)) sessionStorage.setItem(`talos.context-tabs.v2:${userId}`, JSON.stringify([...views].reverse().map(view => ({ kind: 'settings', view }))));
   }, { userId: user.id, views: settings, seed });
   await page.route('**/api/v1/**', route => {
     const path = new URL(route.request().url()).pathname;
@@ -143,11 +143,11 @@ test('fixed navigation collapsed preference persists in localStorage across relo
   await page.setViewportSize({ width: 1440, height: 900 });
   await setup(page);
   await page.getByRole('button', { name: '收起固定导航' }).click();
-  await expect.poll(() => page.evaluate(id => localStorage.getItem(`flowweave.topbar.fixed-collapsed.v1:${id}`), user.id)).toBe('true');
+  await expect.poll(() => page.evaluate(id => localStorage.getItem(`talos.topbar.fixed-collapsed.v1:${id}`), user.id)).toBe('true');
   await page.reload();
   await expect(page.getByRole('button', { name: '展开固定导航' })).toBeVisible();
   await page.getByRole('button', { name: '展开固定导航' }).click();
-  await expect.poll(() => page.evaluate(id => localStorage.getItem(`flowweave.topbar.fixed-collapsed.v1:${id}`), user.id)).toBe('false');
+  await expect.poll(() => page.evaluate(id => localStorage.getItem(`talos.topbar.fixed-collapsed.v1:${id}`), user.id)).toBe('false');
   await page.reload();
   await expect(page.getByRole('button', { name: '收起固定导航' })).toBeVisible();
 });

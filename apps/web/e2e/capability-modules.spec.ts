@@ -464,7 +464,7 @@ test('platform-managed MCP stays governance-visible, read-only, and testable', a
   const builtin = {
     id: 'builtin-mcp-version', lineage_id: 'builtin-mcp-lineage', revision_number: 2, is_latest: true,
     capability_type: 'MCP', capability_key: 'flowweave-reference-history', description: '平台按会话引用自动装配',
-    version: '2', filename: 'flowweave-history.json', content_hash: 'a'.repeat(64), byte_size: 221,
+    version: '2', filename: 'talos-history.json', content_hash: 'a'.repeat(64), byte_size: 221,
     import_id: 'builtin-import', created_at: '2026-10-23T11:41:25Z', reference_count: 0, is_builtin: true,
     document: {}, dependencies: {}, dependency_build_state: 'NOT_REQUIRED', dependency_build_error: null,
   };

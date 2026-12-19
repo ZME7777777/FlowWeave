@@ -3,13 +3,14 @@ export { CapabilityManager } from './CapabilityManager';
 import { AgentSessionGatewayContext, AgentSessionHostContext, useAgentSessionGateway, useAgentSessionHost } from './agent-session-context';
 import './session-configuration-layout.css';
 import { ViewportPopover } from '../ViewportPopover';
-import { HighlightedDiffCode, SharedSplitDiff, DiffChangeNavigation } from '../FileDiff';
-import { filePreviewLanguage, highlightedCode, splitDiffRows, diffChangeStartIndexes, gitDiffLines, type GitDiffLine, type SplitDiffRow, diffInlineRanges } from '../fileDiffModel';
+import { HighlightedDiffCode, SharedSplitDiff, DiffChangeNavigation, VirtualUnifiedDiff } from '../FileDiff';
+import { filePreviewLanguage, highlightedCode, splitDiffRows, diffChangeStartIndexes, gitDiffLines, gitDiffIsLineEndingOnly, type GitDiffLine, type SplitDiffRow, diffInlineRanges, splitDiffMarks } from '../fileDiffModel';
+import { attachTerminalInteraction } from '../terminalInteraction';
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal as XTerm } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
-import { type InfiniteData, useQueries, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronsDownUp, ChevronsUpDown, Archive, Unlink, Pause, ArrowLeft, ChevronLeft, Minus, ArrowRight, ArrowUp, Bell, Bot, Boxes, CalendarClock, Check, ChevronDown, ChevronRight, CircleAlert, CircleDot, Copy, CornerDownRight, Download, Ellipsis, Eye, EyeOff, FileCode2, FileText, Folder, FolderOpen, FolderPlus, Gauge, GitBranch, Globe2, GripVertical, Home, ImageIcon, Link2, ListRestart, LoaderCircle, LocateFixed, Maximize, Maximize2, Minimize, Minimize2, MessageCirclePlus, MessagesSquare, MessageSquareText, MonitorCog, MonitorOff, PanelRight, PanelRightOpen, Pencil, Pin, PinOff, Play, Plus, Quote, RefreshCw, Search, Send, Settings, ShieldAlert, Square, SquarePlus, SquareTerminal, Trash2, X, Target } from 'lucide-react';
+import { type InfiniteData, skipToken, useQueries, useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ChevronsDownUp, ChevronsUpDown, Archive, ArchiveRestore, Unlink, Pause, ArrowLeft, ChevronLeft, Minus, ArrowRight, ArrowUp, Bell, Bot, Boxes, CalendarClock, Check, ChevronDown, ChevronRight, CircleAlert, CircleDot, Copy, CornerDownRight, Download, Ellipsis, Eye, EyeOff, FileCode2, FileInput, FileOutput, FileText, Folder, FolderOpen, FolderPlus, Gauge, GitBranch, Globe2, GripVertical, Home, ImageIcon, Link2, ListRestart, LoaderCircle, LocateFixed, Maximize, Maximize2, Minimize, Minimize2, MessageCirclePlus, MessagesSquare, MessageSquareText, MonitorCog, MonitorOff, Orbit, PanelRight, PanelRightOpen, Pencil, Pin, PinOff, Play, Plus, Quote, RefreshCw, Search, Send, Settings, ShieldAlert, Square, SquarePlus, SquareTerminal, Trash2, X, Target } from 'lucide-react';
 import { isValidElement, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentPropsWithoutRef, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type WheelEvent as ReactWheelEvent } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import ReactMarkdown from 'react-markdown';
@@ -17,6 +18,8 @@ import { ComposerModelMenu } from './ComposerModelMenu';
 import { ConversationContextUsage } from './ConversationContextUsage';
 import { ConversationErrorNotice } from './ConversationErrorNotice';
 import { InConversationSearch, type InConversationSearchHit } from './InConversationSearch';
+import { SearchPullIndicator } from './SearchPullIndicator';
+import { SEARCH_PULL_DISTANCE, SEARCH_PULL_THRESHOLD, searchPullDelta } from './searchPullMotion';
 import { AgentComposerInput, type ComposerSuggestion } from './AgentComposerInput';
 import { AgentWorkspaceSettings } from './AgentWorkspaceSettings';
 import { WorkspaceGitBranchMenu } from './WorkspaceGitBranchMenu';
@@ -32,7 +35,7 @@ import { agentWorkspaceSessionHost, type AgentSessionHost } from './session-host
 import { clearSidebarDraft, SidebarConversationPane, type SidebarConversationDraft } from './SidebarConversationPane';
 import { clearConversationSnapshots, getAgentSessionCacheIdentity, readConversationContextSnapshot, writeConversationContextSnapshot } from './conversation-cache';
 import { ConversationSurface, ConversationReferencePreview, OpenQuestionContext, ConversationTaskPlan, goalRoundDurations, type ConversationHistoryPrepend, type ConversationReference, type ConversationScrollSnapshot, type ConversationSearchLocation, type ModelRetryStatus } from '../ConversationSurface';
-import { isOpenHandsAgentReply, isOpenHandsConversationInterrupt, isOpenHandsConversationTerminalError, isOpenHandsEmptyResponseRecovery, orderOpenHandsConversationEvents, projectFlowWeaveMessageContext, projectHistoricalAgentReplies, userMessagePreviewContent } from '../conversationEvents';
+import { isOpenHandsAgentReply, isOpenHandsConversationInterrupt, isOpenHandsConversationTerminalError, isOpenHandsEmptyResponseRecovery, orderOpenHandsConversationEvents, projectTalosMessageContext, projectHistoricalAgentReplies, userMessagePreviewContent } from '../conversationEvents';
 import { workspaceMarkdownFileHref, workspaceMarkdownLinkPath, workspaceMarkdownImagePath, workspaceFileApiPath } from './workspace-file-links';
 import { ConversationDeletionPanel } from './ConversationDeletionPanel';
 import { ChildConversationPane } from './ChildConversationPane';
@@ -56,20 +59,22 @@ import '../../pages/agent-workbench-layout.css';
 
 const ACTIVE_EVENT_RECOVERY_INTERVAL_MS = 4_000;
 const ACTIVE_EVENT_LATEST_RECHECK_INTERVAL_MS = 30_000;
-const FLOWWEAVE_RECONNECT_MAX_ATTEMPTS = 3;
-const FLOWWEAVE_RECONNECT_OBSERVATION_MS = 5_000;
+const TALOS_RECONNECT_MAX_ATTEMPTS = 3;
+const TALOS_RECONNECT_OBSERVATION_MS = 5_000;
 const INPUT_READINESS_MIN_REQUEST_INTERVAL_MS = 2_000;
 const PAUSE_CONFIRMATION_RETRY_INTERVAL_MS = 500;
 const SUBMISSION_EVENT_CONFIRMATION_TIMEOUT_MS = 60_000;
 const SUBMISSION_EVENT_CONFIRMATION_RETRY_WINDOW_MS = 5_000;
 const SUBMISSION_EVENT_CONFIRMATION_RETRY_INTERVAL_MS = 250;
+const SUBMISSION_STATUS_POLL_INTERVAL_MS = 3_000;
+const SUBMISSION_STATUS_MAX_POLLS = 20;
 const CONVERSATION_HYDRATION_SELECTION_DELAY_MS = 120;
 const HYDRATION_UI_DEADLINE_MS = 12_000;
 const MAX_UNAVAILABLE_HYDRATION_RETRIES = 2;
 const BACKGROUND_HYDRATION_PREFETCH_DELAY_MS = 250;
 const BACKGROUND_HYDRATION_PREFETCH_LIMIT = 1;
 const EMPTY_TASK_CONTROL: RuntimeTaskControlSnapshot[] = [];
-const DISMISSED_QUESTIONS_KEY = 'flowweave.dismissedQuestions';
+const DISMISSED_QUESTIONS_KEY = 'talos.dismissedQuestions';
 let dismissedQuestionIds: string[] = [];
 try { dismissedQuestionIds = JSON.parse(localStorage.getItem(DISMISSED_QUESTIONS_KEY) ?? '[]') as string[]; } catch { dismissedQuestionIds = []; }
 const dismissedQuestionListeners = new Set<() => void>();
@@ -111,7 +116,7 @@ const HISTORY_RETRY_BASE_DELAY_MS = 1_500;
 const CONTEXT_REFRESH_MIN_INTERVAL_MS = 60_000;
 const WORKSPACE_PATH_COPIED_DURATION_MS = 1_500;
 const ESC_PAUSE_CONFIRMATION_DURATION_MS = 1_500;
-const SESSION_PERFORMANCE_MARK_PREFIX = 'flowweave.agent-session.';
+const SESSION_PERFORMANCE_MARK_PREFIX = 'talos.agent-session.';
 // These are the frozen OpenHands/LiteLLM request settings applied by the
 // Runtime payload. They govern each model request made while a Task runs;
 // they are not a wall-clock deadline for the whole child task.
@@ -120,7 +125,7 @@ const MODEL_REQUEST_MAX_RETRIES = 3;
 type StreamStatus = 'connecting' | 'live' | 'recovering' | 'disabled';
 type TurnState = 'idle' | 'running' | 'pausing' | 'paused' | 'resuming' | 'reconnecting';
 type ComposerControlMode = 'idle' | 'running' | 'pausing' | 'paused' | 'resuming' | 'reconnecting' | 'rewriting' | 'reconciling' | 'read-only' | 'condensing';
-type FlowWeaveReconnect = {
+type TalosReconnect = {
   bindingId: string;
   errorEventId: string;
   attempt: number;
@@ -171,6 +176,23 @@ interface QueuedMessage {
   requiresRetry?: boolean;
   createdAt?: number;
 }
+
+function queuedMessageContextSummary(message: QueuedMessage): string {
+  const conversationAnnotations = message.annotations.filter(annotation => annotation.anchor_kind === 'CONVERSATION_TEXT').length;
+  const conversationReferences = message.references.length + conversationAnnotations;
+  const workspaceReferences = message.workspaceReferences?.length ?? 0;
+  const fileAnnotations = message.annotations.length - conversationAnnotations;
+  const images = message.items.filter(item => item.mime_type.startsWith('image/')).length;
+  const files = message.items.length - images;
+  return [
+    conversationReferences ? `会话引用 ${conversationReferences} 条` : '',
+    workspaceReferences ? `工作区引用 ${workspaceReferences} 条` : '',
+    fileAnnotations ? `文件片段引用 ${fileAnnotations} 条` : '',
+    images ? `图片附件 ${images} 个` : '',
+    files ? `文件附件 ${files} 个` : '',
+  ].filter(Boolean).join(' · ');
+}
+
 type FileSelection = NonNullable<AgentWorkspaceReference['selection']>;
 
 function annotationFileSelection(annotation: AgentConversationAnnotation): { path: string; selection: FileSelection } | undefined {
@@ -382,8 +404,10 @@ interface ScopedConversationEvent {
 interface ConversationSource {
   id: string;
   kind: 'url' | 'file' | 'image';
+  origin: 'input' | 'output';
   label: string;
   url?: string;
+  workspacePath?: string;
   attachment?: AgentAttachment;
   pending?: boolean;
 }
@@ -638,7 +662,7 @@ function RuntimeTaskRecord({ task, definitions, sessionStopped }: {
       <header><div><span className="eyebrow">SUBAGENT</span><h2>{task.subagentType}</h2><p>{runtimeTaskStatus(task, sessionStopped)}{task.taskId ? ` · ${task.taskId}` : ''}</p></div></header>
       <section><h3>本次任务</h3><dl><dt>状态</dt><dd className={`agent-subagent-status ${runtimeTaskIsActive(task, sessionStopped) ? 'running' : task.status === 'COMPLETED' ? 'completed' : 'error'}`}>{runtimeTaskStatus(task, sessionStopped)}</dd><dt>任务说明</dt><dd>{task.description || 'OpenHands 未提供任务摘要。'}</dd><dt>子智能体类型</dt><dd><code>{task.subagentType}</code></dd><dt>模型请求策略</dt><dd>单次最长 {MODEL_REQUEST_TIMEOUT_SECONDS} 秒；单次调用最多 {MODEL_REQUEST_MAX_RETRIES} 次总尝试</dd><dt>子任务墙钟耗时</dt><dd title="从正式 TaskAction 到当前时间或正式 TaskObservation（或所属主会话的正式错误）的经过时间；包含模型调用、重试等待和工具执行。">{elapsedLabel}</dd>{task.startedAt && <><dt>开始时间</dt><dd>{new Date(task.startedAt).toLocaleString('zh-CN')}</dd></>}{task.finishedAt && <><dt>结束时间</dt><dd>{new Date(task.finishedAt).toLocaleString('zh-CN')}</dd></>}{task.parentTerminal?.at && <><dt>主会话异常时间</dt><dd>{new Date(task.parentTerminal.at).toLocaleString('zh-CN')}</dd></>}{task.lastEventType && <><dt>最近事件</dt><dd>{task.lastEventType}{task.lastEventAt ? ` · ${new Date(task.lastEventAt).toLocaleString('zh-CN')}` : ''}</dd></>}{task.lastEventSummary && <><dt>最近事件摘要</dt><dd>{task.lastEventSummary}</dd></>}{task.control && <><dt>平台处理</dt><dd>{task.control.control_state}{task.control.updated_at ? ` · ${new Date(task.control.updated_at).toLocaleString('zh-CN')}` : ''}</dd>{task.control.deadline_at && <><dt>观察截止</dt><dd>{new Date(task.control.deadline_at).toLocaleString('zh-CN')}</dd></>}{task.control.last_error && <><dt>处理错误</dt><dd>{task.control.last_error}</dd></>}</>}</dl><p className="agent-subagent-note">OpenHands 当前只发布 Task 的开始、结果和终态错误；模型重试由同一次调用内部真实上报，不追加用户消息，也不会由前端计时猜测次数。{task.parentTerminal && ' 主会话已正式异常结束，但 OpenHands 未发布这个子任务的结果，因此不会把它伪装成子任务失败。'}</p></section>
       {usage && <section><h3>用量</h3><dl><dt>模型</dt><dd><code>{usage.model_name}</code></dd><dt>累计 Token</dt><dd>{(usage.prompt_tokens + usage.completion_tokens + usage.cache_read_tokens + usage.cache_write_tokens + usage.reasoning_tokens).toLocaleString('zh-CN')}</dd><dt>输入 / 输出</dt><dd>{usage.prompt_tokens.toLocaleString('zh-CN')} / {usage.completion_tokens.toLocaleString('zh-CN')}</dd><dt>推理 Token</dt><dd>{usage.reasoning_tokens.toLocaleString('zh-CN')}</dd><dt>缓存读 / 写</dt><dd>{usage.cache_read_tokens.toLocaleString('zh-CN')} / {usage.cache_write_tokens.toLocaleString('zh-CN')}</dd><dt>当前轮 Token</dt><dd>{usage.per_turn_tokens.toLocaleString('zh-CN')}</dd><dt>上下文窗口</dt><dd>{usage.context_window.toLocaleString('zh-CN')}</dd><dt>累计费用</dt><dd>${usage.accumulated_cost.toFixed(6)}</dd></dl></section>}
-      <section><h3>子智能体定义</h3>{nativeDefinition ? <p className="agent-subagent-note">这是 OpenHands 原生 <code>{task.subagentType}</code> 类型。当前正式事件未携带可版本化的 FlowWeave Agent Definition，因此不会把它伪装成自定义定义。</p> : <><p>{definition.description || '已发布的 FlowWeave Agent Definition。'}</p><dl><dt>已发布版本</dt><dd>{definition.version}</dd><dt>内容摘要</dt><dd><code>{definition.content_hash.slice(0, 16)}</code></dd>{tools.length > 0 && <><dt>允许工具</dt><dd>{tools.join('、')}</dd></>}{skills.length > 0 && <><dt>技能</dt><dd>{skills.join('、')}</dd></>}</dl><p className="agent-subagent-note">此处展示当前可读取的已发布定义。会话运行时使用的定义版本由 OpenHands 创建请求冻结，事件未提供版本 ID 时不据此声称两者相同。</p></>}</section>
+      <section><h3>子智能体定义</h3>{nativeDefinition ? <p className="agent-subagent-note">这是 OpenHands 原生 <code>{task.subagentType}</code> 类型。当前正式事件未携带可版本化的 Talos Agent Definition，因此不会把它伪装成自定义定义。</p> : <><p>{definition.description || '已发布的 Talos Agent Definition。'}</p><dl><dt>已发布版本</dt><dd>{definition.version}</dd><dt>内容摘要</dt><dd><code>{definition.content_hash.slice(0, 16)}</code></dd>{tools.length > 0 && <><dt>允许工具</dt><dd>{tools.join('、')}</dd></>}{skills.length > 0 && <><dt>技能</dt><dd>{skills.join('、')}</dd></>}</dl><p className="agent-subagent-note">此处展示当前可读取的已发布定义。会话运行时使用的定义版本由 OpenHands 创建请求冻结，事件未提供版本 ID 时不据此声称两者相同。</p></>}</section>
       {outcome && <section><h3>执行结果</h3><pre>{outcome}</pre></section>}
     </section>
 }
@@ -680,10 +704,15 @@ interface WorkspaceConversationGroupProps {
   onDelete?: () => void;
   restoredConversationCount?: number;
   onRestoredConversationsVisible?: () => void;
+  onOpenWorkspaceTools?: () => void;
 }
 
 function sessionQueryKey(host: AgentSessionHost, resource: string, ...identifiers: Array<string | undefined>) {
   return host.queryKey(resource, ...identifiers);
+}
+
+function childConversationsQueryKey(host: AgentSessionHost, workspaceId: string, parentId?: string, userId = getAgentSessionCacheIdentity()) {
+  return sessionQueryKey(host, 'children', workspaceId, parentId, userId);
 }
 
 function isMissingConversationError(error: unknown): error is ApiError {
@@ -748,8 +777,10 @@ function readSidebarCollapsePreferences(storageKey: string | undefined): Sidebar
   }
 }
 
-function WorkspaceConversationGroup({ groupId, label, children, conversationCount, hasMore = false, loadingMore = false, onLoadMore, draggable = false, dragging = false, dropPosition, onPointerDragStart, collapsed = false, onCollapsedChange, canCreateConversation = false, onCreateConversation, onConfigureSession, onEdit, onArchive, onDetach, onDelete, restoredConversationCount = 0, onRestoredConversationsVisible, revealConversationIndex, onRevealConversation }: WorkspaceConversationGroupProps & { revealConversationIndex?: number; onRevealConversation?: () => void }) {
+function WorkspaceConversationGroup({ groupId, label, children, conversationCount, hasMore = false, loadingMore = false, onLoadMore, draggable = false, dragging = false, dropPosition, onPointerDragStart, collapsed = false, onCollapsedChange, canCreateConversation = false, onCreateConversation, onConfigureSession, onEdit, onArchive, onDetach, onDelete, restoredConversationCount = 0, onRestoredConversationsVisible, revealConversationIndex, selectedConversationIndex, onRevealConversation, onOpenWorkspaceTools }: WorkspaceConversationGroupProps & { revealConversationIndex?: number; selectedConversationIndex?: number; onRevealConversation?: () => void }) {
   const [visibleCount, setVisibleCount] = useState(3);
+  const collapseClickTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(collapseClickTimer.current), []);
   const [actionsOpen, setActionsOpen] = useState(false);
   const actionsRef = useRef<HTMLDivElement>(null);
   const actionsMenuRef = useRef<HTMLDivElement>(null);
@@ -785,6 +816,10 @@ function WorkspaceConversationGroup({ groupId, label, children, conversationCoun
     if (collapsed) onCollapsedChange?.(false);
     setVisibleCount(current => Math.max(current, revealConversationIndex + 1));
   }, [collapsed, onCollapsedChange, revealConversationIndex]);
+  useEffect(() => {
+    if (collapsed || selectedConversationIndex === undefined) return;
+    setVisibleCount(current => Math.max(current, selectedConversationIndex + 1));
+  }, [collapsed, selectedConversationIndex]);
   useLayoutEffect(() => {
     if (revealConversationIndex === undefined || collapsed || visibleCount <= revealConversationIndex) return;
     onRevealConversation?.();
@@ -802,6 +837,7 @@ function WorkspaceConversationGroup({ groupId, label, children, conversationCoun
 
   const toggleCollapsed = () => {
     if (!collapsed) setVisibleCount(3);
+    else if (selectedConversationIndex !== undefined) setVisibleCount(current => Math.max(current, selectedConversationIndex + 1));
     onCollapsedChange?.(!collapsed);
   };
   const toggleLabel = `${collapsed ? '展开' : '收起'}工作区 ${label}`;
@@ -815,7 +851,11 @@ function WorkspaceConversationGroup({ groupId, label, children, conversationCoun
   </ViewportPopover>;
   return <section data-workspace-group-id={groupId} data-work-directory-id={draggable ? groupId : undefined} className={`agent-workspace-group${collapsed ? ' collapsed' : ''}${dragging ? ' dragging' : ''}${dropPosition ? ` drop-${dropPosition}` : ''}`}>
     <header onPointerDown={draggable ? onPointerDragStart : undefined}>
-      <button type="button" className="agent-workspace-group-toggle" aria-label={toggleLabel} aria-expanded={!collapsed} aria-controls={contentId} onClick={toggleCollapsed}>
+      <button type="button" className="agent-workspace-group-toggle" aria-label={toggleLabel} aria-expanded={!collapsed} aria-controls={contentId} onClick={event => {
+        clearTimeout(collapseClickTimer.current);
+        if (!onOpenWorkspaceTools || event.detail === 0) { toggleCollapsed(); return; }
+        if (event.detail === 1) collapseClickTimer.current = setTimeout(toggleCollapsed, 350);
+      }} onDoubleClick={() => { clearTimeout(collapseClickTimer.current); onOpenWorkspaceTools?.(); }} title={onOpenWorkspaceTools ? `双击打开 ${label} 的文件和终端` : undefined}>
         <Folder size={14}/><span>{label}</span>
       </button>
       {(hasOverflowActions || onCreateConversation) && <div ref={actionsRef} className="agent-workspace-group-actions" onPointerDown={event => event.stopPropagation()}>
@@ -840,7 +880,8 @@ function conversationSearchSnippet(content: string, query: string): string {
   return (start ? '…' : '') + text.slice(start, end) + (end < text.length ? '…' : '');
 }
 
-function ConversationSearchDialog({ search, hits, hasMore, workDirectories, rootLabel, onClose, onSubmit, onLoadMore, submitting, loadingMore, onOpenHit }: {
+function ConversationSearchDialog({ search, hits, hasMore, workDirectories, rootLabel, onClose, onSubmit, onLoadMore, submitting, loadingMore, error, onOpenHit }: {
+  error?: string;
   search?: AgentConversationSearch;
   hits: AgentConversationSearch['hits'];
   hasMore: boolean;
@@ -854,6 +895,130 @@ function ConversationSearchDialog({ search, hits, hasMore, workDirectories, root
   onOpenHit: (bindingId: string, eventId: string) => void;
 }) {
   const [query, setQuery] = useState(search?.query ?? '');
+  const [pullProgress, setPullProgress] = useState(0);
+  const pullAmount = useRef(0);
+  const lastPullInput = useRef<number | undefined>(undefined);
+  const pullTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const touchPosition = useRef<number | undefined>(undefined);
+  const pointerPosition = useRef<number | undefined>(undefined);
+  const loadMoreRef = useRef(onLoadMore);
+  const pullLocked = useRef(false);
+  const resultsElement = useRef<HTMLDivElement>(null);
+  const pageAnchor = useRef<{ top: number; count: number } | undefined>(undefined);
+  const requestNextPage = () => {
+    const element = resultsElement.current;
+    if (!element || pullLocked.current) return;
+    const region = element.querySelector<HTMLElement>('.search-pull-more');
+    pageAnchor.current = {
+      top: Math.max(0, element.scrollHeight - (region?.offsetHeight ?? 0) - element.clientHeight),
+      count: hits?.length ?? 0,
+    };
+    pullLocked.current = true;
+    pullAmount.current = 0;
+    animatedPullRef.current = 0;
+    setPullProgress(0);
+    setAnimatedPull(0);
+    loadMoreRef.current();
+  };
+  const mouseHeld = useRef(false);
+  const finishPullRef = useRef<() => void>(() => undefined);
+  const pullInputRef = useRef<(element: HTMLElement, delta: number) => void>(() => undefined);
+  useEffect(() => {
+    const element = resultsElement.current;
+    if (!element) return;
+    // React delegates wheel/touchmove as passive listeners. Cancellation must
+    // happen here before native scrolling competes with the pull's bottom pin.
+    const wheel = (event: WheelEvent) => {
+      const atBottom = element.scrollHeight - element.clientHeight - element.scrollTop <= 2;
+      if (pullAmount.current > 0 || animatedPullRef.current > 0.001 || (event.deltaY > 0 && atBottom)) event.preventDefault();
+      pullInputRef.current(element, event.deltaY);
+    };
+    const move = (event: TouchEvent) => {
+      const position = event.touches[0]?.clientY;
+      if (position === undefined || touchPosition.current === undefined) return;
+      const delta = touchPosition.current - position;
+      const atBottom = element.scrollHeight - element.clientHeight - element.scrollTop <= 2;
+      if (pullAmount.current > 0 || animatedPullRef.current > 0.001 || (delta > 0 && atBottom)) event.preventDefault();
+      pullInputRef.current(element, delta);
+      touchPosition.current = position;
+    };
+    element.addEventListener('wheel', wheel, { passive: false });
+    element.addEventListener('touchmove', move, { passive: false });
+    return () => { element.removeEventListener('wheel', wheel); element.removeEventListener('touchmove', move); };
+  }, []);
+  useEffect(() => {
+    const down = () => { mouseHeld.current = true; if (pullTimer.current) clearTimeout(pullTimer.current); };
+    const up = () => { mouseHeld.current = false; pointerPosition.current = undefined; finishPullRef.current(); };
+    const cancel = () => { mouseHeld.current = false; pointerPosition.current = undefined; pullAmount.current = 0; setPullProgress(0); if (pullTimer.current) clearTimeout(pullTimer.current); };
+    window.addEventListener('pointerdown', down);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('blur', cancel);
+    return () => { window.removeEventListener('pointerdown', down); window.removeEventListener('pointerup', up); window.removeEventListener('blur', cancel); };
+  }, []);
+  const [animatedPull, setAnimatedPull] = useState(0);
+  const animatedPullRef = useRef(0);
+  useEffect(() => {
+    let frame = 0;
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let previous = performance.now();
+    const animate = (now: number) => {
+      const tracking = touchPosition.current !== undefined || pointerPosition.current !== undefined;
+      const step = reduced || tracking ? 1 : 1 - Math.exp(-Math.min(64, now - previous) / 45);
+      previous = now;
+      const next = animatedPullRef.current + (pullProgress - animatedPullRef.current) * step;
+      animatedPullRef.current = Math.abs(next - pullProgress) < 0.001 ? pullProgress : next;
+      setAnimatedPull(animatedPullRef.current);
+      if (animatedPullRef.current !== pullProgress) frame = requestAnimationFrame(animate);
+    };
+    frame = requestAnimationFrame(animate);
+    return () => cancelAnimationFrame(frame);
+  }, [pullProgress]);
+  useLayoutEffect(() => {
+    const element = resultsElement.current;
+    if (!element) return;
+    if (pageAnchor.current) {
+      const anchor = pageAnchor.current;
+      if (element.scrollTop !== anchor.top) element.scrollTop = anchor.top;
+      if (!loadingMore && ((hits?.length ?? 0) !== anchor.count || error || !hasMore)) pageAnchor.current = undefined;
+      return;
+    }
+    if (loadingMore || pullLocked.current) return;
+    const target = Math.max(0, element.scrollHeight - element.clientHeight);
+    if (element.scrollTop !== target && (pullAmount.current > 0 || animatedPull > 0)) element.scrollTop = target;
+  }, [animatedPull, loadingMore, hits?.length, error, hasMore]);
+  loadMoreRef.current = onLoadMore;
+  useEffect(() => {
+    if (!loadingMore) {
+      pullLocked.current = false;
+      pullAmount.current = 0;
+      setPullProgress(0);
+    }
+  }, [loadingMore]);
+  useEffect(() => () => { if (pullTimer.current) clearTimeout(pullTimer.current); }, []);
+  const pullResults = (element: HTMLElement, delta: number) => {
+    if (!hasMore || loadingMore || pullLocked.current || delta === 0) return;
+    if (delta > 0 && pullAmount.current === 0 && element.scrollHeight - element.clientHeight - element.scrollTop > 2) return;
+    const now = performance.now();
+    const elapsed = lastPullInput.current === undefined ? 16 : Math.min(80, now - lastPullInput.current);
+    lastPullInput.current = now;
+    pullAmount.current = Math.max(0, Math.min(SEARCH_PULL_DISTANCE, pullAmount.current + searchPullDelta(delta, elapsed)));
+    setPullProgress(pullAmount.current / SEARCH_PULL_DISTANCE);
+    if (pullTimer.current) clearTimeout(pullTimer.current);
+    if (touchPosition.current !== undefined || pointerPosition.current !== undefined || mouseHeld.current) return;
+    pullTimer.current = setTimeout(() => finishPull(), 420);
+  };
+  const finishPull = () => {
+    lastPullInput.current = undefined;
+    if (pullTimer.current) clearTimeout(pullTimer.current);
+    if (pullAmount.current >= SEARCH_PULL_THRESHOLD && !pullLocked.current && !loadingMore) {
+      requestNextPage();
+      return;
+    }
+    pullAmount.current = 0;
+    setPullProgress(0);
+  };
+  pullInputRef.current = pullResults;
+  finishPullRef.current = finishPull;
   const [includeRoot, setIncludeRoot] = useState(true);
   const [selectedWorkDirectoryIds, setSelectedWorkDirectoryIds] = useState<string[]>([]);
   useEscapeClose(onClose);
@@ -917,16 +1082,41 @@ function ConversationSearchDialog({ search, hits, hasMore, workDirectories, root
         <small className="agent-conversation-search-scope-summary">当前：{scopeLabel}</small>
       </fieldset>
       <header><div><span className="eyebrow">CONVERSATION SEARCH</span><h2 id="agent-conversation-search-title">{search ? '“' + search.query + '”' : '搜索会话'}</h2></div>{running && <span className="agent-conversation-search-state running"><LoaderCircle size={13}/>后台搜索中</span>}{state === 'SUCCEEDED' && <span className="agent-conversation-search-state done"><Check size={13}/>{search?.is_partial ? '已返回最近结果' : '已完成'}</span>}{state === 'FAILED' && <span className="agent-conversation-search-state failed">搜索失败</span>}</header>
-      <div className="agent-conversation-search-results">
+      <div ref={resultsElement} className="agent-conversation-search-results" onPointerDown={event => {
+        if (event.pointerType !== 'mouse' || event.button !== 0 || (event.target as HTMLElement).closest('button,a,input')) return;
+        pointerPosition.current = event.clientY;
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }} onPointerMove={event => {
+        if (pointerPosition.current === undefined) return;
+        pullResults(event.currentTarget, pointerPosition.current - event.clientY);
+        pointerPosition.current = event.clientY;
+      }} onPointerUp={() => { if (pointerPosition.current !== undefined) { pointerPosition.current = undefined; finishPull(); } }} onPointerCancel={() => {
+        pointerPosition.current = undefined;
+        if (pullTimer.current) clearTimeout(pullTimer.current);
+        pullAmount.current = 0;
+        setPullProgress(0);
+      }} onTouchStart={event => { touchPosition.current = event.touches[0]?.clientY; }} onTouchEnd={() => {
+        touchPosition.current = undefined;
+        finishPull();
+      }} onTouchCancel={() => {
+        if (pullTimer.current) clearTimeout(pullTimer.current);
+        touchPosition.current = undefined;
+        pullAmount.current = 0;
+        setPullProgress(0);
+      }}>
+        {error && !error.includes('超时') && <p role="alert">{error}</p>}
         {!search && <p>输入关键词并按回车。关闭窗口不会取消后台搜索。</p>}
         {running && <p>正在逐个搜索所选工作区会话的原生消息记录。你可以关闭窗口，完成后从左上角按钮重新打开结果。</p>}
         {state === 'FAILED' && <p>{search?.failure_summary || '搜索无法完成，请重新搜索。'}</p>}
         {state === 'SUCCEEDED' && search?.is_partial && <p>{search.partial_summary || '已按最新消息展示可扫描的结果；较早记录尚未扫描。'}</p>}
-        {state === 'SUCCEEDED' && !hits?.length && <p>没有找到包含该内容的会话消息。</p>}
+        {state === 'SUCCEEDED' && !hits?.length && <p>{search?.is_partial ? '搜索结果尚不完整，暂时没有可读取的匹配消息。' : '没有找到包含该内容的会话消息。'}</p>}
         {hits?.map(hit => <button type="button" className="agent-conversation-search-hit" key={hit.binding_id + ':' + hit.event_id} onClick={() => onOpenHit(hit.binding_id, hit.event_id)}>
-          <span><b>{hit.title}</b><small>{hit.source === 'user' || hit.source === 'human' ? '你的消息' : 'Agent 回复'}{hit.timestamp ? ' · ' + new Date(hit.timestamp).toLocaleString() : ''}</small></span><p>{conversationSearchSnippet(hit.content, search?.query ?? '')}</p><ChevronRight size={16}/>
+          <span><b>{hit.title}{hit.archived_at ? ' · 已归档' : ''}</b><small>{hit.source === 'user' || hit.source === 'human' ? '你的消息' : 'Agent 回复'}{hit.timestamp ? ' · ' + new Date(hit.timestamp).toLocaleString() : ''}</small></span><p>{conversationSearchSnippet(hit.content, search?.query ?? '')}</p><ChevronRight size={16}/>
         </button>)}
-        {state === 'SUCCEEDED' && hasMore && <button type="button" className="secondary" disabled={loadingMore} onClick={onLoadMore}>{loadingMore ? <LoaderCircle className="conversation-activity-spin" size={14}/> : null}加载更多结果</button>}
+        {state === 'SUCCEEDED' && (hasMore || loadingMore) && <div className={`search-pull-more${loadingMore ? ' is-loading' : ''}`} style={{ height: loadingMore ? 64 : 150 * (1 - Math.exp(-animatedPull * 2)), flexShrink: 0 }} role="status" aria-label={loadingMore ? '正在加载更多结果' : '继续滚动加载更多结果'}>
+          <SearchPullIndicator progress={animatedPull} loading={loadingMore}/>
+          <button type="button" className="search-load-keyboard" disabled={loadingMore} onClick={requestNextPage}>{loadingMore ? '正在加载…' : '加载更多结果'}</button>
+        </div>}
       </div>
     </section>
   </div>;
@@ -969,10 +1159,33 @@ function ConversationStreamObserver({
   return null;
 }
 
+function WorkspaceConversationChildStatus({ workspaceId, item, activity, activityUpdatedAt, readingChildren }: {
+  workspaceId: string;
+  item: AgentConversation;
+  activity?: AgentChildActivity[];
+  activityUpdatedAt: number;
+  readingChildren: ReadonlySet<string>;
+}) {
+  const host = useAgentSessionHost();
+  const childrenQuery = useQuery<AgentChildConversation[]>({
+    queryKey: childConversationsQueryKey(host, workspaceId, item.id),
+    queryFn: skipToken,
+  });
+  const children = childrenQuery.data && (!activity || childrenQuery.dataUpdatedAt >= activityUpdatedAt)
+    ? childrenQuery.data : activity;
+  // The workspace pages are cached independently and can outlive an activity
+  // entry, including when reading the last unread child removes that entry.
+  const unread = children?.filter(child => child.unread && !readingChildren.has(child.id)).length ?? item.child_summary?.unread ?? 0;
+  const running = activity?.filter(child => conversationIsRunning(child.execution_status)).length ?? item.child_summary?.running ?? 0;
+  if (!running && !unread) return null;
+  return <small className="agent-conversation-child-summary"><MessageSquareText size={11}/><span>{running ? `子会话 · ${running} 个运行中` : `子会话 · ${unread} 条未读`}</span></small>;
+}
+
 function WorkspaceConversationRow({
-  item, selectedBindingId, workspaceName, running, possiblyStuck, failed, waitingUserInput, unread, unreadOrigin, pinned, conversationWritable, removing, deleteDisabled, dragging, dropPosition, orderSyncState, onDragStart, onDragOver, onDrop, onDragEnd, onRetryOrder, onSelect, onDoubleClick, onTogglePin, onExport, onMarkUnread, onMarkRead, onAcknowledgeAlert, onArchive, onDelete,
+  item, childStatus, selectedBindingId, workspaceName, running, possiblyStuck, failed, waitingUserInput, unread, unreadOrigin, pinned, conversationWritable, removing, deleteDisabled, dragging, dropPosition, orderSyncState, onDragStart, onDragOver, onDrop, onDragEnd, onRetryOrder, onSelect, onDoubleClick, onTogglePin, onExport, onMarkUnread, onMarkRead, onAcknowledgeAlert, onArchive, onDelete,
 }: {
   item: AgentConversation;
+  childStatus?: ReactNode;
   selectedBindingId?: string;
   workspaceName?: string;
   running: boolean;
@@ -1020,7 +1233,7 @@ function WorkspaceConversationRow({
     setContextMenu({ x: event.clientX, y: event.clientY });
   }}>
     <button type="button" draggable={Boolean(onDragStart)} className={`agent-workspace-conversation-select${selected ? ' active' : ''}`} aria-label={conversationName(item)} title={onDragStart ? '拖入发送框以引用此会话，或拖到其他会话以调整顺序' : undefined} onDragStart={onDragStart} onDragEnd={onDragEnd} onClick={onSelect} onDoubleClick={onDoubleClick}>
-      <span><b>{conversationName(item)}</b>{waitingUserInput && <i className="agent-workspace-conversation-needs-input">需要用户输入</i>}{workspaceName && <small title={workspaceName}><Folder size={11}/><span>{workspaceName}</span></small>}{item.lifecycle === 'DELETE_PENDING' && <small className="agent-conversation-deletion-status">{item.deletion?.state === 'DEAD' ? '删除失败 · 可重试' : '正在删除父子会话'}</small>}{item.lifecycle !== 'DELETE_PENDING' && item.child_summary && Boolean(item.child_summary.running || item.child_summary.unread) && <small className="agent-conversation-child-summary"><MessageSquareText size={11}/><span>{item.child_summary.running ? `子会话 · ${item.child_summary.running} 个运行中` : `子会话 · ${item.child_summary.unread} 条未读`}</span></small>}</span>
+      <span><b>{conversationName(item)}</b>{waitingUserInput && <i className="agent-workspace-conversation-needs-input">需要用户输入</i>}{workspaceName && <small title={workspaceName}><Folder size={11}/><span>{workspaceName}</span></small>}{item.lifecycle === 'DELETE_PENDING' && <small className="agent-conversation-deletion-status">{item.deletion?.state === 'DEAD' ? '删除失败 · 可重试' : '正在删除父子会话'}</small>}{childStatus}</span>
     </button>
     {orderSyncState === 'syncing' && <span className="agent-workspace-conversation-sync" role="status" aria-label="排序正在后台同步" title="排序正在后台同步"><LoaderCircle size={14}/></span>}
     {orderSyncState === 'failed' && <button type="button" className="agent-workspace-conversation-sync failed" aria-label="排序暂未保存，点击重试" title="排序暂未保存，点击重试" onClick={event => { event.stopPropagation(); onRetryOrder?.(); }}>!</button>}
@@ -1280,7 +1493,7 @@ function writeConversationDraft(storageKey: string, recovery: ConversationDraftR
 }
 
 function conversationComposerDraftStorageKey(hostId: string, workspaceId: string, bindingId: string): string {
-  return `flowweave:agent-conversation-composer-draft:v2:${hostId}:${workspaceId}:${bindingId}`;
+  return `talos:agent-conversation-composer-draft:v2:${hostId}:${workspaceId}:${bindingId}`;
 }
 
 function clearConversationComposerDraft(hostId: string, workspaceId: string, bindingId: string): void {
@@ -1288,7 +1501,7 @@ function clearConversationComposerDraft(hostId: string, workspaceId: string, bin
 }
 
 function conversationDraftStorageKey(hostId: string, workspaceId: string, workDirectoryId?: string): string {
-  return `flowweave:agent-conversation-draft:v2:${hostId}:${workspaceId}:${workDirectoryId ?? 'root'}`;
+  return `talos:agent-conversation-draft:v2:${hostId}:${workspaceId}:${workDirectoryId ?? 'root'}`;
 }
 
 function readConversationComposerDraft(storageKey: string): ComposerDraftRecovery {
@@ -1449,6 +1662,26 @@ function conversationScopeKey(conversation: AgentConversation): string {
   return conversation.work_directory_id ?? '__root__';
 }
 
+interface ConversationForkRequest {
+  key: string;
+  workspaceId: string;
+  bindingId: string;
+  eventId: string;
+  title: string;
+  workDirectoryId?: string | null;
+  scope: string;
+}
+
+interface ConversationForkCreation {
+  request: ConversationForkRequest;
+  result?: AgentConversation;
+  error?: Error;
+}
+
+function conversationForkLockKey(request: Pick<ConversationForkRequest, 'scope' | 'bindingId'>): string {
+  return JSON.stringify([request.scope, request.bindingId]);
+}
+
 function readPinnedConversationOrder(storageKey: string | undefined): string[] {
   if (!storageKey) return [];
   try {
@@ -1487,7 +1720,7 @@ function conversationMarkdownFilename(conversation: AgentConversation): string {
 
 function conversationMarkdownDocument(conversation: AgentConversation, events: OpenHandsConversationEvent[]): string {
   const messages = orderOpenHandsConversationEvents(events)
-    .map(projectFlowWeaveMessageContext)
+    .map(projectTalosMessageContext)
     .flatMap(event => {
       if (event.event_type !== 'MESSAGE' || typeof event.payload.content !== 'string') return [];
       const source = String(event.payload.source ?? '').toLowerCase();
@@ -1617,15 +1850,45 @@ function userProvidedSources(events: OpenHandsConversationEvent[]): Conversation
     if (!isUserMessage) continue;
     for (const attachment of event.payload.attachments ?? []) {
       const kind = attachment.mime_type.startsWith('image/') ? 'image' : 'file';
-      sources.set(`attachment:${attachment.path}`, { id: `attachment:${attachment.path}`, kind, label: attachment.filename, attachment });
+      sources.set(`attachment:${attachment.path}`, { id: `attachment:${attachment.path}`, kind, origin: 'input', label: attachment.filename, attachment });
     }
     for (const match of String(event.payload.content ?? '').matchAll(USER_SOURCE_URL_PATTERN)) {
       const url = sourceUrl(match[0]);
       if (!url || sources.has(`url:${url}`)) continue;
-      sources.set(`url:${url}`, { id: `url:${url}`, kind: 'url', label: url.replace(/^https?:\/\//i, ''), url });
+      sources.set(`url:${url}`, { id: `url:${url}`, kind: 'url', origin: 'input', label: url.replace(/^https?:\/\//i, ''), url });
     }
   }
   return [...sources.values()];
+}
+
+const MARKDOWN_RESOURCE_PATTERN = /(!?)\[([^\]]*)\]\(([^\s)]+)(?:\s+['"][^'"]*['"])?\)/g;
+
+function agentOutputSources(events: OpenHandsConversationEvent[], workspaceRoot?: string): ConversationSource[] {
+  const outputs = new Map<string, ConversationSource>();
+  const add = (value: string, label: string, image: boolean) => {
+    const externalUrl = sourceUrl(value);
+    const workspacePath = externalUrl ? undefined : workspaceMarkdownLinkPath(value, workspaceRoot);
+    if (!externalUrl && !workspacePath) return;
+    const id = externalUrl ? `output:url:${externalUrl}` : `output:file:${workspacePath}`;
+    if (outputs.has(id)) return;
+    outputs.set(id, {
+      id,
+      kind: image ? 'image' : externalUrl ? 'url' : 'file',
+      origin: 'output',
+      label: label || (externalUrl ?? workspacePath ?? value).split('/').filter(Boolean).at(-1) || value,
+      ...(externalUrl ? { url: externalUrl } : { workspacePath }),
+    });
+  };
+  for (const event of orderOpenHandsConversationEvents(events)) {
+    if (!isOpenHandsAgentReply(event)) continue;
+    const content = String(event.payload.content ?? '');
+    for (const match of content.matchAll(MARKDOWN_RESOURCE_PATTERN)) add(match[3], match[2], match[1] === '!');
+    for (const match of content.matchAll(USER_SOURCE_URL_PATTERN)) {
+      const url = sourceUrl(match[0]);
+      if (url) add(url, url.replace(/^https?:\/\//i, ''), /\.(?:apng|avif|gif|jpe?g|png|svg|webp)(?:$|[?#])/i.test(url));
+    }
+  }
+  return [...outputs.values()];
 }
 
 function hasFinishedTurn(events: OpenHandsConversationEvent[], userEventId: string): boolean {
@@ -1732,6 +1995,7 @@ function WorkspaceTerminal({ workspaceId, terminalInstanceId, bindingId, workDir
   const { terminalUrl } = useAgentSessionGateway();
   const host = useRef<HTMLDivElement>(null);
   const sendTerminalInput = useRef<(data: string) => void>(() => undefined);
+  const copyTerminalText = useRef<(value: string) => Promise<void>>(async () => undefined);
   const closeTerminalPane = useRef<() => void>(() => undefined);
   const [state, setState] = useState<'connecting' | 'connected' | 'unavailable'>('connecting');
   const [detail, setDetail] = useState('正在连接工作区终端…');
@@ -1744,7 +2008,8 @@ function WorkspaceTerminal({ workspaceId, terminalInstanceId, bindingId, workDir
     const fit = new FitAddon();
     terminal.loadAddon(fit);
     terminal.open(element);
-    let removeForcedSelectionListeners: (() => void) | undefined;
+    const interaction = attachTerminalInteraction(terminal, element);
+    copyTerminalText.current = interaction.copy;
     const terminalCellForMouseEvent = (event: MouseEvent) => {
       const screen = element.querySelector<HTMLElement>('.xterm-screen');
       if (!screen) return undefined;
@@ -1754,54 +2019,6 @@ function WorkspaceTerminal({ workspaceId, terminalInstanceId, bindingId, workDir
       const viewportRow = Math.max(0, Math.min(terminal.rows - 1, Math.floor((event.clientY - bounds.top) * terminal.rows / bounds.height)));
       return { column, row: terminal.buffer.active.viewportY + viewportRow };
     };
-    const forceTextSelection = (event: MouseEvent) => {
-      // tmux enables xterm mouse reporting for its native scroll/copy mode.
-      // xterm then disables its selection service and forwards mouseup to the
-      // PTY, which clears a just-dragged selection. Own a plain left-drag
-      // through xterm's public Buffer/selection APIs so the PTY never sees it.
-      if (event.button !== 0 || event.shiftKey || terminal.modes.mouseTrackingMode === 'none') return;
-      const start = terminalCellForMouseEvent(event);
-      if (!start) return;
-      // The xterm listener is attached after this capture listener. Mark this
-      // pointer sequence as handled before its mouse transport can forward a
-      // press/release into tmux and clear the completed selection.
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      const document = element.ownerDocument;
-      let selecting = false;
-      const updateSelection = (current: MouseEvent) => {
-        const end = terminalCellForMouseEvent(current);
-        if (!end) return;
-        const startOffset = start.row * terminal.cols + start.column;
-        const endOffset = end.row * terminal.cols + end.column;
-        const first = startOffset <= endOffset ? start : end;
-        terminal.select(first.column, first.row, Math.abs(endOffset - startOffset));
-      };
-      const removeListeners = () => {
-        document.removeEventListener('mousemove', moveSelection, true);
-        document.removeEventListener('mouseup', finishSelection, true);
-        removeForcedSelectionListeners = undefined;
-      };
-      const moveSelection = (current: MouseEvent) => {
-        current.preventDefault();
-        current.stopImmediatePropagation();
-        if (!selecting && Math.hypot(current.clientX - event.clientX, current.clientY - event.clientY) > 2) selecting = true;
-        if (selecting) updateSelection(current);
-      };
-      const finishSelection = (current: MouseEvent) => {
-        current.preventDefault();
-        current.stopImmediatePropagation();
-        if (selecting) updateSelection(current);
-        else terminal.focus();
-        removeListeners();
-      };
-      removeForcedSelectionListeners?.();
-      removeForcedSelectionListeners = removeListeners;
-      document.addEventListener('mousemove', moveSelection, true);
-      document.addEventListener('mouseup', finishSelection, true);
-    };
-    const terminalScreen = element.querySelector<HTMLElement>('.xterm-screen');
-    terminalScreen?.addEventListener('mousedown', forceTextSelection, { capture: true });
     // tmux's native terminal menu shares the mouse protocol with xterm. A
     // pointer move is therefore interpreted as another terminal mouse event
     // and dismisses that menu. Own the right click before xterm sees it and
@@ -1921,7 +2138,7 @@ function WorkspaceTerminal({ workspaceId, terminalInstanceId, bindingId, workDir
         if (socket === current) socket = null;
         if (disposed || event.code === 1000) return;
         if (event.code === 4401) {
-          window.dispatchEvent(new Event('flowweave:auth-required'));
+          window.dispatchEvent(new Event('talos:auth-required'));
           return;
         }
         if (event.code === 4409 || attempts >= reconnectDelays.length) { setState('unavailable'); setDetail(event.reason || '终端暂时不可用'); return; }
@@ -1937,15 +2154,15 @@ function WorkspaceTerminal({ workspaceId, terminalInstanceId, bindingId, workDir
     observer.observe(element);
     resize();
     void document.fonts?.ready.then(resize);
-    return () => { disposed = true; sendTerminalInput.current = () => undefined; closeTerminalPane.current = () => undefined; if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer); if (resizeFrame !== undefined) window.cancelAnimationFrame(resizeFrame); if (remoteResizeTimer !== undefined) window.clearTimeout(remoteResizeTimer); observer.disconnect(); removeForcedSelectionListeners?.(); terminalScreen?.removeEventListener('mousedown', forceTextSelection, true); document.removeEventListener('mousedown', openTerminalContextMenu, true); document.removeEventListener('mousedown', closeTerminalContextMenu, true); document.removeEventListener('mouseup', suppressTerminalRightMouseUp, true); document.removeEventListener('contextmenu', suppressBrowserContextMenu, true); document.removeEventListener('keydown', dismissTerminalContextMenu, true); input.dispose(); socket?.close(1000); terminal.dispose(); };
-  }, [bindingId, terminalInstanceId, terminalUrl, workDirectoryId, workingDirectory, workspaceId]);
+    return () => { disposed = true; sendTerminalInput.current = () => undefined; closeTerminalPane.current = () => undefined; if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer); if (resizeFrame !== undefined) window.cancelAnimationFrame(resizeFrame); if (remoteResizeTimer !== undefined) window.clearTimeout(remoteResizeTimer); observer.disconnect(); interaction.dispose(); copyTerminalText.current = async () => undefined; document.removeEventListener('mousedown', openTerminalContextMenu, true); document.removeEventListener('mousedown', closeTerminalContextMenu, true); document.removeEventListener('mouseup', suppressTerminalRightMouseUp, true); document.removeEventListener('contextmenu', suppressBrowserContextMenu, true); document.removeEventListener('keydown', dismissTerminalContextMenu, true); input.dispose(); socket?.close(1000); terminal.dispose(); };
+  }, [bindingId, terminalInstanceId, terminalUrl, workDirectoryId, workspaceId]);
 
   const closeMenu = () => setContextMenu(undefined);
   const runTmux = (command: string) => { sendTerminalInput.current(command); closeMenu(); };
   const killCurrentPane = () => { closeMenu(); closeTerminalPane.current(); };
   const copy = (value: string) => {
     closeMenu();
-    if (value) void navigator.clipboard.writeText(value).catch(() => undefined);
+    if (value) void copyTerminalText.current(value).catch(() => undefined);
   };
   const selectedText = contextMenu?.text || '选中内容';
   return <section className="agent-workspace-terminal"><header><span className={`terminal-dot ${state}`}/><span>{detail}</span></header><div ref={host} aria-label="Agent 工作区终端"/>{contextMenu && <ViewportPopover anchor={contextMenu} gap={0} className="agent-terminal-context-menu" role="menu" aria-label="终端操作菜单" onMouseDown={event => event.stopPropagation()} onContextMenu={event => event.preventDefault()}><button type="button" role="menuitem" disabled={!contextMenu.text} onClick={() => copy(contextMenu.text)}>复制 “{selectedText}”</button><button type="button" role="menuitem" disabled={!contextMenu.line} onClick={() => copy(contextMenu.line)}>复制当前行</button><button type="button" role="menuitem" disabled={!contextMenu.text} onClick={() => runTmux(contextMenu.text)}>输入 “{selectedText}”</button><hr/><button type="button" role="menuitem" onClick={() => runTmux('\u0002%')}>左右分屏</button><button type="button" role="menuitem" onClick={() => runTmux('\u0002"')}>上下分屏</button><button type="button" role="menuitem" onClick={() => runTmux('\u0002m')}>标记窗格</button><button type="button" role="menuitem" className="danger" onClick={killCurrentPane}>关闭当前窗格</button></ViewportPopover>}</section>;
@@ -2096,36 +2313,41 @@ function previewSelectionRects(range: Range, preview: HTMLElement): WorkspaceSel
 function WorkspaceTextPreview({ path, content, highlight, highlightLine, onAnnotate, onOpenWorkspaceFile, lightweight = false }: { path: string; content: string; highlight?: FileSelection; highlightLine?: number; onAnnotate?: (selection: FileSelection, quote: string) => void; onOpenWorkspaceFile?: (href: string) => boolean; lightweight?: boolean }) {
   const previewRef = useRef<HTMLDivElement>(null);
   const previewContentRef = useRef<HTMLElement>(null);
-  const [selectionAction, setSelectionAction] = useState<{ selection: FileSelection; quote: string; left: number; top: number; highlights: WorkspaceSelectionRect[] }>();
+  const selectionActionRef = useRef<HTMLDivElement>(null);
+  const [selectionAction, setSelectionAction] = useState<{ selection: FileSelection; quote: string; range: Range }>();
   const [pinnedSelectionHighlights, setPinnedSelectionHighlights] = useState<WorkspaceSelectionRect[]>();
   const [lineHighlight, setLineHighlight] = useState<number>();
   const markdownPreview = !lightweight && /\.(?:md|mdx|markdown)$/i.test(path);
   const codeLines = useMemo(() => content.split('\n'), [content]);
-  const positionSelectionAction = useCallback((selection: FileSelection, quote: string, range: Range) => {
-    const preview = previewRef.current;
-    if (!preview) return;
-    // A multi-line range's bounding box starts at the first selected line.
-    // The last client rect keeps the action attached to the line where the
-    // selection ends, which is where users expect a contextual action.
-    const rects = Array.from(range.getClientRects()).filter(rect => rect.width > 0 && rect.height > 0);
-    const anchor = rects.at(-1) ?? range.getBoundingClientRect();
-    const previewRect = preview.getBoundingClientRect();
-    const actionWidth = 136;
-    const left = Math.min(
-      Math.max(8, anchor.right - previewRect.left + preview.scrollLeft - actionWidth),
-      Math.max(8, preview.scrollWidth - actionWidth - 8),
-    );
-    const top = anchor.top - previewRect.top + preview.scrollTop >= 36
-      ? anchor.top - previewRect.top + preview.scrollTop - 36
-      : anchor.bottom - previewRect.top + preview.scrollTop + 8;
-    setSelectionAction({
-      selection, quote, left, top,
-      // Native selection paint can disappear when the action is rendered.
-      // Keep an independent visual layer inside this scrolling preview so the
-      // selected file content remains unambiguously visible.
-      highlights: previewSelectionRects(range, preview),
-    });
-  }, []);
+  // Keep the source DOM stable while its parent changes tabs, polls or resizes.
+  // Highlighting and reconciling the full file belongs to content changes.
+  const language = filePreviewLanguage(path);
+  const sourcePreview = useMemo(() => lightweight || markdownPreview ? null : <>
+    <ol className="agent-file-line-numbers" aria-hidden="true">{codeLines.map((_, index) => <li key={index}>{index + 1}</li>)}</ol>
+    <code ref={previewContentRef} dangerouslySetInnerHTML={{ __html: highlightedCode(content, language) }}/>
+  </>, [codeLines, content, language, lightweight, markdownPreview]);
+  const markdownContent = useMemo(() => markdownPreview
+    ? <article ref={previewContentRef} className="agent-file-markdown-preview"><ReactMarkdown remarkPlugins={[remarkGfm]} components={{ pre: WorkspaceMarkdownPre, code: WorkspaceMarkdownCode, a: props => <WorkspaceMarkdownLink {...props} onOpenWorkspaceFile={onOpenWorkspaceFile}/> }}>{content}</ReactMarkdown></article>
+    : null, [content, markdownPreview, onOpenWorkspaceFile]);
+  useEscapeClose(() => setSelectionAction(undefined), Boolean(selectionAction));
+  useEffect(() => {
+    if (!selectionAction) return;
+    const dismissOnOutsidePointer = (event: PointerEvent) => {
+      if (event.target instanceof Node && !selectionActionRef.current?.contains(event.target)) setSelectionAction(undefined);
+    };
+    const dismissOnSelectionChange = () => {
+      const selection = window.getSelection();
+      if (!selection?.rangeCount || selection.isCollapsed || selection.getRangeAt(0) !== selectionAction.range) {
+        setSelectionAction(undefined);
+      }
+    };
+    document.addEventListener('pointerdown', dismissOnOutsidePointer, true);
+    document.addEventListener('selectionchange', dismissOnSelectionChange);
+    return () => {
+      document.removeEventListener('pointerdown', dismissOnOutsidePointer, true);
+      document.removeEventListener('selectionchange', dismissOnSelectionChange);
+    };
+  }, [selectionAction]);
   const highlightRange = useCallback((range: Range) => {
     const preview = previewRef.current;
     if (!preview) return;
@@ -2144,16 +2366,18 @@ function WorkspaceTextPreview({ path, content, highlight, highlightLine, onAnnot
     if (!selection || !preview || !source) return;
     setSelectionAction(undefined);
     setPinnedSelectionHighlights(undefined);
+    let navigationRange: Range | undefined;
     if (highlight || markdownPreview) {
-      const range = selectPreviewText(source, preview, content, selection);
-      if (!range) return;
-      if (highlight) highlightRange(range);
+      navigationRange = selectPreviewText(source, preview, content, selection);
+      if (!navigationRange) return;
+      if (highlight) highlightRange(navigationRange);
     } else {
       revealPreviewText(source, preview, content, selection);
       setLineHighlight(line);
     }
     const timer = window.setTimeout(() => {
-      window.getSelection()?.removeAllRanges();
+      const browserSelection = window.getSelection();
+      if (browserSelection?.rangeCount && browserSelection.getRangeAt(0) === navigationRange) browserSelection.removeAllRanges();
       preview.classList.remove('workspace-selection-flash');
       setLineHighlight(current => current === line ? undefined : current);
       setPinnedSelectionHighlights(undefined);
@@ -2162,29 +2386,37 @@ function WorkspaceTextPreview({ path, content, highlight, highlightLine, onAnnot
     return () => window.clearTimeout(timer);
   }, [content, highlight, highlightLine, highlightRange, markdownPreview]);
   const captureSelection = () => {
-    const preview = previewRef.current;
     const source = previewContentRef.current;
-    if (!preview || !source) return;
+    if (!source) return;
     setPinnedSelectionHighlights(undefined);
+    previewRef.current?.classList.remove('workspace-selection-flash');
+    if (!onAnnotate) return;
     const selection = selectionFromPreview(source, content);
-    const range = window.getSelection()?.rangeCount ? window.getSelection()?.getRangeAt(0) : undefined;
-    if (!selection || !range) {
+    const browserSelection = window.getSelection();
+    if (!selection || !browserSelection?.rangeCount) {
       setSelectionAction(undefined);
       return;
     }
-    if (onAnnotate) positionSelectionAction(selection, range.toString(), range);
+    const range = browserSelection.getRangeAt(0);
+    setSelectionAction({ selection, quote: range.toString(), range });
   };
-  const action = selectionAction && <><div className="agent-file-selection-highlights" aria-hidden="true">{selectionAction.highlights.map((rect, index) => <i key={`${rect.left}:${rect.top}:${index}`} style={rect}/>)}</div><span className="agent-file-selection-action" style={{ left: selectionAction.left, top: selectionAction.top }}><button type="button" onMouseDown={event => event.preventDefault()} onMouseUp={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); onAnnotate?.(selectionAction.selection, selectionAction.quote); setSelectionAction(undefined); window.getSelection()?.removeAllRanges(); }}><Quote size={13}/>添加到会话</button></span></>;
-  const pinnedHighlight = pinnedSelectionHighlights?.length ? <div className="agent-file-selection-highlights pinned" aria-hidden="true">{pinnedSelectionHighlights.map((rect, index) => <i key={`${rect.left}:${rect.top}:${index}`} style={rect}/>)}</div> : undefined;
+  const action = selectionAction && <ViewportPopover ref={selectionActionRef} className="conversation-add-reference" anchor={() => selectionAction.range.getBoundingClientRect()} boundary={() => previewRef.current} gap={8}>
+    <button type="button" onPointerDown={event => event.preventDefault()} onMouseUp={event => event.stopPropagation()} onClick={event => {
+      event.stopPropagation();
+      onAnnotate?.(selectionAction.selection, selectionAction.quote);
+      setSelectionAction(undefined);
+      window.getSelection()?.removeAllRanges();
+    }}><Quote size={14}/>添加到会话</button>
+  </ViewportPopover>;
+  const pinnedHighlight = pinnedSelectionHighlights?.length ? <div className="agent-file-selection-highlights" aria-hidden="true">{pinnedSelectionHighlights.map((rect, index) => <i key={`${rect.left}:${rect.top}:${index}`} style={rect}/>)}</div> : undefined;
   // A large Markdown table can produce tens of thousands of table-cell DOM
   // nodes. Keep the first paged window responsive by showing it as raw text;
   // users can still load the next page or download the complete file.
   if (lightweight) return <pre className="agent-file-large-text-preview">{content}</pre>;
-  if (markdownPreview) {
-    return <div ref={previewRef} className="agent-file-preview-selection" onMouseUp={captureSelection}>{pinnedHighlight}{action}<article ref={previewContentRef} className="agent-file-markdown-preview"><ReactMarkdown remarkPlugins={[remarkGfm]} components={{ pre: WorkspaceMarkdownPre, code: WorkspaceMarkdownCode, a: props => <WorkspaceMarkdownLink {...props} onOpenWorkspaceFile={onOpenWorkspaceFile}/> }}>{content}</ReactMarkdown></article></div>;
-  }
-  const language = filePreviewLanguage(path);
-  return <div ref={previewRef} className="agent-file-preview-selection" onMouseUp={captureSelection}>{pinnedHighlight}{action}<div className={`agent-file-code-preview${language ? ' highlighted' : ''}`}><ol className="agent-file-line-numbers" aria-hidden="true">{codeLines.map((_, index) => <li key={index}>{index + 1}</li>)}</ol>{lineHighlight && <i className="agent-file-line-highlight" style={{ '--source-line': lineHighlight } as CSSProperties}/>}<code ref={previewContentRef} dangerouslySetInnerHTML={{ __html: highlightedCode(content, language) }}/></div></div>;
+  return <div ref={previewRef} className="agent-file-preview-selection" onMouseUp={captureSelection}>
+    {pinnedHighlight}{action}
+    {markdownPreview ? markdownContent : <div className={`agent-file-code-preview${language ? ' highlighted' : ''}`}>{sourcePreview}{lineHighlight && <i className="agent-file-line-highlight" style={{ '--source-line': lineHighlight } as CSSProperties}/>}</div>}
+  </div>;
 }
 
 function sourceLineForDiffLine(lines: WorkspaceFileChange['lines'], selectedIndex: number): number {
@@ -2220,6 +2452,7 @@ function WorkspaceChangesReview({ changes, selectedId, onSelect, onOpenSource, w
   const diffRootRef = useRef<HTMLElement>(null);
   const selected = changes.find(change => change.id === selectedId) ?? changes[0];
   const splitLines = useMemo(() => splitDiffRows(selected?.lines ?? []), [selected?.lines]);
+  const marks = useMemo(() => splitDiffMarks(splitLines), [splitLines]);
   const inlineRanges = useMemo(() => diffInlineRanges(splitLines), [splitLines]);
   useEffect(() => { if (selected && selected.id !== selectedId) onSelect(selected.id); }, [onSelect, selected, selectedId]);
   const stopDiffOverscroll = (event: ReactWheelEvent<HTMLElement>) => {
@@ -2262,8 +2495,8 @@ function WorkspaceChangesReview({ changes, selectedId, onSelect, onOpenSource, w
       {selected.contentUnavailable
         ? <div className="agent-changes-empty"><b>未捕获行级差异</b><span>该文件由已成功的终端命令明确指定；为避免猜测，未根据工作区状态补全内容。</span></div>
         : mode === 'unified'
-          ? <pre className="agent-diff-unified" onWheelCapture={stopDiffOverscroll}>{selected.lines.map((line, index) => <div className={`agent-diff-line ${line.kind}`} data-diff-change-index={changeIndexes.includes(index) ? index : undefined} key={`${line.oldLine ?? ''}:${line.newLine ?? ''}:${line.text}`} title={`双击打开源文件第 ${sourceLineForDiffLine(selected.lines, index)} 行`} onDoubleClick={() => onOpenSource(selected, sourceLineForDiffLine(selected.lines, index))}><i>{line.oldLine ?? line.newLine ?? ''}</i><strong>{line.kind === 'addition' ? '+' : line.kind === 'deletion' ? '-' : ' '}</strong><HighlightedDiffCode path={selected.path} value={line.text || ' '} ranges={inlineRanges.get(index)}/></div>)}<div className="agent-diff-scroll-end-spacer" aria-hidden="true"/></pre>
-          : <SharedSplitDiff resetKey={selected.id} before={splitLines.map((row, index) => renderSplitLine(row.before, 'before', index))} after={splitLines.map((row, index) => renderSplitLine(row.after, 'after', index))}/>
+          ? <VirtualUnifiedDiff lines={selected.lines} path={selected.path} inlineRanges={inlineRanges} changeIndexes={changeIndexes} resetKey={selected.id} rootRef={diffRootRef} onWheelCapture={stopDiffOverscroll} onDoubleClick={line => onOpenSource(selected, sourceLineForDiffLine(selected.lines, line))}/>
+          : <SharedSplitDiff rootRef={diffRootRef} resetKey={selected.id} marks={marks} before={splitLines.map((row, index) => renderSplitLine(row.before, 'before', index))} after={splitLines.map((row, index) => renderSplitLine(row.after, 'after', index))}/>
       }
     </article>
   </section>;
@@ -2281,14 +2514,16 @@ function ConversationSourceGlyph({ source, size = 18 }: { source: ConversationSo
   return source.kind === 'image' ? <ImageIcon size={size}/> : <FileText size={size}/>;
 }
 
-function ConversationSourcesReview({ sources, onOpenAttachment }: { sources: ConversationSource[]; onOpenAttachment: (attachment: AgentAttachment) => void }) {
-  if (!sources.length) return <div className="agent-changes-empty"><b>暂无来源</b><span>用户输入的链接、文件和图片会显示在这里。</span></div>;
-  return <section className="agent-sources-review" aria-label="全部会话来源">
+function ConversationSourcesReview({ origin, sources, onOpenAttachment, onOpenWorkspaceOutput }: { origin: ConversationSource['origin']; sources: ConversationSource[]; onOpenAttachment: (attachment: AgentAttachment) => void; onOpenWorkspaceOutput: (source: ConversationSource) => void }) {
+  const isOutput = origin === 'output';
+  if (!sources.length) return <div className="agent-changes-empty"><b>{`暂无${isOutput ? '输出' : '输入'}`}</b><span>{isOutput ? 'Agent 回复中的图片、链接和工作区文件会显示在这里。' : '用户输入的链接、文件和图片会显示在这里。'}</span></div>;
+  return <section className="agent-sources-review" aria-label={`全部会话${isOutput ? '输出' : '输入'}`}>
     {sources.map(source => {
-      const content = <><span className="agent-source-icon"><ConversationSourceGlyph source={source}/></span><span><b title={source.label}>{source.label}</b><code title={source.url ?? source.attachment?.path}>{source.url ?? source.attachment?.path ?? '未提供来源路径'}</code><em>{source.pending ? '待随下一条消息发送' : '已附加到对话'}</em></span></>;
-      return source.kind === 'url' && source.url
+      const location = source.url ?? source.workspacePath ?? source.attachment?.path;
+      const content = <><span className="agent-source-icon"><ConversationSourceGlyph source={source}/></span><span><b title={source.label}>{source.label}</b><code title={location}>{location ?? '未提供资源路径'}</code><em>{source.pending ? '待随下一条消息发送' : `${isOutput ? 'Agent 输出' : '用户输入'} · ${conversationSourceKind(source)}`}</em></span></>;
+      return source.url
         ? <a key={source.id} href={source.url} target="_blank" rel="noopener noreferrer" title={`打开链接：${source.label}`}>{content}<ChevronRight size={15}/></a>
-        : <button type="button" key={source.id} title={`在工作区查看：${source.label}`} disabled={!source.attachment} onClick={() => { if (source.attachment) onOpenAttachment(source.attachment); }}>{content}<ChevronRight size={15}/></button>;
+        : <button type="button" key={source.id} title={`在工作区查看：${source.label}`} disabled={!source.attachment && !source.workspacePath} onClick={() => { if (source.attachment) onOpenAttachment(source.attachment); else onOpenWorkspaceOutput(source); }}>{content}<ChevronRight size={15}/></button>;
     })}
   </section>;
 }
@@ -2467,11 +2702,16 @@ function WorkspaceFileTree({ entries, root, selectedFile, selectedPaths, expande
   }, [nodes, selectedPaths]);
   useEffect(() => {
     const copySelectedEntries = (event: KeyboardEvent) => {
-      if (event.key.toLowerCase() !== 'c' || !(event.metaKey || event.ctrlKey) || !selectedNodes.length) return;
+      // Cmd/Ctrl+C copies names; Cmd/Ctrl+Shift+C copies workspace-relative paths.
+      const isCopyKey = event.code === 'KeyC' || event.key.toLowerCase() === 'c';
+      if (!isCopyKey || !(event.metaKey || event.ctrlKey) || event.altKey || !selectedNodes.length) return;
       const target = event.target as HTMLElement | null;
       if (target?.isContentEditable || target?.closest('input, textarea, select, [contenteditable=true]')) return;
+      // A page text selection (e.g. inside a diff) keeps the native copy behaviour.
+      const selection = window.getSelection();
+      if (!event.shiftKey && selection && !selection.isCollapsed && selection.toString().trim()) return;
       event.preventDefault();
-      const values = selectedNodes.map(node => event.altKey ? relativeWorkspacePath(node.path, root) : node.name);
+      const values = selectedNodes.map(node => event.shiftKey ? relativeWorkspacePath(node.path, root) : node.name);
       void copyTextToClipboard(values.join('\n')).catch(() => undefined);
     };
     document.addEventListener('keydown', copySelectedEntries);
@@ -2593,10 +2833,13 @@ function WorkspaceFileTree({ entries, root, selectedFile, selectedPaths, expande
         {node.kind === 'directory' && (() => {
           const repo = repositoryBranches?.get(node.path.replace(/\/+$/, ''));
           if (!repo) return null;
-          const hasSync = repo.remote_status === 'verified' && repo.ahead !== undefined && repo.behind !== undefined;
+          // ahead/behind compare HEAD with the locally cached upstream ref.
+          // They remain useful when a live remote refresh is unavailable; the
+          // remote_status flag describes freshness, not whether the counts exist.
+          const hasSync = Boolean(repo.upstream) && repo.ahead !== undefined && repo.behind !== undefined;
           return <>
             <em className={`agent-file-tree-branch${repo.dirty ? ' dirty' : ''}`} title={`当前分支：${repo.branch}${repo.dirty ? '（有未提交改动）' : ''}`}><GitBranch size={10}/><span>{repo.branch}</span></em>
-            {hasSync && (repo.ahead || repo.behind) ? <em className="agent-file-tree-sync" title={`${repo.ahead ? `截至最近远端核验，本地领先 ${repo.ahead} 个提交（待推送）` : ''}${repo.ahead && repo.behind ? '；' : ''}${repo.behind ? `截至最近远端核验，远端领先 ${repo.behind} 个提交（待拉取）` : ''}`}>{repo.behind ? <b className="behind">↙{repo.behind}</b> : null}{repo.ahead ? <b className="ahead">↗{repo.ahead}</b> : null}</em> : null}
+            {hasSync && (repo.ahead || repo.behind) ? <em className={`agent-file-tree-sync${repo.remote_status === 'verified' ? '' : ' unverified'}`} title={`${repo.ahead ? `本地跟踪分支显示本地领先 ${repo.ahead} 个提交（待推送）` : ''}${repo.ahead && repo.behind ? '；' : ''}${repo.behind ? `本地跟踪分支显示远端领先 ${repo.behind} 个提交（待拉取）` : ''}${repo.remote_status === 'verified' ? '；最近已核验远端' : '；按本地缓存的远端跟踪分支计算，尚未核验最新远端状态'}`}>{repo.behind ? <b className="behind">↙{repo.behind}</b> : null}{repo.ahead ? <b className="ahead">↗{repo.ahead}</b> : null}</em> : null}
           </>;
         })()}
       </button>
@@ -2925,15 +3168,16 @@ type WorkspaceToolTab =
   | { id: string; kind: 'browser'; url?: string; address?: string; title?: string; document?: string }
   | { id: 'files'; kind: 'files' }
   | { id: 'changes'; kind: 'changes' }
-  | { id: 'sources'; kind: 'sources' }
+  | { id: 'inputs'; kind: 'inputs' }
+  | { id: 'outputs'; kind: 'outputs' }
   | { id: 'children'; kind: 'children' }
   | { id: 'git'; kind: 'git'; details: WorkspaceGitCommitDetails; diff: WorkspaceGitFileDiff }
   | { id: 'git-working'; kind: 'git-working'; repository: WorkspaceGitChanges['repository']; changes: WorkspaceGitChanges; changeKind: WorkspaceGitChangeKind; file: WorkspaceGitChangedFile; diff?: WorkspaceGitFileDiff; loading: boolean; error?: string }
   | { id: 'subagents'; kind: 'subagents' }
   | { id: 'sidebar-chat'; kind: 'sidebar-chat' }
   | { id: string; kind: 'child'; childId: string; title: string }
-  | { id: string; kind: 'terminal'; terminalInstanceId: string };
-type WorkspaceToolScopeState = { tabs: WorkspaceToolTab[]; activeTabId?: string; selectedFile?: string; selectedChangeId?: string; selectedGitFile?: string; selectedGitCommit?: string; selectedGitRepositoryPath?: string; gitMode?: 'history' | 'changes'; selectedRuntimeTaskId?: string };
+  | { id: string; kind: 'terminal'; terminalInstanceId: string; bindingId?: string; workDirectoryId?: string; workingDirectory?: string };
+type WorkspaceToolScopeState = { tabs: WorkspaceToolTab[]; tabOrder?: string[]; activeTabId?: string; selectedFile?: string; selectedChangeId?: string; selectedGitFile?: string; selectedGitCommit?: string; selectedGitRepositoryPath?: string; gitMode?: 'history' | 'changes'; selectedRuntimeTaskId?: string };
 type MarkdownFileRequest = { key: string; path: string; line?: number };
 
 type ChangedFileTreeNode<T> = { name: string; path: string; value?: T; children: ChangedFileTreeNode<T>[] };
@@ -3185,11 +3429,25 @@ function WorkspaceGitCommitSidebarDetail({ details, loading, error, selectedPath
   </section>;
 }
 
-function WorkspaceGitFileDiffReview({ details, diff, onOpenSource }: { details: WorkspaceGitCommitDetails; diff: WorkspaceGitFileDiff; onOpenSource: (path: string, line: number) => void }) {
+function WorkspaceGitFileDiffReview({ details, diff, diffPages, onOpenSource, onLoadMore }: { details: WorkspaceGitCommitDetails; diff: WorkspaceGitFileDiff; diffPages?: WorkspaceGitFileDiff[]; onOpenSource: (path: string, line: number) => void; onLoadMore?: () => void }) {
   const [mode, setMode] = useState<'unified' | 'split'>('split');
   const diffRootRef = useRef<HTMLElement>(null);
-  const lines = useMemo(() => gitDiffLines(diff.diff), [diff.diff]);
+  const lines = useMemo(() => {
+    let hunkOffset = 0;
+    return (diffPages ?? [diff]).flatMap((page, pageIndex) => {
+      const parsed = gitDiffLines(page.diff);
+      const continued = pageIndex > 0 && diffPages?.[pageIndex - 1]?.continued_hunk;
+      const linesInPage = parsed.map(line => ({ ...line, hunk: line.hunk + hunkOffset }));
+      if (pageIndex > 0 && !continued && linesInPage.length) {
+        linesInPage.unshift({ kind: 'context' as const, text: '⋯', hunk: hunkOffset + 1 });
+      }
+      hunkOffset += Math.max(1, parsed.at(-1)?.hunk ?? 0);
+      return linesInPage;
+    });
+  }, [diff, diffPages]);
   const splitLines = useMemo(() => splitDiffRows(lines, (previous, next) => previous.hunk !== next.hunk), [lines]);
+  const lineEndingOnly = useMemo(() => gitDiffIsLineEndingOnly(lines), [lines]);
+  const marks = useMemo(() => splitDiffMarks(splitLines, diff.conflicted), [splitLines, diff.conflicted]);
   const inlineRanges = useMemo(() => diffInlineRanges(splitLines), [splitLines]);
   const changeIndexes = diffChangeStartIndexes(lines);
   // Git diff paths are always relative to the repository root, whereas the
@@ -3219,10 +3477,10 @@ function WorkspaceGitFileDiffReview({ details, diff, onOpenSource }: { details: 
     return <div className={`agent-diff-line ${line.kind}`} data-diff-change-index={changeIndexes.includes(index) ? index : undefined} key={`${side}:${rowIndex}:${line.oldLine ?? ''}:${line.newLine ?? ''}:${line.text}`} title={`双击打开源文件第 ${sourceLineForGitDiffLine(lines, index)} 行`} onDoubleClick={() => onOpenSource(sourcePath, sourceLineForGitDiffLine(lines, index))}><i>{number ?? ''}</i><HighlightedDiffCode path={diff.path} value={line.text || ' '} ranges={inlineRanges.get(index)}/></div>;
   };
   return <section ref={diffRootRef} className="agent-git-file-diff-review">
-    <header><div><b title={diff.path}>{diff.path}</b><small><code>{details.commit.short_id}</code><span title={details.commit.subject}>{details.commit.subject || '（无提交说明）'}</span>{diff.truncated && <em>已截断</em>}</small></div><div className="agent-changes-diff-actions"><DiffChangeNavigation rootRef={diffRootRef} resetKey={`${details.commit.id}:${diff.path}`} changeIndexes={changeIndexes}/><button type="button" className="agent-open-source-file" onClick={() => onOpenSource(sourcePath, sourceLineForGitDiffLine(lines, lines.findIndex(line => line.kind !== 'deletion')))}><FileCode2 size={12}/>查看源文件</button>{lines.length > 0 && <div className="agent-diff-mode"><button type="button" className={mode === 'unified' ? 'active' : ''} onClick={() => setMode('unified')}>统一</button><button type="button" className={mode === 'split' ? 'active' : ''} onClick={() => setMode('split')}>并排</button></div>}</div></header>
+    <header><div><b title={diff.path}>{diff.path}</b><small><code>{details.commit.short_id}</code><span title={details.commit.subject}>{details.commit.subject || '（无提交说明）'}</span>{lineEndingOnly && <em>仅行尾格式变化（CRLF/LF）</em>}{diff.truncated && <em>还有后续内容</em>}</small></div><div className="agent-changes-diff-actions"><DiffChangeNavigation rootRef={diffRootRef} resetKey={`${details.commit.id}:${diff.path}`} changeIndexes={changeIndexes}/><button type="button" className="agent-open-source-file" onClick={() => onOpenSource(sourcePath, sourceLineForGitDiffLine(lines, lines.findIndex(line => line.kind !== 'deletion')))}><FileCode2 size={12}/>查看源文件</button>{lines.length > 0 && <div className="agent-diff-mode"><button type="button" className={mode === 'unified' ? 'active' : ''} onClick={() => setMode('unified')}>统一</button><button type="button" className={mode === 'split' ? 'active' : ''} onClick={() => setMode('split')}>并排</button></div>}</div></header>
     {!lines.length ? <p className="agent-git-file-diff-empty">{diff.diff ? '该文件没有可展示的文本行级 Diff。' : '该文件没有可显示的文本 Diff。'}</p> : mode === 'unified'
-      ? <pre className="agent-diff-unified" onWheelCapture={stopDiffOverscroll}>{lines.map((line, index) => <div className={`agent-diff-line ${line.kind}`} data-diff-change-index={changeIndexes.includes(index) ? index : undefined} key={`${line.oldLine ?? ''}:${line.newLine ?? ''}:${line.text}`} title={`双击打开源文件第 ${sourceLineForGitDiffLine(lines, index)} 行`} onDoubleClick={() => onOpenSource(sourcePath, sourceLineForGitDiffLine(lines, index))}><i>{line.oldLine ?? line.newLine ?? ''}</i><strong>{line.kind === 'addition' ? '+' : line.kind === 'deletion' ? '-' : ' '}</strong><HighlightedDiffCode path={diff.path} value={line.text || ' '} ranges={inlineRanges.get(index)}/></div>)}<div className="agent-diff-scroll-end-spacer" aria-hidden="true"/></pre>
-      : <SharedSplitDiff resetKey={diff.path} before={splitLines.map((row, index) => renderSplitLine(row.before, 'before', index))} after={splitLines.map((row, index) => renderSplitLine(row.after, 'after', index))}/>
+      ? <VirtualUnifiedDiff lines={lines} path={diff.path} inlineRanges={inlineRanges} changeIndexes={changeIndexes} resetKey={`${details.commit.id}:${diff.path}`} rootRef={diffRootRef} onWheelCapture={stopDiffOverscroll} onDoubleClick={line => onOpenSource(sourcePath, sourceLineForGitDiffLine(lines, line))} onReachEnd={onLoadMore}/>
+      : <SharedSplitDiff rootRef={diffRootRef} resetKey={`${details.commit.id}:${diff.path}`} marks={marks} before={splitLines.map((row, index) => renderSplitLine(row.before, 'before', index))} after={splitLines.map((row, index) => renderSplitLine(row.after, 'after', index))} onReachEnd={onLoadMore}/>
     }
   </section>;
 }
@@ -3230,7 +3488,7 @@ function WorkspaceGitFileDiffReview({ details, diff, onOpenSource }: { details: 
 function WorkspaceGitCommitReview({ details, initialDiff, loadDiff, onOpenSource }: {
   details: WorkspaceGitCommitDetails;
   initialDiff: WorkspaceGitFileDiff;
-  loadDiff: (path: string) => Promise<WorkspaceGitFileDiff>;
+  loadDiff: (path: string, cursor?: string) => Promise<WorkspaceGitFileDiff>;
   onOpenSource: (path: string, line: number) => void;
 }) {
   const [selectedPath, setSelectedPath] = useState(initialDiff.path);
@@ -3238,16 +3496,43 @@ function WorkspaceGitCommitReview({ details, initialDiff, loadDiff, onOpenSource
     queryKey: ['workspace-git-commit-review-diff', details.repository.path, details.commit.id, selectedPath],
     queryFn: () => selectedPath === initialDiff.path ? Promise.resolve(initialDiff) : loadDiff(selectedPath),
   });
+  const [pages, setPages] = useState<Array<WorkspaceGitFileDiff & { request_cursor?: string }>>([initialDiff]);
+  const [loadingPage, setLoadingPage] = useState(false);
+  const [pageError, setPageError] = useState<string | undefined>();
+  const loadedCursors = useRef(new Set<string>());
+  const activeDiff = diffQuery.data;
+  useEffect(() => {
+    setPages(current => activeDiff ? [activeDiff, ...current.filter(page => page.request_cursor)] : []);
+    setPageError(undefined);
+    loadedCursors.current = new Set();
+  }, [activeDiff]);
+  const nextPage = pages.at(-1)?.next_cursor;
+  const loadNextPage = useCallback(async () => {
+    if (!nextPage || loadingPage || !activeDiff || loadedCursors.current.has(nextPage)) return;
+    const requestedCursor = nextPage;
+    loadedCursors.current.add(requestedCursor);
+    setLoadingPage(true);
+    setPageError(undefined);
+    try {
+      const page = await loadDiff(selectedPath, requestedCursor);
+      setPages(current => current.some(item => item.request_cursor === requestedCursor) ? current : [...current, { ...page, request_cursor: requestedCursor }]);
+    } catch {
+      loadedCursors.current.delete(requestedCursor);
+      setPageError('后续 Diff 加载失败，可重试。');
+    } finally {
+      setLoadingPage(false);
+    }
+  }, [activeDiff, loadDiff, loadingPage, nextPage, selectedPath]);
   return <section className="agent-git-commit-review">
     <ChangedFilesTree
       title="提交文件"
       empty="这个提交没有可展示的文件。"
       items={details.files.map(file => ({ path: file.path, value: file }))}
       selectedPath={selectedPath}
-      onSelect={file => setSelectedPath(file.path)}
+      onSelect={file => { setSelectedPath(file.path); setPages([]); loadedCursors.current = new Set(); }}
       renderMeta={file => <em>{file.status}</em>}
     />
-    {diffQuery.isLoading ? <div className="agent-changes-empty"><span>正在读取文件 Diff…</span></div> : diffQuery.isError || !diffQuery.data ? <div className="agent-changes-empty"><b>文件 Diff 读取失败</b><span>请重新选择文件后重试。</span></div> : <WorkspaceGitFileDiffReview details={details} diff={diffQuery.data} onOpenSource={onOpenSource}/>}
+    {diffQuery.isLoading ? <div className="agent-changes-empty"><span>正在读取文件 Diff…</span></div> : diffQuery.isError || !activeDiff ? <div className="agent-changes-empty"><b>文件 Diff 读取失败</b><span>请重新选择文件后重试。</span></div> : <div className="agent-git-paged-diff"><WorkspaceGitFileDiffReview details={details} diff={{ ...activeDiff, truncated: Boolean(nextPage), next_cursor: nextPage }} diffPages={pages} onLoadMore={nextPage && !loadingPage ? () => void loadNextPage() : undefined} onOpenSource={onOpenSource}/>{pageError && <p role="alert">{pageError}<button type="button" onClick={() => void loadNextPage()}>重试</button></p>}{nextPage && <button type="button" className="agent-git-load-more-diff" disabled={loadingPage} onClick={() => void loadNextPage()}>{loadingPage ? '正在加载后续 Diff…' : '加载后续 Diff'}</button>}</div>}
   </section>;
 }
 function WorkspaceGitWorkingDiffReview({ tab, onOpenSource, onSelectFile }: {
@@ -3262,7 +3547,7 @@ function WorkspaceGitWorkingDiffReview({ tab, onOpenSource, onSelectFile }: {
       short_id: tab.changeKind === 'STAGED' ? '暂存区' : '未暂存',
       author: '',
       date: '',
-      subject: tab.changeKind === 'STAGED' ? '已加入暂存区' : '尚未加入暂存区',
+      subject: tab.diff?.conflicted ? '合并冲突 · 当前分支与工作区' : tab.changeKind === 'STAGED' ? '已加入暂存区' : '尚未加入暂存区',
     },
     files: [tab.file],
   };
@@ -3300,9 +3585,9 @@ function SshAccessGuide({
       <ol>
         <li>在你的设备上生成并保管自己的 SSH 私钥；只向 SSH 管理员提交对应的 <code>.pub</code> 公钥。</li>
         <li>在 JetBrains Gateway 或 SSH 客户端中填写上方主机和端口，使用已授权的个人 SSH 用户名与私钥认证。</li>
-        <li>认证成功后，只打开上方“当前会话工作目录”。FlowWeave 不接收、保存或展示私钥。</li>
+        <li>认证成功后，只打开上方“当前会话工作目录”。Talos 不接收、保存或展示私钥。</li>
       </ol>
-      <aside className="agent-ssh-access-warning"><ShieldAlert size={17}/><div><b>当前尚未具备会话级 SSH 隔离</b><p>现在的 <code>flowweave</code> 是共享的宿主机 SSH 账户；它能访问 Unix 文件权限允许的目录，而不只是此会话目录。因此它只能用于本机开发或可信单用户环境，不能作为多用户生产访问方案。</p></div></aside>
+      <aside className="agent-ssh-access-warning"><ShieldAlert size={17}/><div><b>当前尚未具备会话级 SSH 隔离</b><p>当前配置的宿主机 SSH 账户由多个会话共享；它能访问 Unix 文件权限允许的目录，而不只是此会话目录。因此它只能用于本机开发或可信单用户环境，不能作为多用户生产访问方案。</p></div></aside>
       <footer><button type="button" className="primary" onClick={onClose}>我已了解</button></footer>
     </section>
   </div>;
@@ -3387,7 +3672,7 @@ function ConversationFilePreviewDialog({ request, gallery = [], onNavigate, work
   const textPreviewable = Boolean(workspaceRequest && isTextPreviewable(workspaceRequest.path, workspaceRequest.mimeType));
   const htmlPreviewable = Boolean(workspaceRequest && isHtmlPreviewable(workspaceRequest.path, workspaceRequest.mimeType));
   const previewQuery = useQuery({
-    queryKey: sessionQueryKey(host, 'conversation-file-preview', workspaceId, previewBindingId, childParentId, draftAttachmentOwnerId, workspaceRequest?.path),
+    queryKey: sessionQueryKey(host, 'conversation-file-preview', workspaceId, previewBindingId, childParentId, draftAttachmentOwnerId, workspaceRequest?.path, fileOptions.includeHidden ? 'include-hidden' : undefined),
     queryFn: async ({ signal }) => {
       let preview = await readPreview(undefined, signal);
       while (htmlPreviewable && preview.nextOffset !== undefined) {
@@ -3752,8 +4037,10 @@ function ConversationGoalMode({ goalStatus, enabled, canEnable, pending, rounds,
 
 
 function WorkspaceDrawer({
-  open, onOpen, onClose, onFullScreenConversationActiveChange, onAnnotateFileSelection, highlightedFileSelection, workspaceId, scopeKey, migrateFromScopeKey, bindingId, workDirectoryId, conversation, conversationCumulativeTokens, conversationSearch, attachments, sources, attachmentRequest, candidatePreviewRequest, markdownFileRequest, browserRequest, onBrowserRequestHandled, htmlPreviewRequest, reviewChanges = [], reviewRequestId, sessionChanges = [], onReviewChanges, runtimeAvailable, gitSwitchAvailable, runtimeTasks, agentDefinitions, sessionStopped, childActivity, onActiveChildChange, sidebarQuestion, onSidebarDraftChange, onSidebarBindingCreated, onOpenSidebarQuestion, onCloseSidebarQuestion, onOpenConversationReference, onPreviewAttachment, onQuoteChildResult,
+  open, onOpen, onClose, onFullScreenConversationActiveChange, onAnnotateFileSelection, highlightedFileSelection, workspaceId, scopeKey, migrateFromScopeKey, bindingId, workDirectoryId, conversation, conversationCumulativeTokens, conversationSearch, attachments, sources, attachmentRequest, candidatePreviewRequest, markdownFileRequest, browserRequest, onBrowserRequestHandled, htmlPreviewRequest, reviewChanges = [], reviewRequestId, sessionChanges = [], onReviewChanges, runtimeAvailable, gitSwitchAvailable, runtimeTasks, agentDefinitions, sessionStopped, childActivity, readingChildren, onReadChild, onActiveChildChange, sidebarQuestion, onSidebarDraftChange, onSidebarBindingCreated, onOpenSidebarQuestion, onCloseSidebarQuestion, onOpenConversationReference, onPreviewAttachment, onQuoteChildResult,
 }: {
+  readingChildren: ReadonlySet<string>;
+  onReadChild: (parentId: string, childId: string) => Promise<void>;
   open: boolean; onOpen: () => void; onClose: () => void; onFullScreenConversationActiveChange: (active: boolean) => void; onAnnotateFileSelection?: (path: string, selection: FileSelection, quote: string) => void; highlightedFileSelection?: { path: string; selection: FileSelection }; workspaceId: string; scopeKey: string; migrateFromScopeKey?: string; bindingId?: string; workDirectoryId?: string; conversation?: AgentConversation; conversationCumulativeTokens?: number | null; conversationSearch?: ReactNode; attachments: AgentAttachment[]; sources: ConversationSource[]; attachmentRequest?: { key: string; attachment?: AgentAttachment; showHiddenFiles?: boolean }; candidatePreviewRequest?: CandidateFilePreviewRequest; markdownFileRequest?: MarkdownFileRequest; browserRequest?: { key: string; scopeKey: string; url: string }; onBrowserRequestHandled: (key: string) => void; htmlPreviewRequest?: { key: string; filename: string; document?: string; sourceUrl?: string }; reviewChanges?: WorkspaceFileChange[]; reviewRequestId?: string; sessionChanges?: WorkspaceFileChange[]; onReviewChanges?: (changes: WorkspaceFileChange[]) => void; runtimeAvailable: boolean; gitSwitchAvailable: boolean; runtimeTasks: RuntimeTaskProjection[]; agentDefinitions: CapabilityAsset[]; sessionStopped: boolean; childActivity: AgentChildActivity[]; onActiveChildChange: (value: { parentId: string; childId: string } | undefined) => void; sidebarQuestion?: { requestKey: string; sourceBindingId: string; sidebarBindingId?: string; reference?: AgentConversationReference; draft?: SidebarConversationDraft }; onSidebarDraftChange: (sourceBindingId: string, draft: SidebarConversationDraft) => void; onSidebarBindingCreated: (sourceBindingId: string, sidebarBindingId: string) => void; onOpenSidebarQuestion?: () => void; onCloseSidebarQuestion: () => void; onOpenConversationReference: (reference: AgentConversationReference) => void; onPreviewAttachment: (attachment: AgentAttachment, previewBindingId?: string, childParentId?: string, previewWorkingDirectory?: string) => void; onQuoteChildResult: (parentId: string, reference: { source_binding_id: string; source_event_id: string; content: string }) => void;
 }) {
   const { api, browserUrl, fileUrl } = useAgentSessionGateway();
@@ -3771,21 +4058,29 @@ function WorkspaceDrawer({
   const clampPanelWidth = useCallback((value: number) => clampWorkspaceToolWidth(value, availableToolWidth()), [availableToolWidth]);
   const [scopeStates, setScopeStates] = useState<Record<string, WorkspaceToolScopeState>>(() => readWorkspaceToolState(toolsStorageKey));
   const [panelWidth, setPanelWidth] = useState(() => {
-    const stored = Number(localStorage.getItem('flowweave:workspace-tool-width'));
+    const stored = Number(localStorage.getItem('talos:workspace-tool-width'));
     return clampWorkspaceToolWidth(Number.isFinite(stored) ? stored : 400);
   });
   const fileTreeMinimumWidth = 180;
   const [fileTreeWidth, setFileTreeWidth] = useState(() => {
-    const stored = Number(localStorage.getItem('flowweave:workspace-file-tree-width'));
+    const stored = Number(localStorage.getItem('talos:workspace-file-tree-width'));
     return Math.min(520, Math.max(fileTreeMinimumWidth, Number.isFinite(stored) ? stored : 300));
   });
   const [fileTreeCollapsed, setFileTreeCollapsed] = useState(false);
   const [panelError, setPanelError] = useState('');
   const [closingTerminalId, setClosingTerminalId] = useState<string>();
   const [pendingTerminalClose, setPendingTerminalClose] = useState<Extract<WorkspaceToolTab, { kind: 'terminal' }>>();
+  // Terminals belong to the workspace, not to one conversation. They keep
+  // running across conversation switches, so they are stored outside the
+  // per-conversation scope states.
+  const [workspaceTerminalTabs, setWorkspaceTerminalTabs] = useState<Array<Extract<WorkspaceToolTab, { kind: 'terminal' }>>>(() => {
+    const states = readWorkspaceToolState(toolsStorageKey);
+    const tabs = Object.values(states).flatMap(state => state.tabs).filter((tab): tab is Extract<WorkspaceToolTab, { kind: 'terminal' }> => tab.kind === 'terminal');
+    return [...new Map(tabs.map(tab => [tab.terminalInstanceId, tab])).values()];
+  });
   const [fullScreen, setFullScreen] = useState(false);
   const [fullScreenView, setFullScreenView] = useState<'conversation' | 'tool'>('conversation');
-  const [environmentPreferredOpen, setEnvironmentPreferredOpen] = useState(() => localStorage.getItem('flowweave:environment-card-open') !== 'false');
+  const [environmentPreferredOpen, setEnvironmentPreferredOpen] = useState(() => localStorage.getItem('talos:environment-card-open') !== 'false');
   const [environmentToolOverride, setEnvironmentToolOverride] = useState<{ scopeKey: string; open: boolean }>();
   const resizeCollapsed = useRef(false);
   const drawerFullScreen = fullScreen;
@@ -3802,7 +4097,7 @@ function WorkspaceDrawer({
       return;
     }
     setEnvironmentPreferredOpen(next);
-    localStorage.setItem('flowweave:environment-card-open', String(next));
+    localStorage.setItem('talos:environment-card-open', String(next));
   };
   const workspaceResizeCleanup = useRef<(() => void) | undefined>(undefined);
   useEffect(() => () => workspaceResizeCleanup.current?.(), [open, fullScreen, scopeKey]);
@@ -3835,13 +4130,25 @@ function WorkspaceDrawer({
   useEscapeClose(() => setEntryMenu(undefined), Boolean(entryMenu));
   const isDeletedEntryPath = useCallback((path?: string) => Boolean(path && [...deletedEntryPaths.current].some(deleted => path === deleted || path.startsWith(`${deleted}/`))), []);
   const scopeState = scopeStates[scopeKey] ?? { tabs: [] };
+  // Workspace-owned terminals join the current scope's tabs in the tab bar and
+  // stay visible across conversation switches. `tabOrder` records their place
+  // among scope-owned tabs, so a tab created from an active terminal follows it.
+  const visibleTabs = useMemo(() => {
+    const tabs = [...scopeState.tabs.filter(tab => tab.kind !== 'terminal'), ...workspaceTerminalTabs];
+    const tabById = new Map(tabs.map(tab => [tab.id, tab]));
+    const orderedIds = Array.isArray(scopeState.tabOrder) ? scopeState.tabOrder : tabs.map(tab => tab.id);
+    const ordered = orderedIds.flatMap(id => {
+      const tab = tabById.get(id);
+      return tab ? [tab] : [];
+    });
+    const orderedSet = new Set(ordered.map(tab => tab.id));
+    return [...ordered, ...tabs.filter(tab => !orderedSet.has(tab.id))];
+  }, [scopeState.tabOrder, scopeState.tabs, workspaceTerminalTabs]);
   const activeChildTab = scopeState.tabs.find((tab): tab is Extract<WorkspaceToolTab, { kind: 'child' }> => tab.kind === 'child' && tab.id === scopeState.activeTabId);
   const childPaneVisible = drawerToolsOpen && (!fullScreen || fullScreenView === 'tool') && Boolean(activeChildTab);
-  const childQueryKey = useMemo(() => sessionQueryKey(host, 'children', workspaceId, bindingId), [bindingId, host, workspaceId]);
-  const childrenQuery = useQuery({ queryKey: childQueryKey,
+  const childrenQuery = useQuery({ queryKey: childConversationsQueryKey(host, workspaceId, bindingId),
     queryFn: ({ signal }) => agentWorkspaceApi.agentChildConversations(bindingId!, signal),
     enabled: Boolean(bindingId), retry: false, refetchOnWindowFocus: false, refetchInterval: 15_000 });
-  const [readingChildren, setReadingChildren] = useState<Set<string>>(new Set());
   const children = useMemo(() => (childrenQuery.data ?? []).map(child => ({
     ...child,
     ...(conversation?.lifecycle === 'DELETE_PENDING' ? { lifecycle: 'DELETE_PENDING' as const } : {}),
@@ -3863,15 +4170,12 @@ function WorkspaceDrawer({
   const activeChild = children.find(child => child.id === activeChildTab?.childId);
   const markChildRead = useCallback((childId: string) => {
     if (!bindingId) return;
-    const parentId = bindingId;
-    setReadingChildren(current => new Set(current).add(childId));
-    void agentWorkspaceApi.setAgentChildUnread(parentId, childId, false).then(async value => {
-      await queryClient.cancelQueries({ queryKey: childQueryKey });
-      queryClient.setQueryData<AgentChildConversation[]>(childQueryKey, current => current?.map(child => child.id === childId
-        ? { ...child, ...value, final_reply_preview: null } : child));
-    }).catch(reason => setPanelError(reason instanceof Error ? reason.message : '确认子会话已读失败'))
-      .finally(() => setReadingChildren(current => { const next = new Set(current); next.delete(childId); return next; }));
-  }, [bindingId, childQueryKey, queryClient]);
+    void onReadChild(bindingId, childId).catch(reason => {
+      const visible = visibleChildSelection.current;
+      if (visible.parentId !== bindingId || visible.childId !== childId) return;
+      setPanelError(reason instanceof Error ? reason.message : '确认子会话已读失败');
+    });
+  }, [bindingId, onReadChild]);
   useEffect(() => {
     onActiveChildChange(childPaneVisible && activeChildTab && bindingId
       ? { parentId: bindingId, childId: activeChildTab.childId } : undefined);
@@ -3888,8 +4192,9 @@ function WorkspaceDrawer({
     });
   }, [updateScope]);
   useEffect(() => {
-    sessionStorage.setItem(toolsStorageKey, JSON.stringify(persistentWorkspaceToolState(scopeStates)));
-  }, [scopeStates, toolsStorageKey]);
+    const states = Object.fromEntries(Object.entries(scopeStates).map(([key, state]) => [key, { ...state, tabs: state.tabs.filter(tab => tab.kind !== 'terminal') }]));
+    sessionStorage.setItem(toolsStorageKey, JSON.stringify(persistentWorkspaceToolState({ ...states, 'workspace-terminals': { tabs: workspaceTerminalTabs } })));
+  }, [scopeStates, toolsStorageKey, workspaceTerminalTabs]);
   useEffect(() => {
     if (!migrateFromScopeKey || migrateFromScopeKey === scopeKey) return;
     setScopeStates(current => {
@@ -3901,10 +4206,10 @@ function WorkspaceDrawer({
     });
   }, [migrateFromScopeKey, scopeKey]);
   useEffect(() => {
-    localStorage.setItem('flowweave:workspace-tool-width', String(panelWidth));
+    localStorage.setItem('talos:workspace-tool-width', String(panelWidth));
   }, [panelWidth]);
   useEffect(() => {
-    localStorage.setItem('flowweave:workspace-file-tree-width', String(fileTreeWidth));
+    localStorage.setItem('talos:workspace-file-tree-width', String(fileTreeWidth));
   }, [fileTreeWidth]);
   useEffect(() => {
     const clamp = () => setPanelWidth(current => clampPanelWidth(current));
@@ -3940,6 +4245,14 @@ function WorkspaceDrawer({
       setFullScreenView('conversation');
     }
   }, [open, scopeKey]);
+  // Without a conversation there is nothing to keep beside the tools, so a
+  // workspace-only drawer always opens expanded.
+  useEffect(() => {
+    if (!open || !scopeKey.startsWith('workspace:')) return;
+    ensureLauncherTab();
+    setFullScreenView('tool');
+    setFullScreen(true);
+  }, [ensureLauncherTab, open, scopeKey]);
   useEffect(() => {
     if (!entryMenu) return;
     const close = () => setEntryMenu(undefined);
@@ -4160,11 +4473,19 @@ function WorkspaceDrawer({
     updateScope(current => ({
       ...current,
       tabs: [...current.tabs, { id: launcherId, kind: 'launcher' }],
+      tabOrder: (() => {
+        const availableIds = [...current.tabs.filter(tab => tab.kind !== 'terminal'), ...workspaceTerminalTabs].map(tab => tab.id);
+        const order = [...(Array.isArray(current.tabOrder) ? current.tabOrder : availableIds)];
+        for (const id of availableIds) if (!order.includes(id)) order.push(id);
+        const activeIndex = current.activeTabId ? order.indexOf(current.activeTabId) : -1;
+        order.splice(activeIndex < 0 ? order.length : activeIndex + 1, 0, launcherId);
+        return order;
+      })(),
       activeTabId: launcherId,
     }));
     setFullScreenView('tool');
     onOpen();
-  }, [onOpen, updateScope]);
+  }, [onOpen, updateScope, workspaceTerminalTabs]);
   const chooseLauncherTool = useCallback((launcherId: string, openTool: () => void) => {
     updateScope(current => ({
       ...current,
@@ -4256,15 +4577,20 @@ function WorkspaceDrawer({
     }));
     onOpen();
   }, [onOpen, reviewChanges, updateScope]);
-  const openSources = useCallback(() => {
-    if (!sources.length) return;
+  const openResources = useCallback((origin: ConversationSource['origin']) => {
+    const tab: Extract<WorkspaceToolTab, { kind: 'inputs' | 'outputs' }> = origin === 'input'
+      ? { id: 'inputs', kind: 'inputs' }
+      : { id: 'outputs', kind: 'outputs' };
+    if (!sources.some(source => source.origin === origin)) return;
     updateScope(current => ({
       ...current,
-      tabs: current.tabs.some(tab => tab.kind === 'sources') ? current.tabs : [...current.tabs, { id: 'sources', kind: 'sources' }],
-      activeTabId: 'sources',
+      tabs: current.tabs.some(candidate => candidate.kind === tab.kind) ? current.tabs : [...current.tabs, tab],
+      activeTabId: tab.id,
     }));
     onOpen();
   }, [onOpen, sources, updateScope]);
+  const openInputs = useCallback(() => openResources('input'), [openResources]);
+  const openOutputs = useCallback(() => openResources('output'), [openResources]);
   const openChildren = () => {
     updateScope(current => ({
       ...current,
@@ -4361,13 +4687,10 @@ function WorkspaceDrawer({
   const openTerminal = useCallback(() => {
     if (!runtimeAvailable) return;
     const terminalInstanceId = randomId();
-    updateScope(current => ({
-      ...current,
-      tabs: [...current.tabs, { id: `terminal:${terminalInstanceId}`, kind: 'terminal', terminalInstanceId }],
-      activeTabId: `terminal:${terminalInstanceId}`,
-    }));
+    setWorkspaceTerminalTabs(current => [...current, { id: `terminal:${terminalInstanceId}`, kind: 'terminal', terminalInstanceId, workDirectoryId: workDirectoryId ?? conversation?.work_directory_id ?? undefined, workingDirectory: details?.working_directory }]);
+    updateScope(current => ({ ...current, activeTabId: `terminal:${terminalInstanceId}` }));
     onOpen();
-  }, [onOpen, runtimeAvailable, updateScope]);
+  }, [conversation?.work_directory_id, details?.working_directory, onOpen, runtimeAvailable, updateScope, workDirectoryId]);
   useEffect(() => {
     if (!sidebarQuestion) {
       updateScope(current => {
@@ -4523,13 +4846,14 @@ function WorkspaceDrawer({
       setPanelError('');
       setClosingTerminalId(tab.terminalInstanceId);
       try {
-        await api.closeTerminal(workspaceId, tab.terminalInstanceId);
+        await api.closeTerminal(workspaceId, tab.terminalInstanceId, { bindingId: tab.bindingId, workDirectoryId: tab.workDirectoryId });
       } catch (error) {
         setPanelError(error instanceof Error ? error.message : '终端关闭失败，请稍后重试。');
         setClosingTerminalId(undefined);
         return;
       }
       setClosingTerminalId(undefined);
+      setWorkspaceTerminalTabs(current => current.filter(candidate => candidate.id !== tab.id));
     }
     updateScope(current => {
       const tabs = current.tabs.filter(candidate => candidate.id !== tab.id);
@@ -4539,13 +4863,15 @@ function WorkspaceDrawer({
       return {
         ...current,
         tabs,
-        activeTabId: current.activeTabId === tab.id ? neighbor?.id : current.activeTabId,
+        activeTabId: current.activeTabId === tab.id
+          ? neighbor?.id ?? workspaceTerminalTabs.filter(candidate => candidate.id !== tab.id).at(-1)?.id
+          : current.activeTabId,
         selectedGitFile: tab.kind === 'git' ? undefined : current.selectedGitFile,
       };
     });
     if (tab.kind === 'sidebar-chat') onCloseSidebarQuestion();
     if (tab.kind === 'git' || tab.kind === 'git-working') setClosedGitDiffEpoch(current => current + 1);
-    if (scopeState.tabs.length === 1 && scopeState.tabs[0]?.id === tab.id) {
+    if (!scopeState.tabs.some(candidate => candidate.id !== tab.id) && !workspaceTerminalTabs.some(candidate => candidate.id !== tab.id)) {
       setFullScreen(false);
       onClose();
     }
@@ -4747,7 +5073,21 @@ function WorkspaceDrawer({
     refetchOnWindowFocus: 'always',
     retry: (count, error) => !(error instanceof ApiError && (error.status < 500 || error.status === 503)) && count < 2,
   });
-  const workspaceRepositoryBranches = useMemo(() => new Map((workspaceGitBranchesQuery.data?.repositories ?? []).filter(item => item.branch).map(item => [item.path.replace(/\/+$/, ''), item] as const)), [workspaceGitBranchesQuery.data?.repositories]);
+  const workspaceRepositoryBranches = useMemo(() => {
+    // The lightweight branch poll reports local metadata only and therefore
+    // resets remote_status to "unverified". Keep the latest verified
+    // ahead/behind projection from the summary query for matching repositories.
+    const verifiedByPath = new Map((workspaceGitSummaryRepositoriesQuery.data?.repositories ?? [])
+      .filter(item => item.remote_status === 'verified')
+      .map(item => [item.path.replace(/\/+$/, ''), item] as const));
+    return new Map((workspaceGitBranchesQuery.data?.repositories ?? []).filter(item => item.branch).map(item => {
+      const path = item.path.replace(/\/+$/, '');
+      const verified = verifiedByPath.get(path);
+      return [path, verified && verified.head === item.head && verified.branch === item.branch
+        ? { ...item, ...verified }
+        : item] as const;
+    }));
+  }, [workspaceGitBranchesQuery.data?.repositories, workspaceGitSummaryRepositoriesQuery.data?.repositories]);
   const workspaceGitRepository = useMemo(
     () => workspaceRootGitRepository(workspaceGitSummaryRepositoriesQuery.data?.repositories ?? [], details?.working_directory),
     [details?.working_directory, workspaceGitSummaryRepositoriesQuery.data?.repositories],
@@ -4806,9 +5146,12 @@ function WorkspaceDrawer({
   const sessionChangeAdditions = sessionChanges.reduce((total, change) => total + change.additions, 0);
   const sessionChangeDeletions = sessionChanges.reduce((total, change) => total + change.deletions, 0);
   const workspaceGitChangeCounts = gitChangeCounts(workspaceGitChangesQuery.data);
-  const visibleSources = sources.slice(0, 2);
-  const workspaceTabLabel = (tab: WorkspaceToolTab) => tab.kind === 'launcher' ? tab.title || '新标签页' : tab.kind === 'browser' ? tab.title || (() => { try { return tab.url ? new URL(tab.url).hostname : 'HTML 页面'; } catch { return '浏览器'; } })() : tab.kind === 'files' ? '文件' : tab.kind === 'changes' ? `审查${reviewChanges.length ? ` · ${reviewChanges.length}` : ''}` : tab.kind === 'sources' ? `来源${sources.length ? ` · ${sources.length}` : ''}` : tab.kind === 'children' ? '子会话' : tab.kind === 'git' ? `提交 · ${tab.details.commit.short_id}` : tab.kind === 'git-working' ? `${tab.changeKind === 'STAGED' ? '暂存' : '本地'} · ${tab.file.path.split('/').at(-1)}` : tab.kind === 'subagents' ? '子智能体' : tab.kind === 'sidebar-chat' ? '侧边聊天' : tab.kind === 'child' ? children.find(child => child.id === tab.childId)?.display_title || tab.title : details?.runtime.container_id || (details?.runtime.write_available ? '终端' : '连接中…');
-  const workspaceTabIcon = (tab: WorkspaceToolTab) => tab.kind === 'files' ? <FileCode2 size={13}/> : tab.kind === 'browser' || tab.kind === 'launcher' ? <Globe2 size={13}/> : tab.kind === 'terminal' ? <SquareTerminal size={13}/> : tab.kind === 'sidebar-chat' ? <MessageCirclePlus size={13}/> : tab.kind === 'child' ? <ChildConversationIndicator child={children.find(child => child.id === tab.childId) ?? { id: tab.childId, parent_binding_id: bindingId!, lifecycle: 'ACTIVE', unread: false, created_at: '' }} activity={visibleChildActivity.find(child => child.id === tab.childId)}/> : tab.kind === 'sources' ? <Link2 size={13}/> : tab.kind === 'children' ? <MessagesSquare size={13}/> : tab.kind === 'changes' ? <FileText size={13}/> : tab.kind === 'git' || tab.kind === 'git-working' ? <GitBranch size={13}/> : tab.kind === 'subagents' ? <Bot size={13}/> : <Plus size={13}/>;
+  const inputSources = sources.filter(source => source.origin === 'input');
+  const outputSources = sources.filter(source => source.origin === 'output');
+  const visibleSources = inputSources.slice(0, 2);
+  const visibleOutputs = outputSources.slice(0, 2);
+  const workspaceTabLabel = (tab: WorkspaceToolTab) => tab.kind === 'launcher' ? tab.title || '新标签页' : tab.kind === 'browser' ? tab.title || (() => { try { return tab.url ? new URL(tab.url).hostname : 'HTML 页面'; } catch { return '浏览器'; } })() : tab.kind === 'files' ? '文件' : tab.kind === 'changes' ? `审查${reviewChanges.length ? ` · ${reviewChanges.length}` : ''}` : tab.kind === 'inputs' ? `输入${inputSources.length ? ` · ${inputSources.length}` : ''}` : tab.kind === 'outputs' ? `输出${outputSources.length ? ` · ${outputSources.length}` : ''}` : tab.kind === 'children' ? '子会话' : tab.kind === 'git' ? `提交 · ${tab.details.commit.short_id}` : tab.kind === 'git-working' ? `${tab.changeKind === 'STAGED' ? '暂存' : '本地'} · ${tab.file.path.split('/').at(-1)}` : tab.kind === 'subagents' ? '子智能体' : tab.kind === 'sidebar-chat' ? '侧边聊天' : tab.kind === 'child' ? children.find(child => child.id === tab.childId)?.display_title || tab.title : details?.runtime.container_id || (details?.runtime.write_available ? '终端' : '连接中…');
+  const workspaceTabIcon = (tab: WorkspaceToolTab) => tab.kind === 'files' ? <FileCode2 size={13}/> : tab.kind === 'browser' || tab.kind === 'launcher' ? <Globe2 size={13}/> : tab.kind === 'terminal' ? <SquareTerminal size={13}/> : tab.kind === 'sidebar-chat' ? <MessageCirclePlus size={13}/> : tab.kind === 'child' ? <ChildConversationIndicator child={children.find(child => child.id === tab.childId) ?? { id: tab.childId, parent_binding_id: bindingId!, lifecycle: 'ACTIVE', unread: false, created_at: '' }} activity={visibleChildActivity.find(child => child.id === tab.childId)}/> : tab.kind === 'inputs' ? <FileInput size={13}/> : tab.kind === 'outputs' ? <FileOutput size={13}/> : tab.kind === 'children' ? <MessagesSquare size={13}/> : tab.kind === 'changes' ? <FileText size={13}/> : tab.kind === 'git' || tab.kind === 'git-working' ? <GitBranch size={13}/> : tab.kind === 'subagents' ? <Bot size={13}/> : <Plus size={13}/>;
   const conversationTabLabel = conversation ? conversationName(conversation) : '新会话';
   const openChild = (child: AgentChildConversation) => {
     const id = `child:${child.id}`;
@@ -4848,7 +5191,8 @@ function WorkspaceDrawer({
       后续直接恢复。相关 SSH 状态和说明弹窗仍可复用，不影响工作区功能。
       <article className="agent-workspace-ide"><MonitorCog size={16}/><div><small>IDEA / Gateway</small><button type="button" className="agent-ssh-access-trigger" disabled={!sshRemoteReady} onClick={() => setSshAccessOpen(true)}>SSH 接入说明<ChevronRight size={13}/></button></div></article>
     */}
-    <article className="agent-workspace-sources"><Link2 size={16}/><div><small>来源</small>{sources.length ? <><div className="agent-workspace-source-list">{visibleSources.map(source => <button type="button" key={source.id} title={`查看来源详情：${source.label}`} onClick={openSources}><span className="agent-workspace-source-glyph"><ConversationSourceGlyph source={source} size={12}/></span><span><b>{source.label}</b><em>{conversationSourceKind(source)}</em></span></button>)}</div>{sources.length > visibleSources.length && <button type="button" className="agent-workspace-view-all-sources" onClick={openSources}><Link2 size={12}/><span>查看全部</span></button>}</> : <p>用户输入的链接、文件和图片会集中显示在这里。</p>}</div></article>
+    <article className="agent-workspace-resources"><FileInput size={16}/><div><small>输入</small>{inputSources.length ? <><div className="agent-workspace-source-list">{visibleSources.map(source => <button type="button" key={source.id} title={`查看输入详情：${source.label}`} onClick={openInputs}><span className="agent-workspace-source-glyph"><ConversationSourceGlyph source={source} size={12}/></span><span><b>{source.label}</b><em>{conversationSourceKind(source)}</em></span></button>)}</div>{inputSources.length > visibleSources.length && <button type="button" className="agent-workspace-view-all-sources" onClick={openInputs}><Link2 size={12}/><span>查看全部</span></button>}</> : <p>用户输入的链接、文件和图片会集中显示在这里。</p>}</div></article>
+    <article className="agent-workspace-resources"><FileOutput size={16}/><div><small>输出</small>{outputSources.length ? <><div className="agent-workspace-source-list">{visibleOutputs.map(source => <button type="button" key={source.id} title={`查看输出详情：${source.label}`} onClick={openOutputs}><span className="agent-workspace-source-glyph"><ConversationSourceGlyph source={source} size={12}/></span><span><b>{source.label}</b><em>{conversationSourceKind(source)}</em></span></button>)}</div>{outputSources.length > visibleOutputs.length && <button type="button" className="agent-workspace-view-all-sources" onClick={openOutputs}><Link2 size={12}/><span>查看全部</span></button>}</> : <p>回复中的图片、链接和工作区文件会显示在这里。</p>}</div></article>
   </section>;
       return <><aside ref={drawerRef} className={`agent-workspace-drawer ${drawerToolsOpen ? 'tools-open' : 'summary-open'}${drawerFullScreen ? ' fullscreen' : ''}${fullScreenConversationActive ? ' conversation-active' : ''}${environmentOpen ? ' environment-open' : ' environment-hidden'}`} style={{ width: drawerFullScreen ? undefined : panelWidth, '--agent-workspace-tool-width': `${panelWidth}px` } as CSSProperties} aria-label={drawerFullScreen ? '全屏工作区工具' : undefined}>
     {open && !fullScreen && <div className="agent-workspace-resizer" role="separator" aria-label="调整工作区工具宽度" aria-orientation="vertical" onPointerDown={startResize}/>}
@@ -4861,21 +5205,21 @@ function WorkspaceDrawer({
       {!open && (() => {
         // One entry point: "+" opens a new launcher tab; once tabs exist the same
         // button shows their count and restores the previous tabs.
-        const tabCount = scopeState.tabs.length;
+        const tabCount = visibleTabs.length;
         const label = tabCount ? `打开工作区工具（${tabCount} 个页签）` : '新建工作区页签';
         return <button type="button" className={`agent-workspace-new-tab-trigger${tabCount ? ' has-tabs' : ''}`} aria-label={label} title={label} onClick={() => { if (!tabCount) ensureLauncherTab(); else setFullScreenView('tool'); onOpen(); }}>{tabCount ? <b aria-hidden="true">{tabCount > 9 ? '9+' : tabCount}</b> : <SquarePlus size={16}/>}</button>;
       })()}
       {fullScreenConversationActive && <button type="button" aria-label="退出全屏" title="退出全屏（Esc）" onClick={() => setFullScreen(false)}><Minimize size={16} strokeWidth={1.7}/></button>}
     </div>}
     <section className={`agent-workspace-tool-shell ${drawerToolsOpen ? '' : 'panel-hidden'}`}>
-              <header><nav className="agent-workspace-tabs" aria-label="工作区页签">{fullScreen && <div className={fullScreenView === 'conversation' ? 'active fixed' : 'fixed'}><button type="button" className="agent-workspace-tab-select" title={conversationTabLabel} onClick={() => setFullScreenView('conversation')} onDoubleClick={() => setFullScreen(false)}><span>{conversationTabLabel}</span></button></div>}{scopeState.tabs.map(tab => <div key={tab.id} className={scopeState.activeTabId === tab.id && (!fullScreen || fullScreenView === 'tool') ? 'active' : ''}><button type="button" className="agent-workspace-tab-select" aria-label={workspaceTabLabel(tab)} onClick={() => { setFullScreenView('tool'); updateScope(current => ({ ...current, activeTabId: tab.id })); }} onDoubleClick={() => setFullScreen(current => !current)}><i className="agent-workspace-tab-icon">{workspaceTabIcon(tab)}</i><span>{workspaceTabLabel(tab)}</span></button><button type="button" className="agent-workspace-tab-close" aria-label={`关闭${workspaceTabLabel(tab)}页签`} disabled={tab.kind === 'terminal' && closingTerminalId === tab.terminalInstanceId} onClick={() => { if (tab.kind !== 'terminal' || closingTerminalId !== tab.terminalInstanceId) requestCloseTab(tab); }}><X size={12}/></button></div>)}<button type="button" className="agent-workspace-new-tab" aria-label="新建工作区页签" title="新建页签" onClick={openLauncher}><Plus size={15}/></button></nav><div className="agent-workspace-tool-actions">{fullScreen ? <><button type="button" aria-label={environmentOpen ? '隐藏悬浮信息卡' : '显示悬浮信息卡'} title={environmentOpen ? '隐藏悬浮信息卡' : '显示悬浮信息卡'} aria-pressed={environmentOpen} onClick={toggleEnvironment}>{environmentOpen ? <MonitorOff size={15}/> : <MonitorCog size={15}/>}</button><button type="button" aria-label="退出全屏" title="退出全屏（Esc）" onClick={() => setFullScreen(false)}><Minimize size={16} strokeWidth={1.7}/></button><button type="button" aria-label="隐藏工作区工具" title="隐藏工作区工具并返回会话，保留所有页签" onClick={hideWorkspaceTools}><PanelRight size={16} strokeWidth={1.7}/></button></> : <><button type="button" aria-label="全屏查看工作区工具" title="全屏查看" onClick={() => { setFullScreenView('tool'); setFullScreen(true); }}><Maximize size={16} strokeWidth={1.7}/></button><button type="button" aria-label="隐藏工作区工具" title="隐藏工作区工具，保留所有页签" onClick={hideWorkspaceTools}><PanelRight size={16} strokeWidth={1.7}/></button></>}</div></header>
+              <header><nav className="agent-workspace-tabs" aria-label="工作区页签">{fullScreen && conversation && <div className={fullScreenView === 'conversation' ? 'active fixed' : 'fixed'}><button type="button" className="agent-workspace-tab-select" title={conversationTabLabel} onClick={() => setFullScreenView('conversation')} onDoubleClick={() => setFullScreen(false)}><span>{conversationTabLabel}</span></button></div>}{visibleTabs.map(tab => <div key={tab.id} className={scopeState.activeTabId === tab.id && (!fullScreen || fullScreenView === 'tool') ? 'active' : ''}><button type="button" className="agent-workspace-tab-select" aria-label={workspaceTabLabel(tab)} onClick={() => { setFullScreenView('tool'); updateScope(current => ({ ...current, activeTabId: tab.id })); }} onDoubleClick={() => setFullScreen(current => !current)}><i className="agent-workspace-tab-icon">{workspaceTabIcon(tab)}</i><span>{workspaceTabLabel(tab)}</span></button><button type="button" className="agent-workspace-tab-close" aria-label={`关闭${workspaceTabLabel(tab)}页签`} disabled={tab.kind === 'terminal' && closingTerminalId === tab.terminalInstanceId} onClick={() => { if (tab.kind !== 'terminal' || closingTerminalId !== tab.terminalInstanceId) requestCloseTab(tab); }}><X size={12}/></button></div>)}<button type="button" className="agent-workspace-new-tab" aria-label="新建工作区页签" title="新建页签" onClick={openLauncher}><Plus size={15}/></button></nav><div className="agent-workspace-tool-actions">{fullScreen ? <><button type="button" aria-label={environmentOpen ? '隐藏悬浮信息卡' : '显示悬浮信息卡'} title={environmentOpen ? '隐藏悬浮信息卡' : '显示悬浮信息卡'} aria-pressed={environmentOpen} onClick={toggleEnvironment}>{environmentOpen ? <MonitorOff size={15}/> : <MonitorCog size={15}/>}</button><button type="button" aria-label="退出全屏" title="退出全屏（Esc）" onClick={() => setFullScreen(false)}><Minimize size={16} strokeWidth={1.7}/></button><button type="button" aria-label="隐藏工作区工具" title="隐藏工作区工具并返回会话，保留所有页签" onClick={hideWorkspaceTools}><PanelRight size={16} strokeWidth={1.7}/></button></> : <><button type="button" aria-label="全屏查看工作区工具" title="全屏查看" onClick={() => { setFullScreenView('tool'); setFullScreen(true); }}><Maximize size={16} strokeWidth={1.7}/></button><button type="button" aria-label="隐藏工作区工具" title="隐藏工作区工具，保留所有页签" onClick={hideWorkspaceTools}><PanelRight size={16} strokeWidth={1.7}/></button></>}</div></header>
       <div className="agent-workspace-tool-body">
         <ChildConversationPane hostId={host.id} parentId={bindingId} child={activeChild} active={childPaneVisible} onRead={markChildRead} onQuoteParent={onQuoteChildResult} onVisualComplete={onChildVisualComplete} onPreviewAttachment={onPreviewAttachment} onOpenConversationReference={onOpenConversationReference}/>
 
         {panelError && <p className="agent-workspace-panel-error" role="alert"><span>{panelError}</span><button type="button" aria-label="关闭错误提示" onClick={() => setPanelError('')}><X size={13}/></button></p>}
-        {scopeState.tabs.filter((tab): tab is Extract<WorkspaceToolTab, { kind: 'launcher' }> => tab.kind === 'launcher').map(tab => <section key={tab.id} className={`agent-workspace-tab-launcher ${scopeState.activeTabId === tab.id ? 'active' : ''}`}><WorkspaceBrowser tab={{ url: tab.url ?? '', title: tab.title }} workspaceId={workspaceId} bindingId={bindingId} workDirectoryId={workDirectoryId} browserUrl={browserUrl} onUrlChange={(url, title) => navigateLauncherBrowser(tab.id, url, title)} startPage={<div className="agent-workspace-tab-launcher-cards"><p>工具</p><button type="button" onClick={() => chooseLauncherTool(tab.id, () => openFiles())}><FileCode2 size={16}/>文件</button><button type="button" disabled={!runtimeAvailable} onClick={() => chooseLauncherTool(tab.id, openTerminal)}><SquareTerminal size={16}/>终端</button>{onOpenSidebarQuestion && <button type="button" onClick={() => chooseLauncherTool(tab.id, onOpenSidebarQuestion)}><MessageCirclePlus size={16}/>侧边聊天</button>}<button type="button" onClick={() => chooseLauncherTool(tab.id, openGitHistory)}><GitBranch size={16}/>Git 历史</button>{reviewChanges.length > 0 && <button type="button" onClick={() => chooseLauncherTool(tab.id, () => openChanges())}><FileText size={16}/>审查改动</button>}{sources.length > 0 && <button type="button" onClick={() => chooseLauncherTool(tab.id, () => openSources)}><Link2 size={16}/>来源</button>}{runtimeTasks.length > 0 && <button type="button" onClick={() => chooseLauncherTool(tab.id, () => openRuntimeTasks())}><Bot size={16}/>子智能体</button>}</div>}/></section>)}
+        {scopeState.tabs.filter((tab): tab is Extract<WorkspaceToolTab, { kind: 'launcher' }> => tab.kind === 'launcher').map(tab => <section key={tab.id} className={`agent-workspace-tab-launcher ${scopeState.activeTabId === tab.id ? 'active' : ''}`}><WorkspaceBrowser tab={{ url: tab.url ?? '', title: tab.title }} workspaceId={workspaceId} bindingId={bindingId} workDirectoryId={workDirectoryId} browserUrl={browserUrl} onUrlChange={(url, title) => navigateLauncherBrowser(tab.id, url, title)} startPage={<div className="agent-workspace-tab-launcher-cards"><p>工具</p><button type="button" onClick={() => chooseLauncherTool(tab.id, () => openFiles())}><FileCode2 size={16}/>文件</button><button type="button" disabled={!runtimeAvailable} onClick={() => chooseLauncherTool(tab.id, openTerminal)}><SquareTerminal size={16}/>终端</button>{onOpenSidebarQuestion && <button type="button" onClick={() => chooseLauncherTool(tab.id, onOpenSidebarQuestion)}><MessageCirclePlus size={16}/>侧边聊天</button>}{conversation && <><button type="button" onClick={() => chooseLauncherTool(tab.id, openGitHistory)}><GitBranch size={16}/>Git 历史</button>{reviewChanges.length > 0 && <button type="button" onClick={() => chooseLauncherTool(tab.id, () => openChanges())}><FileText size={16}/>审查改动</button>}{inputSources.length > 0 && <button type="button" onClick={() => chooseLauncherTool(tab.id, openInputs)}><Link2 size={16}/>输入</button>}{outputSources.length > 0 && <button type="button" onClick={() => chooseLauncherTool(tab.id, openOutputs)}><Link2 size={16}/>输出</button>}{runtimeTasks.length > 0 && <button type="button" onClick={() => chooseLauncherTool(tab.id, () => openRuntimeTasks())}><Bot size={16}/>子智能体</button>}</>}</div>}/></section>)}
         {scopeState.tabs.filter((tab): tab is Extract<WorkspaceToolTab, { kind: 'browser' }> => tab.kind === 'browser').map(tab => <div key={tab.id} className={`agent-workspace-browser-tab-panel ${scopeState.activeTabId === tab.id ? 'active' : ''}`}><WorkspaceBrowser tab={tab} workspaceId={workspaceId} bindingId={bindingId} workDirectoryId={workDirectoryId} browserUrl={browserUrl} onUrlChange={(url, title) => updateScope(current => ({ ...current, tabs: current.tabs.map(candidate => candidate.id === tab.id && candidate.kind === 'browser' ? { ...candidate, url, address: url, title, document: undefined } : candidate) }))}/></div>)}
-        {loadingOrError || (!scopeState.tabs.filter(tab => tab.kind !== 'launcher').length ? !browserTabIsActive && <div className="agent-drawer-empty"><b>选择工作区工具</b><span>点击顶部“新建页签”，再选择文件、终端或其他工具。</span></div> : details && <div className={`agent-workspace-tool-content${gitSidebarVisible ? ' fullscreen-git-layout' : ''}`} style={browserTabIsActive ? { display: 'none' } : undefined}>
+        {loadingOrError || (!visibleTabs.filter(tab => tab.kind !== 'launcher').length ? !browserTabIsActive && <div className="agent-drawer-empty"><b>选择工作区工具</b><span>点击顶部“新建页签”，再选择文件、终端或其他工具。</span></div> : details && <div className={`agent-workspace-tool-content${gitSidebarVisible ? ' fullscreen-git-layout' : ''}`} style={browserTabIsActive ? { display: 'none' } : undefined}>
           {scopeState.tabs.some(tab => tab.kind === 'files') && <section className={`agent-workspace-files ${scopeState.activeTabId === 'files' ? 'active' : ''}${gitSidebarVisible ? ' fullscreen-git' : ''}${fileTreeCollapsed ? ' file-tree-collapsed' : ''}`} style={{ '--file-tree-width': `${fileTreeWidth}px` } as CSSProperties}>
             <div className="agent-file-tree-pane" onClick={event => {
               if ((event.target as HTMLElement).closest('button, a, input, [role=treeitem], .agent-workspace-upload-list')) return;
@@ -4899,12 +5243,13 @@ function WorkspaceDrawer({
           </section>}
           {scopeState.tabs.some(tab => tab.kind === 'changes') && <div className={`agent-changes-tab-panel ${scopeState.activeTabId === 'changes' ? 'active' : ''}`}><WorkspaceChangesReview changes={reviewChanges} selectedId={scopeState.selectedChangeId} onSelect={selectedChangeId => updateScope(current => ({ ...current, selectedChangeId }))} onOpenSource={openSourceFile} workspaceRoot={details.working_directory}/></div>}
           {scopeState.tabs.some(tab => tab.kind === 'children') && <div className={`agent-changes-tab-panel ${scopeState.activeTabId === 'children' ? 'active' : ''}`}><section className="agent-child-details-panel" aria-label="全部子会话"><ChildConversationList children={children} activity={visibleChildActivity.filter(child => child.parent_binding_id === bindingId)} onSelect={openChild}/></section></div>}
-          {scopeState.tabs.some(tab => tab.kind === 'sources') && <div className={`agent-changes-tab-panel ${scopeState.activeTabId === 'sources' ? 'active' : ''}`}><ConversationSourcesReview sources={sources} onOpenAttachment={attachment => { setCandidatePreview(undefined); selectFile(attachment.path); }}/></div>}
-          {scopeState.tabs.filter((tab): tab is Extract<WorkspaceToolTab, { kind: 'git' }> => tab.kind === 'git').map(tab => <div key={tab.id} className={`agent-changes-tab-panel agent-git-commit-tab ${scopeState.activeTabId === tab.id ? 'active' : ''}`}><WorkspaceGitCommitReview key={`${tab.details.commit.id}:${tab.diff.path}`} details={tab.details} initialDiff={tab.diff} loadDiff={path => api.gitDiff(workspaceId, tab.details.repository.path, tab.details.commit.id, path, gitOptions)} onOpenSource={openSourcePath}/></div>)}
+          {scopeState.tabs.some(tab => tab.kind === 'inputs') && <div className={`agent-changes-tab-panel ${scopeState.activeTabId === 'inputs' ? 'active' : ''}`}><ConversationSourcesReview origin="input" sources={inputSources} onOpenAttachment={attachment => { setCandidatePreview(undefined); selectFile(attachment.path); }} onOpenWorkspaceOutput={source => { if (!source.workspacePath) return; setCandidatePreview(undefined); selectFile(source.workspacePath); }}/></div>}
+          {scopeState.tabs.some(tab => tab.kind === 'outputs') && <div className={`agent-changes-tab-panel ${scopeState.activeTabId === 'outputs' ? 'active' : ''}`}><ConversationSourcesReview origin="output" sources={outputSources} onOpenAttachment={attachment => { setCandidatePreview(undefined); selectFile(attachment.path); }} onOpenWorkspaceOutput={source => { if (!source.workspacePath) return; setCandidatePreview(undefined); selectFile(source.workspacePath); }}/></div>}
+          {scopeState.tabs.filter((tab): tab is Extract<WorkspaceToolTab, { kind: 'git' }> => tab.kind === 'git').map(tab => <div key={tab.id} className={`agent-changes-tab-panel agent-git-commit-tab ${scopeState.activeTabId === tab.id ? 'active' : ''}`}><WorkspaceGitCommitReview key={`${tab.details.commit.id}:${tab.diff.path}`} details={tab.details} initialDiff={tab.diff} loadDiff={(path, cursor) => api.gitDiff(workspaceId, tab.details.repository.path, tab.details.commit.id, path, { ...gitOptions, cursor })} onOpenSource={openSourcePath}/></div>)}
           {scopeState.tabs.filter((tab): tab is Extract<WorkspaceToolTab, { kind: 'git-working' }> => tab.kind === 'git-working').map(tab => <div key={tab.id} className={`agent-changes-tab-panel agent-git-commit-tab ${scopeState.activeTabId === tab.id ? 'active' : ''}`}><WorkspaceGitWorkingDiffReview tab={tab} onOpenSource={openSourcePath} onSelectFile={(kind, file) => openGitWorkingDiff(tab.repository, kind, file, tab.changes)}/></div>)}
           {scopeState.tabs.some(tab => tab.kind === 'subagents') && <div className={`agent-subagent-tab-panel ${scopeState.activeTabId === 'subagents' ? 'active' : ''}`}><RuntimeTaskTab tasks={runtimeTasks} definitions={agentDefinitions} selectedTaskId={scopeState.selectedRuntimeTaskId} onSelect={taskId => updateScope(current => ({ ...current, selectedRuntimeTaskId: taskId }))} sessionStopped={sessionStopped}/></div>}
           {sidebarQuestion && scopeState.tabs.some(tab => tab.kind === 'sidebar-chat') && <div className={`agent-sidebar-chat-tab-panel ${scopeState.activeTabId === 'sidebar-chat' ? 'active' : ''}`}><SidebarConversationPane key={sidebarQuestion.sourceBindingId} workspaceId={workspaceId} sourceBindingId={sidebarQuestion.sourceBindingId} sidebarBindingId={sidebarQuestion.sidebarBindingId} initialReference={sidebarQuestion.reference} draft={sidebarQuestion.draft} onDraftChange={draft => onSidebarDraftChange(sidebarQuestion.sourceBindingId, draft)} onOpenConversationReference={reference => { setFullScreen(false); setFullScreenView('conversation'); onOpenConversationReference({ ...reference, source_binding_id: reference.source_binding_id ?? sidebarQuestion.sourceBindingId }); }} onBindingCreated={sidebarBindingId => onSidebarBindingCreated(sidebarQuestion.sourceBindingId, sidebarBindingId)} onPreviewAttachment={onPreviewAttachment}/></div>}
-          {scopeState.tabs.filter((tab): tab is Extract<WorkspaceToolTab, { kind: 'terminal' }> => tab.kind === 'terminal').map(tab => <div key={tab.id} className={`agent-terminal-tab-panel ${scopeState.activeTabId === tab.id ? 'active' : ''}`}>{runtimeAvailable ? <WorkspaceTerminal workspaceId={workspaceId} terminalInstanceId={tab.terminalInstanceId} bindingId={bindingId} workDirectoryId={workDirectoryId} workingDirectory={details.working_directory}/> : <div className="agent-drawer-empty"><LoaderCircle className="agent-drawer-spinner" size={20}/><b>终端正在恢复</b><span>文件仍可使用；运行环境恢复后终端会自动可用。</span></div>}</div>)}
+          {workspaceTerminalTabs.map(tab => <div key={tab.id} className={`agent-terminal-tab-panel ${scopeState.activeTabId === tab.id ? 'active' : ''}`}>{runtimeAvailable ? <WorkspaceTerminal workspaceId={workspaceId} terminalInstanceId={tab.terminalInstanceId} bindingId={tab.bindingId} workDirectoryId={tab.workDirectoryId} workingDirectory={details.working_directory}/> : <div className="agent-drawer-empty"><LoaderCircle className="agent-drawer-spinner" size={20}/><b>终端正在恢复</b><span>文件仍可使用；运行环境恢复后终端会自动可用。</span></div>}</div>)}
           {gitSidebarVisible && gitRepository && <WorkspaceGitSidebar key={`${scopeKey}:${gitRepository.path}`} queryScope={sessionQueryKey(host, 'workspace-git-sidebar', workspaceId, bindingId, workDirectoryId, gitRepository.path)}
             onRepositoryRead={recordGitRepositoryStatus}
             loadBranches={() => api.gitBranches(workspaceId, gitRepository.path, gitOptions)}
@@ -4936,6 +5281,8 @@ function WorkspaceDrawer({
 }
 
 export interface AgentSessionWorkbenchProps {
+  /** Optional product heading for a scoped host. */
+  hostHeading?: string;
   onNavigate: (path: string, replace?: boolean, options?: { standaloneAgentReturnTarget?: 'root' }) => void;
   /** Provided by scoped hosts whose conversation page has a product parent. */
   onReturnToSource?: () => void;
@@ -4973,7 +5320,7 @@ export function AgentSessionWorkbench({
   </AgentSessionGatewayContext.Provider>;
 }
 
-function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStateChanged, autoOpenDraft = false, locatePlanId, scopeWorkDirectoryId, embedded = false }: Omit<AgentSessionWorkbenchProps, 'gateway' | 'host'>) {
+function AgentSessionWorkbenchContent({ hostHeading, onNavigate, onReturnToSource, onHostStateChanged, autoOpenDraft = false, locatePlanId, scopeWorkDirectoryId, embedded = false }: Omit<AgentSessionWorkbenchProps, 'gateway' | 'host'>) {
   const { api, features, candidateOutputUrl, fileUrl } = useAgentSessionGateway();
   const pageActive = useRetainedPageActive();
   const pageActiveRef = useRef(pageActive);
@@ -4999,12 +5346,11 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     const recovery = initialBootstrapRecovery.current;
     return recovery ? { draft: recovery.draft, message: recovery.message } : undefined;
   });
-  const [hiddenEventIds, setHiddenEventIds] = useState<Set<string>>(() => new Set());
-  const [deferredRewriteUserEventIds, setDeferredRewriteUserEventIds] = useState<Set<string>>(() => new Set());
+  const pendingBootstrapSelectionScope = useRef<string | undefined>(initialBootstrapRecovery.current?.draft.id);
   const [escPauseConfirmation, setEscPauseConfirmation] = useState(false);
   const escPauseConfirmationTimer = useRef<number | undefined>(undefined);
   const confirmPauseOnEscapeRef = useRef<((event: KeyboardEvent) => void) | undefined>(undefined);
-  const [flowWeaveReconnect, setFlowWeaveReconnect] = useState<FlowWeaveReconnect>();
+  const [talosReconnect, setTalosReconnect] = useState<TalosReconnect>();
   const [suppressedRecoveryErrorIds, setSuppressedRecoveryErrorIds] = useState<Set<string>>(() => new Set());
   const [exhaustedRecoveryErrorIds, setExhaustedRecoveryErrorIds] = useState<Set<string>>(() => new Set());
   const [turnState, setTurnState] = useState<TurnState>('idle');
@@ -5036,6 +5382,9 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   }, [queuedMessageMenuId]);
 
   const [drawerOpenByScope, setDrawerOpenByScope] = useState<Record<string, boolean>>({});
+  // Double-clicking a workspace opens its files and terminal without any
+  // conversation. The scope stays until a conversation is opened again.
+  const [workspaceToolsScope, setWorkspaceToolsScope] = useState<{ scopeKey: string; workDirectoryId?: string }>();
   const [focusedChild, setFocusedChild] = useState<{ parentId: string; childId: string }>();
   const [fullScreenConversationActive, setFullScreenConversationActive] = useState(false);
   const [reviewChanges, setReviewChanges] = useState<WorkspaceFileChange[]>([]);
@@ -5090,7 +5439,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   const [sourceLocationRequest, setSourceLocationRequest] = useState<MarkdownFileRequest>();
   const [sidebarQuestions, setSidebarQuestions] = useState<Record<string, { requestKey: string; sourceBindingId: string; sidebarBindingId?: string; reference?: AgentConversationReference; draft?: SidebarConversationDraft }>>({});
   const [conversationRailWidth, setConversationRailWidth] = useState(() => {
-    const stored = Number(localStorage.getItem('flowweave:conversation-rail-width'));
+    const stored = Number(localStorage.getItem('talos:conversation-rail-width'));
     return clampConversationRailWidth(Number.isFinite(stored) ? stored : 240);
   });
   const [operationError, setOperationError] = useState<Error>();
@@ -5108,6 +5457,9 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   const foregroundRecoveryFrame = useRef<number | undefined>(undefined);
   const handledForegroundRecoverySignal = useRef(0);
   const [pendingCreatedId, setPendingCreatedId] = useState<string>();
+  const [forkCreations, setForkCreations] = useState<ConversationForkCreation[]>([]);
+  const forkRequestLocks = useRef(new Set<string>());
+  const pendingForkRevealKey = useRef<string | undefined>(undefined);
   const [pendingMigratedSend, setPendingMigratedSend] = useState<BoundQueuedMessage>();
   const [conversationDraft, setConversationDraft] = useState<ConversationDraft | undefined>(() => initialBootstrapRecovery.current?.draft ?? initialConversationDraft.current?.draft);
   const [recoverableConversationDrafts, setRecoverableConversationDrafts] = useState<Record<string, ConversationDraftRecovery>>({});
@@ -5120,10 +5472,14 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   const [workspaceSessionConfigurationScope, setWorkspaceSessionConfigurationScope] = useState<string | null | undefined>(undefined);
   const [workspacePathCopied, setWorkspacePathCopied] = useState(false);
   const [conversationSearchOpen, setConversationSearchOpen] = useState(false);
+  const [conversationSearchSubmitting, setConversationSearchSubmitting] = useState(false);
+  const conversationSearchSubmission = useRef(false);
+  const conversationSearchOwner = useRef('');
   const [conversationSearchId, setConversationSearchId] = useState<string>();
   const [conversationSearchCursor, setConversationSearchCursor] = useState<string>();
   const [conversationSearchHits, setConversationSearchHits] = useState<NonNullable<AgentConversationSearch['hits']>>([]);
   const [conversationSearchTargetEventId, setConversationSearchTargetEventId] = useState<string>();
+  const conversationSearchTargetBindingId = useRef<string | undefined>(undefined);
   const [searchTargetRetry, setSearchTargetRetry] = useState(0);
   const [inConversationSearchLocation, setInConversationSearchLocation] = useState<ConversationSearchLocation>();
   const [conversationReferenceTarget, setConversationReferenceTarget] = useState<AgentConversationReference>();
@@ -5142,6 +5498,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   const historyAbortControllers = useRef(new Map<string, AbortController>());
   const historyFailedCursors = useRef(new Map<string, { rootCursor: string; attempts: number; retryAt: number }>());
   const historyCacheByScope = useRef(new Map<string, { rootCursor: string; expiresAt: number; pages: OpenHandsConversationEventBatch[]; complete: boolean }>());
+  const pendingHistoryIndexJump = useRef<{ scope: string; rootCursor: string; eventId: string; resolve: (found: boolean) => void } | undefined>(undefined);
   const conversationScrollSnapshots = useRef(new Map<string, ConversationScrollSnapshot>());
   const updateConversationScrollSnapshot = useCallback((scope: string, snapshot: ConversationScrollSnapshot) => {
     conversationScrollSnapshots.current.set(scope, snapshot);
@@ -5192,6 +5549,8 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   const sendingMessageIds = useRef(new Set<string>());
   const outgoingSubmissions = useRef(new Map<string, BoundQueuedMessage>());
   const restoredSubmissionIds = useRef(new Set<string>());
+  const activeStatusPolls = useRef(new Map<string, { count: number; timeoutId: number }>());
+  const checkedRecoverySubmissionIds = useRef(new Set<string>());
   const [cancellingSubmission, setCancellingSubmission] = useState<{ bindingId: string; submissionId: string }>();
   const backgroundQueueDispatches = useRef(new Set<string>());
   const localMessageProjections = useRef(new Map<string, LocalMessageProjection>());
@@ -5213,7 +5572,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     if (workspacePathCopyTimer.current !== undefined) window.clearTimeout(workspacePathCopyTimer.current);
   }, []);
   useEffect(() => {
-    localStorage.setItem('flowweave:conversation-rail-width', String(conversationRailWidth));
+    localStorage.setItem('talos:conversation-rail-width', String(conversationRailWidth));
   }, [conversationRailWidth]);
   useEffect(() => {
     const clamp = () => setConversationRailWidth(current => clampConversationRailWidth(current));
@@ -5268,24 +5627,40 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     : host.conversationPath(bindingId), [host, scheduleRoute]);
   useEffect(() => {
     if (scheduleRoute) setAgentWorkspaceView('schedules');
-    else if (pathname.startsWith('/agent/conversations/')) setAgentWorkspaceView('home');
-  }, [pathname, scheduleRoute]);
+    // A scoped host, such as Personal Assistant, has a different route prefix
+    // from the default Agent Workspace. Use its parsed binding identity rather
+    // than the global `/agent/conversations` prefix so a retained workbench
+    // cannot keep showing the schedules panel after a conversation switch.
+    else if (routeBindingId || pathname === host.rootPath) setAgentWorkspaceView('home');
+  }, [host.rootPath, pageActive, pathname, routeBindingId, scheduleRoute]);
+  // Retained pages intentionally keep the workspace alive while the personal
+  // assistant is open. The root route is nevertheless authoritative: it must
+  // never render a retained schedule panel before the route-sync effect runs.
+  // Personal Assistant embeds this shared workbench but owns its own rail and
+  // date-organized conversation surface. Its host must never inherit a
+  // schedule, management or settings panel retained by the root workspace.
+  // Derive that invariant during render instead of waiting for route-sync.
+  const visibleAgentWorkspaceView = host.id === 'personal-assistant'
+    ? 'home'
+    : !scheduleRoute && pathname === host.rootPath && agentWorkspaceView === 'schedules'
+      ? 'home'
+      : agentWorkspaceView;
   const homeRouteBeforeInternalNavigation = useRef<string | undefined>(undefined);
   const draftHomeRoute = conversationDraft?.workDirectoryId
     ? `${host.rootPath}?draft_work_directory_id=${encodeURIComponent(conversationDraft.workDirectoryId)}`
     : undefined;
   const rememberHomeRoute = useCallback(() => {
-    if (agentWorkspaceView === 'home') homeRouteBeforeInternalNavigation.current = draftHomeRoute ?? pathname;
-  }, [agentWorkspaceView, draftHomeRoute, pathname]);
+    if (visibleAgentWorkspaceView === 'home') homeRouteBeforeInternalNavigation.current = draftHomeRoute ?? pathname;
+  }, [draftHomeRoute, pathname, visibleAgentWorkspaceView]);
   const returnToHome = useCallback(() => {
-    if (agentWorkspaceView === 'home') {
+    if (visibleAgentWorkspaceView === 'home') {
       setConversationRailCollapsed(collapsed => !collapsed);
       return;
     }
     setConversationRailCollapsed(false);
     setAgentWorkspaceView('home');
     onNavigate(homeRouteBeforeInternalNavigation.current ?? host.rootPath);
-  }, [agentWorkspaceView, host.rootPath, onNavigate]);
+  }, [host.rootPath, onNavigate, visibleAgentWorkspaceView]);
   const toggleSettings = () => {
     if (agentWorkspaceView === 'settings') {
       setAgentWorkspaceView(viewBeforeSettings.current);
@@ -5376,6 +5751,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     ));
   }, [localProjectionQueryKey, projectionIdentity, queryClient]);
   const conversationSearchSupported = Boolean(api.startConversationSearch && api.conversationSearch);
+  conversationSearchOwner.current = `${projectionIdentity}:${host.id}:${workspace?.id ?? ''}`;
   const conversationSearchQuery = useQuery<AgentConversationSearch>({
     queryKey: sessionQueryKey(host, 'conversation-search', workspace?.id, conversationSearchId, conversationSearchCursor),
     queryFn: () => api.conversationSearch!(workspace!.id, conversationSearchId!, conversationSearchCursor),
@@ -5410,8 +5786,37 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   const runtimeQuery = useQuery({ queryKey: sessionQueryKey(host, 'runtime', workspace?.id), queryFn: () => api.runtime(workspace!.id), enabled: Boolean(workspace), refetchInterval: query => query.state.data?.state === 'RECOVERING' ? 5000 : false });
   const workDirectoriesQuery = useQuery({ queryKey: sessionQueryKey(host, 'work-directories', workspace?.id), queryFn: () => api.workDirectories(workspace!.id), enabled: Boolean(workspace && features.workDirectories) });
   const sidebarUserId = getAgentSessionCacheIdentity();
+  const childReadKey = useMemo(() => sessionQueryKey(host, 'child-read', workspace?.id, sidebarUserId), [host, sidebarUserId, workspace?.id]);
+  const { mutateAsync: acknowledgeChild } = useMutation({
+    mutationKey: childReadKey,
+    mutationFn: async ({ parentId, childId }: { parentId: string; childId: string }) => {
+      if (!workspace) return;
+      const childrenKey = childConversationsQueryKey(host, workspace.id, parentId, sidebarUserId);
+      const activityKey = sessionQueryKey(host, 'conversation-activity', workspace.id);
+      const value = await agentWorkspaceApi.setAgentChildUnread(parentId, childId, false);
+      if (getAgentSessionCacheIdentity() !== sidebarUserId) return;
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: childrenKey, exact: true }),
+        queryClient.cancelQueries({ queryKey: activityKey }),
+      ]);
+      queryClient.setQueryData<AgentChildConversation[]>(childrenKey, current => current?.map(child => child.id === childId
+        ? { ...child, ...value, final_reply_preview: null } : child));
+      void queryClient.invalidateQueries({ queryKey: activityKey });
+    },
+  });
+  const pendingChildReadIds = useMutationState({
+    filters: { mutationKey: childReadKey, exact: true, status: 'pending' },
+    select: mutation => (mutation.state.variables as { childId: string }).childId,
+  });
+  const readingChildren = useMemo(() => new Set(pendingChildReadIds), [pendingChildReadIds]);
+  const readChild = useCallback(async (parentId: string, childId: string) => {
+    if (queryClient.isMutating({ mutationKey: childReadKey, exact: true,
+      predicate: mutation => (mutation.state.variables as { childId: string } | undefined)?.childId === childId,
+    })) return;
+    await acknowledgeChild({ parentId, childId });
+  }, [acknowledgeChild, childReadKey, queryClient]);
   const pinnedOrderStorageKey = workspace && sidebarUserId
-    ? `flowweave:pinned-conversation-order:v1:${encodeURIComponent(sidebarUserId)}:${encodeURIComponent(host.id)}:${encodeURIComponent(workspace.id)}`
+    ? `talos:pinned-conversation-order:v1:${encodeURIComponent(sidebarUserId)}:${encodeURIComponent(host.id)}:${encodeURIComponent(workspace.id)}`
     : undefined;
   const pinnedOrder = useMemo(() => pinnedOrderState.key === pinnedOrderStorageKey
     ? pinnedOrderState.ids
@@ -5422,7 +5827,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     try { localStorage.setItem(pinnedOrderStorageKey, JSON.stringify(ids)); } catch { /* browser preference only */ }
   }, [pinnedOrderStorageKey]);
   const sidebarCollapseStorageKey = workspace && sidebarUserId
-    ? `flowweave:sidebar-collapse:v1:${encodeURIComponent(sidebarUserId)}:${encodeURIComponent(host.id)}:${encodeURIComponent(workspace.id)}`
+    ? `talos:sidebar-collapse:v1:${encodeURIComponent(sidebarUserId)}:${encodeURIComponent(host.id)}:${encodeURIComponent(workspace.id)}`
     : undefined;
   const sidebarCollapse = useMemo(() => sidebarCollapseState.key === sidebarCollapseStorageKey
     ? sidebarCollapseState.value
@@ -5444,7 +5849,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     if (!sidebarCollapseStorageKey || sidebarCollapseState.key !== sidebarCollapseStorageKey) return;
     try { localStorage.setItem(sidebarCollapseStorageKey, JSON.stringify(sidebarCollapseState.value)); } catch { /* browser preference only */ }
   }, [sidebarCollapseState, sidebarCollapseStorageKey]);
-  const sidebarScrollStorageKey = workspace ? `flowweave:sidebar-scroll:${host.id}:${workspace.id}` : undefined;
+  const sidebarScrollStorageKey = workspace ? `talos:sidebar-scroll:${host.id}:${workspace.id}` : undefined;
   const sidebarListRef = useRef<HTMLDivElement>(null);
   const sidebarScrollbarTimer = useRef<number | undefined>(undefined);
   const showSidebarScrollbar = (element: HTMLDivElement) => {
@@ -5481,7 +5886,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       setSidebarScrollTop(undefined);
     }
   }, [sidebarScrollStorageKey]);
-  const workDirectoryOrderStorageKey = workspace ? `flowweave:work-directory-order:${host.id}:${workspace.id}` : undefined;
+  const workDirectoryOrderStorageKey = workspace ? `talos:work-directory-order:${host.id}:${workspace.id}` : undefined;
   useEffect(() => {
     if (!workDirectoryOrderStorageKey) {
       setWorkDirectoryOrder([]);
@@ -5663,6 +6068,17 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     : retainedActivity && conversationActivityQuery.dataUpdatedAt < lastSuccessfulActivity.current!.updatedAt
       ? retainedActivity
       : conversationActivityQuery.data ?? retainedActivity;
+  const childActivityByParent = useMemo(() => {
+    const parents = new Map<string, AgentChildActivity[]>();
+    for (const child of activitySnapshot?.child_activity ?? []) {
+      const children = parents.get(child.parent_binding_id);
+      if (children) children.push(child);
+      else parents.set(child.parent_binding_id, [child]);
+    }
+    return parents;
+  }, [activitySnapshot?.child_activity]);
+  const childActivityUpdatedAt = retainedActivity && activitySnapshot === retainedActivity
+    ? lastSuccessfulActivity.current!.updatedAt : conversationActivityQuery.dataUpdatedAt;
   const runningConversationIds = useMemo(
     () => new Set(activitySnapshot?.running_binding_ids ?? []),
     [activitySnapshot],
@@ -5731,6 +6147,20 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   const providersQuery = useQuery({ queryKey: ['model-providers'], queryFn: api.providers, enabled: Boolean(workspace && features.modelSelection) });
   const capabilityCatalogQuery = useQuery({ queryKey: sessionQueryKey(host, 'capability-catalog'), queryFn: api.capabilities, enabled: Boolean(workspace && features.capabilities) });
   const familyDeletionScope = JSON.stringify([sidebarUserId, host.id, workspace?.id]);
+  const forkCreationScope = useRef(familyDeletionScope);
+  forkCreationScope.current = familyDeletionScope;
+  const visibleForkCreations = useMemo(
+    () => forkCreations.filter(item => item.request.scope === familyDeletionScope),
+    [familyDeletionScope, forkCreations],
+  );
+  useLayoutEffect(() => {
+    const key = pendingForkRevealKey.current;
+    if (!key || sidebarListMode !== 'workspaces' || conversationRailCollapsed) return;
+    const row = sidebarListRef.current?.querySelector<HTMLElement>(`[data-fork-request-id="${CSS.escape(key)}"]`);
+    if (!row || row.closest('[hidden]')) return;
+    row.scrollIntoView({ block: 'nearest' });
+    pendingForkRevealKey.current = undefined;
+  }, [collapsedConversationGroups, conversationRailCollapsed, sidebarListMode, visibleForkCreations]);
   const [familyDeletionsByScope, setFamilyDeletionsByScope] = useState<Record<string, Record<string, AgentConversation>>>({});
   const familyDeletions = useMemo(() => familyDeletionsByScope[familyDeletionScope] ?? {}, [familyDeletionScope, familyDeletionsByScope]);
   const setFamilyDeletions = useCallback((change: (current: Record<string, AgentConversation>) => Record<string, AgentConversation>) => {
@@ -5800,12 +6230,25 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     });
   }, [deletingBindings, deletionReads, setFamilyDeletions]);
   const conversations = useMemo(() => {
-    const values = new Map(listedConversations.map(item => [item.id, item]));
+    // Keep the confirmed fork visible while a stale first page catches up.
+    // Pending UI records never enter the server conversation projection.
+    const values = new Map(visibleForkCreations.flatMap(item => item.result
+      && !optimisticallyRemovedConversationIds.has(item.result.id)
+      && !archivedDirectoryIds.has(item.result.work_directory_id ?? '')
+      ? [[item.result.id, item.result] as const] : []));
+    for (const item of listedConversations) values.set(item.id, item);
     for (const item of Object.values(familyDeletions)) {
       if (!optimisticallyRemovedConversationIds.has(item.id)) values.set(item.id, item);
     }
     return [...values.values()];
-  }, [familyDeletions, listedConversations, optimisticallyRemovedConversationIds]);
+  }, [archivedDirectoryIds, familyDeletions, listedConversations, optimisticallyRemovedConversationIds, visibleForkCreations]);
+  useEffect(() => {
+    const listedIds = new Set(listedConversations.map(item => item.id));
+    setForkCreations(current => {
+      const next = current.filter(item => item.request.scope !== familyDeletionScope || !item.result || !listedIds.has(item.result.id));
+      return next.length === current.length ? current : next;
+    });
+  }, [familyDeletionScope, listedConversations]);
   const conversationsById = useMemo(
     () => new Map(conversations.map(item => [item.id, item])),
     [conversations],
@@ -5957,7 +6400,16 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     if (!page || page.items.some(item => item.id === pendingSidebarRevealBindingId) || !page.next_cursor) return;
     void loadMoreConversations(scopeKey);
   }, [collapsedConversationGroups, conversationPagesByScope, loadMoreConversations, pendingSidebarRevealBindingId, scheduleRoute, sidebarRevealConversation, sidebarReveal.expandCollapsed]);
-  const workspaceToolScopeKey = selected?.id ?? pendingCreatedId ?? conversationDraft?.id ?? 'workspace-root';
+  useEffect(() => {
+    if (scheduleRoute || sidebarListMode !== 'workspaces' || !selected || selected.pinned) return;
+    const groupId = selected.work_directory_id ?? 'root';
+    if (collapsedConversationGroups.has(groupId)) return;
+    const scopeKey = selected.work_directory_id ?? '__root__';
+    const page = conversationPagesByScope[scopeKey];
+    if (!page || page.items.some(item => item.id === selected.id) || !page.next_cursor) return;
+    void loadMoreConversations(scopeKey);
+  }, [collapsedConversationGroups, conversationPagesByScope, loadMoreConversations, scheduleRoute, selected, sidebarListMode]);
+  const workspaceToolScopeKey = selected?.id ?? pendingCreatedId ?? conversationDraft?.id ?? workspaceToolsScope?.scopeKey ?? 'workspace-root';
   const sidebarSourceWorkspaceId = host.id === 'agent-workspace' ? workspace?.id : undefined;
   const selectedSidebarBindingId = selected?.id ? sidebarQuestions[selected.id]?.sidebarBindingId : undefined;
   useEffect(() => {
@@ -5988,6 +6440,12 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     });
     return () => { cancelled = true; };
   }, [selected?.id, selectedSidebarBindingId, sidebarSourceWorkspaceId]);
+  // Opening a workspace from the rail clears any conversation selection so the
+  // tool drawer renders the workspace-only launcher.
+  // Selecting a conversation leaves workspace-only tools mode.
+  useEffect(() => {
+    if (selected?.id || conversationDraft) setWorkspaceToolsScope(undefined);
+  }, [conversationDraft, selected?.id]);
   const drawerOpen = drawerOpenByScope[workspaceToolScopeKey] ?? false;
   const setDrawerOpen = useCallback((open: boolean) => {
     setDrawerOpenByScope(current => current[workspaceToolScopeKey] === open
@@ -6072,7 +6530,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
         onNavigate(conversationPath(sourceBindingId));
         return;
       }
-      window.dispatchEvent(new CustomEvent('flowweave:locate-conversation-annotation', { detail: annotation }));
+      window.dispatchEvent(new CustomEvent('talos:locate-conversation-annotation', { detail: annotation }));
       return;
     }
     const file = annotationFileSelection(annotation);
@@ -6084,13 +6542,13 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   }, [conversationPath, onNavigate, selected?.id, setDrawerOpen]);
   useEffect(() => {
     const listener = (event: Event) => void createAnnotation('CONVERSATION_TEXT', (event as CustomEvent<Record<string, unknown>>).detail);
-    window.addEventListener('flowweave:create-conversation-annotation', listener);
-    return () => window.removeEventListener('flowweave:create-conversation-annotation', listener);
+    window.addEventListener('talos:create-conversation-annotation', listener);
+    return () => window.removeEventListener('talos:create-conversation-annotation', listener);
   }, [createAnnotation]);
   useEffect(() => {
     const listener = (event: Event) => void createAnnotation('WORKSPACE_FILE_RANGE', (event as CustomEvent<Record<string, unknown>>).detail);
-    window.addEventListener('flowweave:create-file-annotation', listener);
-    return () => window.removeEventListener('flowweave:create-file-annotation', listener);
+    window.addEventListener('talos:create-file-annotation', listener);
+    return () => window.removeEventListener('talos:create-file-annotation', listener);
   }, [createAnnotation]);
   useEffect(() => {
     if (selected?.id) markSessionPerformance('selected');
@@ -6457,6 +6915,16 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     writeConversationDraft(draftPersistence.storageKey, recovery);
     setRecoverableConversationDrafts(current => ({ ...current, [draftKey]: recovery }));
   }, [bootstrapRecovery, clearConversationDraft, host.id, pendingBootstrap, workspace]);
+  const openWorkspaceTools = useCallback((workDirectoryId?: string) => {
+    const scopeKey = workDirectoryId ? `workspace:${workDirectoryId}` : 'workspace:__root__';
+    persistComposerDraft(activeComposerScope.current);
+    setActivityPreviewBindingId(undefined);
+    setConversationDraft(undefined);
+    setPendingCreatedId(undefined);
+    setWorkspaceToolsScope({ scopeKey, workDirectoryId });
+    setDrawerOpenByScope(current => ({ ...current, [scopeKey]: true }));
+    onNavigate(host.rootPath);
+  }, [host.rootPath, onNavigate, persistComposerDraft]);
   const retainSubmission = useCallback((message: QueuedMessage): QueuedMessage | undefined => {
     if (!workspace) return undefined;
     try {
@@ -6533,6 +7001,15 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   );
   const canBootstrap = Boolean(canOpenConversation && conversationDraft && (!features.modelSelection || (newConversationProviderId && newConversationModelName)));
   const eventQueryKey = sessionQueryKey(host, 'conversation-events', workspace?.id, selected?.id);
+  // Event reads merge bounded windows into the cached transcript, so late reads
+  // can still carry the old branch after navigating away from this binding.
+  const { data: hiddenEventIds } = useQuery<Set<string>>({
+    queryKey: sessionQueryKey(host, 'rewritten-event-ids', projectionIdentity, workspace?.id, selected?.id),
+    enabled: false,
+    initialData: () => new Set(),
+    staleTime: Infinity,
+    gcTime: TERMINAL_CONVERSATION_CACHE_TTL_MS,
+  });
   const inputReadinessQueryKey = sessionQueryKey(host, 'conversation-input-readiness', workspace?.id, selected?.id);
   const contextQueryKey = sessionQueryKey(host, 'conversation-context', workspace?.id, selected?.id);
   const [hydrationPhase, setHydrationPhase] = useState<{
@@ -7102,6 +7579,19 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   // Older native pages are loaded once into volatile browser memory. They do
   // not enter the rendered event projection until the reader reaches the top.
   const historyPrefetchDelayMs = HISTORY_PREFETCH_DELAY_MS;
+  const historyRootCursor = eventsQuery.data?.history_cursor ?? undefined;
+  const activeHistoryRoot = useRef(historyRootCursor);
+  activeHistoryRoot.current = historyRootCursor;
+  const messageIndexQuery = useQuery({
+    queryKey: sessionQueryKey(host, 'conversation-message-index', workspace?.id, selected?.id, historyRootCursor),
+    queryFn: ({ signal }) => api.conversationMessageIndex(workspace!.id, selected!.id, historyRootCursor!, signal),
+    enabled: Boolean(pageVisible && hydrationFallbackAllowed && workspace && selected && historyRootCursor),
+    // This key names immutable ancestry, not the live tail of the conversation.
+    staleTime: Infinity,
+    retry: false,
+  });
+  const indexedHistory = messageIndexQuery.data?.history_cursor === historyRootCursor
+    && Array.isArray(messageIndexQuery.data?.messages) ? messageIndexQuery.data.messages : undefined;
   const loadAllHistory = useCallback(async () => {
     if (!workspace || !selected || !pageVisible || !eventsQuery.data?.history_cursor) return;
     const scope = selected.id;
@@ -7121,7 +7611,17 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       setHistoryCacheRevision(current => current + 1);
     }
     if (cache.complete || historyLoadingScopes.current.has(scope)) return;
-    const scopeIsActive = () => activeHistoryScope.current === scope;
+    const scopeIsActive = () => activeHistoryScope.current === scope && activeHistoryRoot.current === historyRootCursor;
+    const indexJump = () => {
+      const pending = pendingHistoryIndexJump.current;
+      return pending?.scope === scope && pending.rootCursor === historyRootCursor ? pending : undefined;
+    };
+    const settleIndexJump = (found: boolean) => {
+      const pending = indexJump();
+      if (!pending) return;
+      pendingHistoryIndexJump.current = undefined;
+      pending.resolve(found);
+    };
     historyLoadingScopes.current.add(scope);
     const controller = new AbortController();
     historyAbortControllers.current.set(scope, controller);
@@ -7130,8 +7630,8 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     const seenHistoryCursors = new Set<string>();
     let historyCursorLoop = false;
     try {
-      // Fetch serially and yield between pages. This keeps the selected
-      // transcript responsive while retaining the complete history in RAM.
+      // Keep one page request in flight. A click on an indexed message may
+      // skip the background delay until its page is cached.
       while (historyCursor && Date.now() < cache.expiresAt) {
         if (!scopeIsActive() || controller.signal.aborted || document.visibilityState !== 'visible') return;
         // A low-priority page must wait for foreground event recovery; do not
@@ -7153,7 +7653,9 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
         historyCursor = older.history_cursor;
         historyFailedCursors.current.delete(scope);
         setHistoryCacheRevision(current => current + 1);
-        if (historyCursor) await new Promise<void>(resolve => window.setTimeout(resolve, historyPrefetchDelayMs));
+        const target = indexJump();
+        if (target && older.events.some(event => event.id === target.eventId)) settleIndexJump(true);
+        if (historyCursor && !indexJump()) await new Promise<void>(resolve => window.setTimeout(resolve, historyPrefetchDelayMs));
       }
       if (!historyCursor) {
         cache.complete = true;
@@ -7174,6 +7676,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       }
       reportOperationError(scope, error instanceof Error ? error : new Error('读取更早会话记录失败'));
     } finally {
+      settleIndexJump(false);
       historyLoadingScopes.current.delete(scope);
       historyAbortControllers.current.delete(scope);
       setHistoryLoadingBindingId(current => current === scope ? undefined : current);
@@ -7199,7 +7702,11 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       historyPrependWaiters.current.set(transaction.id, { scope, capture: resolve });
     });
     setHistoryPrepend(transaction);
-    if (!await captured || activeHistoryScope.current !== scope) return undefined;
+    if (!await captured || activeHistoryScope.current !== scope || activeHistoryRoot.current !== cache.rootCursor) {
+      historyPrependWaiters.current.delete(transaction.id);
+      setHistoryPrepend(current => current?.id === transaction.id ? undefined : current);
+      return undefined;
+    }
     queryClient.setQueryData<OpenHandsConversationEventBatch>(eventQueryKey, current => current
       ? { ...current, events: mergeConversationEvents(older.events, current.events) }
       : older,
@@ -7227,17 +7734,34 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     if (targetPage < 0) return false;
     while ((revealedHistoryPageCounts.current.get(scope) ?? 0) <= targetPage) {
       const revealed = await revealNextHistoryPage();
-      if (!revealed || activeHistoryScope.current !== scope) return false;
+      if (!revealed || activeHistoryScope.current !== scope || activeHistoryRoot.current !== cache.rootCursor) return false;
     }
     return true;
   }, [eventQueryKey, eventsQuery.data?.history_cursor, queryClient, revealNextHistoryPage, selected, workspace]);
+  const revealIndexedHistoryThrough = useCallback(async (eventId: string): Promise<boolean> => {
+    const scope = selected?.id;
+    if (!scope || !historyRootCursor || !pageVisible || activeHistoryScope.current !== scope
+      || activeHistoryRoot.current !== historyRootCursor) return false;
+    const cache = historyCacheByScope.current.get(scope);
+    const matchingCache = cache?.rootCursor === historyRootCursor ? cache : undefined;
+    if (!matchingCache?.complete && !matchingCache?.pages.some(page => page.events.some(event => event.id === eventId))
+      && indexedHistory?.some(message => message.id === eventId)) {
+      const found = new Promise<boolean>(resolve => {
+        pendingHistoryIndexJump.current?.resolve(false);
+        pendingHistoryIndexJump.current = { scope, rootCursor: historyRootCursor, eventId, resolve };
+      });
+      void loadAllHistory();
+      if (!await found || activeHistoryScope.current !== scope || activeHistoryRoot.current !== historyRootCursor) return false;
+    }
+    return revealHistoryThrough(eventId);
+  }, [historyRootCursor, indexedHistory, loadAllHistory, pageVisible, revealHistoryThrough, selected?.id]);
   const requestNextHistoryPage = useCallback(async (): Promise<void> => {
     await revealNextHistoryPage();
   }, [revealNextHistoryPage]);
   useEffect(() => {
     const activeBindingId = selected?.id;
     for (const [bindingId, controller] of historyAbortControllers.current) {
-      if (bindingId !== activeBindingId || !pageVisible) controller.abort();
+      if (bindingId !== activeBindingId || !pageVisible || historyCacheByScope.current.get(bindingId)?.rootCursor !== historyRootCursor) controller.abort();
     }
     for (const [key, timer] of contextRefreshTimers.current) {
       if (!activeBindingId || !key.endsWith(`:${activeBindingId}`)) {
@@ -7245,7 +7769,13 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
         contextRefreshTimers.current.delete(key);
       }
     }
-  }, [pageVisible, selected?.id]);
+  }, [historyRootCursor, pageVisible, selected?.id]);
+  useEffect(() => () => {
+    const pending = pendingHistoryIndexJump.current;
+    if (pending?.scope !== selected?.id || pending?.rootCursor !== historyRootCursor) return;
+    pendingHistoryIndexJump.current = undefined;
+    pending?.resolve(false);
+  }, [historyRootCursor, pageVisible, selected?.id]);
   useEffect(() => {
     const bindingId = selected?.id;
     const historyCursor = eventsQuery.data?.history_cursor;
@@ -7372,7 +7902,6 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       !belongsToHiddenBranch(event)
       && !recoverableGatewayErrorIds.has(event.id)
       && !suppressedRecoveryErrorIds.has(event.id)
-      && !deferredRewriteUserEventIds.has(event.id)
     ));
     // Rewrite only the events that actually hang off a hidden error, so every
     // other event keeps its object identity.
@@ -7384,7 +7913,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
         return { ...event, payload: { ...event.payload, parent_id: resolveVisibleParent(parentId) ?? undefined } };
       });
     return projectLocalMessages(visibleFormalEvents, activeLocalMessageProjections);
-  }, [activeLocalMessageProjections, currentFormalEvents, deferredRewriteUserEventIds, hiddenEventIds, recoverableGatewayErrorIds, suppressedRecoveryErrorIds]);
+  }, [activeLocalMessageProjections, currentFormalEvents, hiddenEventIds, recoverableGatewayErrorIds, suppressedRecoveryErrorIds]);
   const latestGoalEvent = useMemo(() => {
     for (const event of [...currentFormalEvents].reverse()) {
       if (event.payload.goal_status) return event;
@@ -7394,12 +7923,12 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   // "Remove goal" only hides a finished/paused goal's status in this browser so a new
   // one can be set; OpenHands keeps its own goal events, so remember which one is hidden.
   const [dismissedGoalEvents, setDismissedGoalEvents] = useState<Record<string, string>>(() => {
-    try { return JSON.parse(localStorage.getItem('flowweave.dismissedGoals') ?? '{}') as Record<string, string>; } catch { return {}; }
+    try { return JSON.parse(localStorage.getItem('talos.dismissedGoals') ?? '{}') as Record<string, string>; } catch { return {}; }
   });
   const dismissGoal = useCallback((bindingId: string, eventId: string) => {
     setDismissedGoalEvents(current => {
       const next = { ...current, [bindingId]: eventId };
-      try { localStorage.setItem('flowweave.dismissedGoals', JSON.stringify(next)); } catch { /* per-viewer convenience only */ }
+      try { localStorage.setItem('talos.dismissedGoals', JSON.stringify(next)); } catch { /* per-viewer convenience only */ }
       return next;
     });
   }, []);
@@ -7416,22 +7945,24 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   ));
   const cachedHistoryUserMessages = useMemo(() => {
     void historyCacheRevision;
-    if (!selected || !eventsQuery.data?.history_cursor) return [];
-    const cache = historyCacheByScope.current.get(selected.id);
-    if (!cache || cache.rootCursor !== eventsQuery.data.history_cursor || (!cache.complete && cache.expiresAt <= Date.now())) return [];
-    const revealed = revealedHistoryPageCounts.current.get(selected.id) ?? 0;
-
-    // Directly extract id and content, avoid nested flatMap and full event objects
-    const messages: Array<{ id: string; content: string }> = [];
-    for (let i = revealed; i < cache.pages.length; i++) {
-      const page = cache.pages[cache.pages.length - 1 - i]; // reverse order
-      for (const event of page.events) {
-        const content = userMessagePreviewContent(event);
-        if (content !== undefined) messages.push({ id: event.id, content });
+    if (indexedHistory) {
+      const loadedIds = new Set(currentFormalEvents.map(event => event.id));
+      return indexedHistory.filter(message => !loadedIds.has(message.id));
+    }
+    const messages = new Map<string, { id: string; content: string }>();
+    const cache = selected ? historyCacheByScope.current.get(selected.id) : undefined;
+    if (selected && cache && cache.rootCursor === historyRootCursor && (cache.complete || cache.expiresAt > Date.now())) {
+      const revealed = revealedHistoryPageCounts.current.get(selected.id) ?? 0;
+      // Pages are fetched newest first, and the revealed pages are the prefix.
+      for (let i = cache.pages.length - 1; i >= revealed; i--) {
+        for (const event of cache.pages[i].events) {
+          const content = userMessagePreviewContent(event);
+          if (content !== undefined) messages.set(event.id, { id: event.id, content });
+        }
       }
     }
-    return messages;
-  }, [eventsQuery.data?.history_cursor, historyCacheRevision, selected]);
+    return [...messages.values()];
+  }, [currentFormalEvents, historyCacheRevision, historyRootCursor, indexedHistory, selected]);
   const cachedHistoryMarkerCount = cachedHistoryUserMessages.length;
   const inConversationSearchEvents = useMemo(() => {
     void historyCacheRevision;
@@ -7493,11 +8024,20 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   // failure/restart. Historical activity is not evidence that it still runs.
   // Preserve only the current POST-to-formal-event handoff and ignore a failed
   // readiness snapshot that predates this browser's new submission.
-  const reconnectingCurrentConversation = flowWeaveReconnect?.bindingId === selected?.id;
+  const reconnectingCurrentConversation = talosReconnect?.bindingId === selected?.id;
+  const readinessObservedAfterSubmission = !foregroundTurnPending || (readinessSynchronization.current.scope === selected?.id
+    && (readinessSynchronization.current.lastObservedRequestAt ?? 0) > currentForegroundTurn!.submittedAt);
   const nativeFailureSettled = !reconnectingCurrentConversation && nativeTurnFailed && !foregroundDeliveryPending
-    && (!foregroundTurnPending || (readinessSynchronization.current.scope === selected?.id
-      && (readinessSynchronization.current.lastObservedRequestAt ?? 0) > currentForegroundTurn!.submittedAt));
-  const foregroundSubmissionAwaitingFormalEvent = !nativeFailureSettled
+    && readinessObservedAfterSubmission;
+  // ask_user parks the native run in waiting_for_user_input without a final
+  // reply, FinishAction or error, so the formal turn never "finishes". The
+  // native state is the evidence the agent stopped: settle the foreground turn
+  // the same way as a failure, once readiness postdates this tab's submission.
+  const nativeAwaitingUserInputSettled = !reconnectingCurrentConversation && !foregroundDeliveryPending
+    && inputReadinessQuery.data?.ready === true
+    && nativeExecutionStatus?.trim().toLowerCase() === 'waiting_for_user_input'
+    && readinessObservedAfterSubmission;
+  const foregroundSubmissionAwaitingFormalEvent = !nativeFailureSettled && !nativeAwaitingUserInputSettled
     && (foregroundTurnPending || foregroundDeliveryPending);
   // A recovered local pointer may still name an older branch. Resolve formal
   // completion from the latest user turn; the submission bridge above owns
@@ -7523,6 +8063,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   );
   const nativeTurnIdle = nativeExecutionStatus?.trim().toLowerCase() === 'idle';
   const terminalSyncTurnKey = selected && nativeTurnTerminal && activeFormalTurnUnfinished && activeFormalTurnId
+    && !nativeAwaitingUserInputSettled
     && (!nativeTurnIdle || runningConversationIds.has(selected.id))
     ? `${selected.id}:${activeFormalTurnId}`
     : undefined;
@@ -7562,7 +8103,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     && pendingBootstrap?.draft.id !== conversationDraft.id,
   );
   const streamCompletionAcknowledged = streamCompletedBindingId === selected?.id;
-  const effectiveTurnState: TurnState = idleUncreatedConversationDraft || nativeFailureSettled || streamCompletionAcknowledged
+  const effectiveTurnState: TurnState = idleUncreatedConversationDraft || nativeFailureSettled || nativeAwaitingUserInputSettled || streamCompletionAcknowledged
     ? 'idle'
     : reconnectingCurrentConversation
       ? 'reconnecting'
@@ -7695,6 +8236,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   const searchTargetAttempts = useRef(0);
   useEffect(() => {
     if (!conversationSearchTargetEventId || !selected) { searchTargetAttempts.current = 0; return; }
+    if (conversationSearchTargetBindingId.current && conversationSearchTargetBindingId.current !== selected.id) return;
     const targetEventId = conversationSearchTargetEventId;
     const target = Array.from(document.querySelectorAll<HTMLElement>('[data-conversation-event-id]')).find(
       item => item.dataset.conversationEventId === targetEventId,
@@ -7704,7 +8246,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       void revealHistoryThrough(targetEventId);
       // The target can be inside a folded process that opens a render later, which changes
       // no event data, so nothing would call this effect again. Look again shortly, bounded.
-      if (searchTargetAttempts.current >= 20) { searchTargetAttempts.current = 0; setConversationSearchTargetEventId(undefined); return; }
+      if (searchTargetAttempts.current >= 200) { searchTargetAttempts.current = 0; setConversationSearchTargetEventId(undefined); return; }
       searchTargetAttempts.current += 1;
       const retry = window.setTimeout(() => setSearchTargetRetry(count => count + 1), 50);
       return () => window.clearTimeout(retry);
@@ -7870,21 +8412,31 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     for (const attachment of attachments) byPath.set(attachment.path, attachment);
     return [...byPath.values()];
   }, [attachments, sessionAttachments]);
+  const drawerWorkspaceRoot = selected?.working_directory
+    ?? (selected?.work_directory_id
+      ? workDirectories.find(directory => directory.id === selected.work_directory_id)?.current_version.working_directory
+      : undefined)
+    ?? (conversationDraft?.workDirectoryId
+      ? workDirectories.find(directory => directory.id === conversationDraft.workDirectoryId)?.current_version.working_directory
+      : undefined)
+    ?? workDirectoriesQuery.data?.root.working_directory;
   const drawerSources = useMemo(() => {
     const byId = new Map(userProvidedSources(displayedEvents).map(source => [source.id, source]));
+    for (const source of agentOutputSources(displayedEvents, drawerWorkspaceRoot)) byId.set(source.id, source);
     for (const attachment of attachments) {
       const id = `attachment:${attachment.path}`;
       if (byId.has(id)) continue;
       byId.set(id, {
         id,
         kind: attachment.mime_type.startsWith('image/') ? 'image' : 'file',
+        origin: 'input',
         label: attachment.filename,
         attachment,
         pending: true,
       });
     }
     return [...byId.values()];
-  }, [attachments, displayedEvents]);
+  }, [attachments, displayedEvents, drawerWorkspaceRoot]);
   // Every image already shown in this conversation, in order, so the preview can step through them.
   const previewGallery = useMemo<ConversationFilePreviewRequest[]>(() => {
     const items: ConversationFilePreviewRequest[] = [];
@@ -7931,11 +8483,13 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   }, [host.id, persistComposerDraft, workspace]);
   const composerAttachmentImageUrl = useCallback((attachment: AgentAttachment) => {
     if (attachment.image_data_url) return attachment.image_data_url;
-    if (!workspace) return undefined;
+    const isImage = attachment.mime_type.startsWith('image/') || /\.(?:avif|gif|jpe?g|png|svg|webp)$/i.test(attachment.filename);
+    if (!workspace || !isImage) return undefined;
     return fileUrl(workspace.id, attachment.path, {
       bindingId: selected?.id,
       workDirectoryId: selected ? undefined : conversationDraft?.workDirectoryId,
       draftAttachmentOwnerId: selected ? undefined : conversationDraft?.id,
+      includeHidden: true,
       download: false,
     });
   }, [conversationDraft?.id, conversationDraft?.workDirectoryId, fileUrl, selected, workspace]);
@@ -8029,6 +8583,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     historyLoadingScopes.current.delete(bindingId);
     historyFailedCursors.current.delete(bindingId);
     historyCacheByScope.current.delete(bindingId);
+    queryClient.removeQueries({ queryKey: sessionQueryKey(host, 'conversation-message-index', workspace.id, bindingId) });
     conversationScrollSnapshots.current.delete(bindingId);
     revealedHistoryPageCounts.current.delete(bindingId);
     trustedHydrations.current.delete(bindingId);
@@ -8123,11 +8678,11 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     }
     return previous ? { ...incoming, used_tokens: previous.used_tokens, view_event_count: previous.view_event_count } : incoming;
   }, [contextQuery.data, selected?.id, storedCurrentContext]);
-  const canWrite = Boolean(selected?.write_available) && !familyDeletionPending;
+  const canWrite = Boolean(selected?.write_available) && !familyDeletionPending && !selected?.archived_at;
   // Interrupting an active native turn is separate from appending a message.
   // The Runtime validates the request again, so this never grants write access
   // to a read-only conversation.
-  const canInterrupt = Boolean(selected && runtime?.state === 'ACTIVE');
+  const canInterrupt = Boolean(selected && !selected.archived_at && runtime?.state === 'ACTIVE');
   // A completed FlowRun keeps its source node Conversation read-only, but it
   // may create the same native Fork available in an ordinary Agent session.
   // The host owns this narrow capability flag; it does not make the composer
@@ -8237,6 +8792,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       replaceComposerDraft('');
       composerDraftsByScope.current.set(conversationDraft.id, { content: '', attachments: [], references: [], workspaceReferences: [], annotations: [] });
       if (workspace) clearConversationComposerDraft(host.id, workspace.id, conversationDraft.id);
+      pendingBootstrapSelectionScope.current = conversationDraft.id;
       setPendingBootstrap({ draft: conversationDraft, message });
       setRequestStartedAt(Date.now());
       setTurnState('running');
@@ -8507,7 +9063,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       bootstrapTransitionScope.current = undefined;
       return;
     }
-    setEditing(false); setQueuedMessageMenuId(undefined); pendingLiveEvents.current = []; if (liveEventsFrame.current !== undefined) window.cancelAnimationFrame(liveEventsFrame.current); liveEventsFrame.current = undefined; setScopedLiveEvents(current => current.filter(item => item.scope === composerScope)); setLocalMessageProjectionRevision(current => current + 1); setHiddenEventIds(new Set()); setSuppressedRecoveryErrorIds(new Set()); setExhaustedRecoveryErrorIds(new Set()); setFlowWeaveReconnect(undefined); setDeferredRewriteUserEventIds(new Set()); setActiveTurnEventId(undefined); setForegroundTurn(undefined); setExpiredTerminalSyncTurnKey(undefined); setRequestStartedAt(undefined); setConfirmationReason(''); setTurnState('idle'); queuedMessagesRef.current = []; setQueuedMessages([]); setPendingRewrite(undefined);
+    setEditing(false); setQueuedMessageMenuId(undefined); pendingLiveEvents.current = []; if (liveEventsFrame.current !== undefined) window.cancelAnimationFrame(liveEventsFrame.current); liveEventsFrame.current = undefined; setScopedLiveEvents(current => current.filter(item => item.scope === composerScope)); setLocalMessageProjectionRevision(current => current + 1); setSuppressedRecoveryErrorIds(new Set()); setExhaustedRecoveryErrorIds(new Set()); setTalosReconnect(undefined); setActiveTurnEventId(undefined); setForegroundTurn(undefined); setExpiredTerminalSyncTurnKey(undefined); setRequestStartedAt(undefined); setConfirmationReason(''); setTurnState('idle'); queuedMessagesRef.current = []; setQueuedMessages([]); setPendingRewrite(undefined);
     if (recoveredComposer && composerScope) {
       composerDraftsByScope.current.set(composerScope, recoveredComposer);
       replaceComposerDraft(recoveredComposer.content, composerScope);
@@ -8519,7 +9075,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       if (composerScope) composerDraftsByScope.current.set(composerScope, { content: '', attachments: [], references: [], workspaceReferences: [], annotations: [] });
       replaceComposerDraft('', composerScope); setAttachments([]); setReferences([]); setWorkspaceReferences([]); setComposerAnnotations([]);
     }
-    if (recovery && workspace && readComposerSubmissions(conversationComposerDraftStorageKey(host.id, workspace.id, composerScope)).some(item => item.restored)) {
+    if (recovery?.recovered) {
       setSubmissionRecoveryNotice({ scope: composerScope, error: new Error('已恢复上次未确认发送的消息，请核对会话记录后再发送。') });
     }
     setOperationError(undefined);
@@ -8634,6 +9190,14 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     if (nativeFailureSettled) setForegroundTurn(current => current?.bindingId === selected.id ? undefined : current);
   }, [latestFormalTurnFinished, nativeFailureSettled, selected]);
   useEffect(() => {
+    if (!selected || !nativeAwaitingUserInputSettled) return;
+    // The question card owns the composer now; drop the local running bridge.
+    setActiveTurnEventId(undefined);
+    setRequestStartedAt(undefined);
+    setTurnState(current => current === 'running' || current === 'resuming' ? 'idle' : current);
+    setForegroundTurn(current => current?.bindingId === selected.id ? undefined : current);
+  }, [nativeAwaitingUserInputSettled, selected]);
+  useEffect(() => {
     // Do not infer "thinking" while the initial native state is still loading.
     // Once readiness has answered, an unfinished formal user event can bridge
     // a transient non-terminal status without mislabelling completed history.
@@ -8682,6 +9246,17 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   ), onSuccess: (value, message) => {
     if (!workspace) return;
     const conversation = value.conversation;
+    // A first-message bootstrap can finish after the user has deliberately
+    // selected another conversation. Keep the new binding in the catalog, but
+    // only transfer the composer and route when its draft is still current.
+    // Otherwise a late success would steal focus from the conversation the
+    // user explicitly chose.
+    const bootstrapStillSelected = pendingBootstrapSelectionScope.current === message.scope;
+    const sourceDraft = conversationDraft?.id === message.scope
+      ? conversationDraft
+      : pendingBootstrap?.draft.id === message.scope
+        ? pendingBootstrap.draft
+        : undefined;
     // Keep the freshly created binding in both projections before changing the
     // URL. Without this handoff, clearing the draft makes the workbench render
     // its empty state for one frame while the route-specific GET is still in
@@ -8725,25 +9300,13 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
         };
       },
     );
-    setWorkspaceScopeMigration(message.scope);
     setPendingCreatedId(conversation.id);
-    bootstrapTransitionScope.current = conversation.id;
     bootstrapPresentationScopes.current.set(conversation.id, message.scope);
     composerDraftsByScope.current.delete(message.scope);
     conversationDraftsByScope.current.delete(message.scope);
     composerDraftsByScope.current.set(conversation.id, { content: '', attachments: [], references: [], workspaceReferences: [], annotations: [] });
     clearConversationComposerDraft(host.id, workspace.id, conversation.id);
-    // The first message has now been accepted by the server. Clear the
-    // in-memory composer before switching from the draft scope to the new
-    // conversation scope, otherwise the keyed Composer mounts with the sent
-    // message as its initial draft during the route handoff.
-    replaceComposerDraft('');
-    setAttachments([]);
-    setReferences([]);
-    setWorkspaceReferences([]);
-    setComposerAnnotations([]);
     const eventId = value.event_id ?? undefined;
-    setActiveTurnEventId(eventId);
     updateLocalMessageProjections(current => {
       const projection = current.get(message.id);
       if (!projection) return;
@@ -8760,12 +9323,11 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       });
     });
     if (eventId) releaseDeferredFormalUserEvents(conversation.id);
-    setPendingBootstrap(undefined);
-    setConversationDraft(undefined);
-    const draftKey = message.scope === conversationDraft?.id
-      ? conversationDraft.workDirectoryId ?? 'root'
-      : undefined;
-    if (draftKey) {
+    setPendingBootstrap(current => current?.message.id === message.id ? undefined : current);
+    if (pendingBootstrapSelectionScope.current === message.scope) pendingBootstrapSelectionScope.current = undefined;
+    setConversationDraft(current => current?.id === message.scope ? undefined : current);
+    const draftKey = sourceDraft?.workDirectoryId ?? 'root';
+    if (sourceDraft) {
       setRecoverableConversationDrafts(current => {
         if (!current[draftKey]) return current;
         const updated = { ...current };
@@ -8773,10 +9335,28 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
         return updated;
       });
     }
-    clearConversationDraft();
+    if (sourceDraft) {
+      writeConversationDraft(
+        conversationDraftStorageKey(host.id, workspace.id, sourceDraft.workDirectoryId),
+        undefined,
+      );
+    }
     clearBootstrapRecovery();
     setOperationError(undefined);
     void queryClient.invalidateQueries({ queryKey: sessionQueryKey(host, 'conversations', workspace.id) });
+    if (!bootstrapStillSelected) return;
+    setWorkspaceScopeMigration(message.scope);
+    bootstrapTransitionScope.current = conversation.id;
+    // The first message has now been accepted by the server. Clear the
+    // in-memory composer before switching from the draft scope to the new
+    // conversation scope, otherwise the keyed Composer mounts with the sent
+    // message as its initial draft during the route handoff.
+    replaceComposerDraft('');
+    setAttachments([]);
+    setReferences([]);
+    setWorkspaceReferences([]);
+    setComposerAnnotations([]);
+    setActiveTurnEventId(eventId);
     onNavigate(conversationPath(conversation.id));
   }, onError: (error, message) => {
     if (isBootstrapAmbiguous(error)) {
@@ -8963,6 +9543,55 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       if (archiveSelectionRef.current.workspaceId === workspaceId && activeComposerScope.current === scope) setOperationError(error);
     },
   });
+  const restoreSearchConversation = useMutation({
+    mutationFn: async ({ workspaceId, bindingId }: { workspaceId: string; bindingId: string }) => {
+      return agentWorkspaceApi.restoreAgentConversation(workspaceId, bindingId);
+    },
+    onSuccess: (conversation, { workspaceId, bindingId }) => {
+      const scope = conversation.work_directory_id ?? '__root__';
+      queryClient.setQueryData(sessionQueryKey(host, 'conversation', workspaceId, bindingId), conversation);
+      // The archived row was deliberately removed from loaded sidebar pages.
+      // A query invalidation alone cannot put it back until a browser refresh,
+      // because those pages use an infinite stale time. Restore the confirmed
+      // record into both the local projection and its scoped query cache now.
+      setOptimisticallyRemovedConversationIds(current => {
+        if (!current.has(bindingId)) return current;
+        const next = new Set(current);
+        next.delete(bindingId);
+        return next;
+      });
+      archivedConversationDirectoryIds.current.delete(bindingId);
+      const restorePage = (page: AgentConversationPage | undefined) => {
+        if (!page) return { items: [conversation], next_cursor: null };
+        const exists = page.items.some(item => item.id === bindingId);
+        return {
+          ...page,
+          items: exists
+            ? page.items.map(item => item.id === bindingId ? conversation : item)
+            : [conversation, ...page.items],
+        };
+      };
+      setConversationPagesByScope(current => ({ ...current, [scope]: restorePage(current[scope]) }));
+      queryClient.setQueryData<AgentConversationPage>(
+        sessionQueryKey(host, 'conversations', workspaceId, scope),
+        restorePage,
+      );
+      if (conversation.pinned) {
+        queryClient.setQueryData<AgentConversation[]>(
+          sessionQueryKey(host, 'pinned-conversations', workspaceId),
+          current => current?.some(item => item.id === bindingId)
+            ? current.map(item => item.id === bindingId ? conversation : item)
+            : [conversation, ...(current ?? [])],
+        );
+      }
+      revealRestoredConversation(conversation);
+      void queryClient.invalidateQueries({ queryKey: sessionQueryKey(host, 'conversations', workspaceId) });
+      void queryClient.invalidateQueries({ queryKey: sessionQueryKey(host, 'conversation-search', workspaceId) });
+      void workDirectoriesQuery.refetch();
+      void selectedConversationQuery.refetch();
+    },
+    onError: error => setOperationError(error instanceof Error ? error : new Error('取消归档失败')),
+  });
   const synchronizeConversationOrder = useCallback((bindingId: string, orderedBindingIds: string[]) => {
     if (!workspace || !api.reorderConversation) return;
     const requestId = randomId();
@@ -9112,6 +9741,193 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     setAttachments(snapshot.attachments); setReferences(snapshot.references);
     setWorkspaceReferences(snapshot.workspaceReferences); setComposerAnnotations(snapshot.annotations);
   }, [host.id, persistComposerDraft, replaceComposerDraft, workspace]);
+  const resolveSubmissionStatusRef = useRef<(message: BoundQueuedMessage) => Promise<void>>(async () => undefined);
+  const resolveSubmissionStatus = useCallback(async (message: BoundQueuedMessage) => {
+    if (!workspace) return;
+    const pollState = activeStatusPolls.current.get(message.id);
+    if (!pollState) return;
+    try {
+      const status = await api.messageSubmissionStatus(workspace.id, message.bindingId, message.id);
+      if (activeStatusPolls.current.get(message.id) !== pollState) return;
+      if (status.phase === 'DELIVERED' && status.event_id) {
+        activeStatusPolls.current.delete(message.id);
+        acknowledgeSubmission(message);
+        updateLocalMessageProjections(current => {
+          const projection = current.get(message.id);
+          if (!projection || projection.scope !== message.bindingId) return;
+          current.set(message.id, {
+            ...projection,
+            canonicalEventId: status.event_id!,
+            state: 'accepted',
+            confirmationExpiresAt: Date.now() + SUBMISSION_EVENT_CONFIRMATION_TIMEOUT_MS,
+          });
+        });
+        releaseDeferredFormalUserEvents(message.bindingId);
+        if (!message.nativeGuidance && activeComposerScope.current === message.bindingId) {
+          setPendingSubmissionConfirmation({
+            submissionId: message.id,
+            bindingId: message.bindingId,
+            cursor: status.event_id,
+            expiresAt: Date.now() + SUBMISSION_EVENT_CONFIRMATION_TIMEOUT_MS,
+          });
+          setActiveTurnEventId(status.event_id);
+        }
+        refresh(message.bindingId);
+        return;
+      }
+      if (status.phase === 'FAILED') {
+        activeStatusPolls.current.delete(message.id);
+        removeLocalMessageProjection(message.id, message.bindingId);
+        restoreUnconfirmedSubmission(message);
+        return;
+      }
+      if (status.phase === 'AMBIGUOUS') {
+        activeStatusPolls.current.delete(message.id);
+        removeLocalMessageProjection(message.id, message.bindingId);
+        restoreUnconfirmedSubmission(message);
+        setSubmissionRecoveryNotice({
+          scope: message.bindingId,
+          error: new Error('已恢复上次未确认发送的消息，请核对会话记录后再发送。'),
+        });
+        return;
+      }
+      if (pollState.count < SUBMISSION_STATUS_MAX_POLLS) {
+        pollState.count += 1;
+        pollState.timeoutId = window.setTimeout(() => { void resolveSubmissionStatusRef.current(message); }, SUBMISSION_STATUS_POLL_INTERVAL_MS);
+      } else {
+        activeStatusPolls.current.delete(message.id);
+        removeLocalMessageProjection(message.id, message.bindingId);
+        restoreUnconfirmedSubmission(message);
+        setSubmissionRecoveryNotice({
+          scope: message.bindingId,
+          error: new Error('已恢复上次未确认发送的消息，请核对会话记录后再发送。'),
+        });
+      }
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'AGENT_MESSAGE_SUBMISSION_NOT_FOUND') {
+        activeStatusPolls.current.delete(message.id);
+        removeLocalMessageProjection(message.id, message.bindingId);
+        restoreUnconfirmedSubmission(message);
+        return;
+      }
+      if (pollState.count < SUBMISSION_STATUS_MAX_POLLS) {
+        pollState.count += 1;
+        pollState.timeoutId = window.setTimeout(() => { void resolveSubmissionStatusRef.current(message); }, SUBMISSION_STATUS_POLL_INTERVAL_MS);
+      } else {
+        activeStatusPolls.current.delete(message.id);
+        removeLocalMessageProjection(message.id, message.bindingId);
+        restoreUnconfirmedSubmission(message);
+      }
+    }
+  }, [acknowledgeSubmission, api, refresh, releaseDeferredFormalUserEvents, removeLocalMessageProjection, restoreUnconfirmedSubmission, updateLocalMessageProjections, workspace]);
+  resolveSubmissionStatusRef.current = resolveSubmissionStatus;
+  const startSubmissionStatusPolling = useCallback((message: BoundQueuedMessage) => {
+    const existing = activeStatusPolls.current.get(message.id);
+    if (existing) window.clearTimeout(existing.timeoutId);
+    const pollState = { count: 1, timeoutId: 0 };
+    activeStatusPolls.current.set(message.id, pollState);
+    pollState.timeoutId = window.setTimeout(() => { void resolveSubmissionStatusRef.current(message); }, SUBMISSION_STATUS_POLL_INTERVAL_MS);
+  }, []);
+  useEffect(() => () => {
+    for (const poll of activeStatusPolls.current.values()) window.clearTimeout(poll.timeoutId);
+    activeStatusPolls.current.clear();
+  }, []);
+  useEffect(() => {
+    // A restored submission may already be in flight (blocked behind the
+    // current OpenHands step) or delivered. Ask the durable submission fence
+    // before treating the restored composer content as unsent.
+    if (!workspace || !composerScope || !selected) return;
+    const scope = composerScope;
+    const key = conversationComposerDraftStorageKey(host.id, workspace.id, scope);
+    const restoredSubmissions = readComposerSubmissions(key)
+      .filter(item => item.restored && !checkedRecoverySubmissionIds.current.has(item.message.id));
+    if (!restoredSubmissions.length) return;
+    for (const { message } of restoredSubmissions) checkedRecoverySubmissionIds.current.add(message.id);
+    const withdrawRestoredSubmission = (message: QueuedMessage) => {
+      const stored = readConversationComposerDraft(key);
+      const current = composerDraftsByScope.current.get(scope) ?? stored;
+      const sameItem = (left: unknown) => (right: unknown) => JSON.stringify(left) === JSON.stringify(right);
+      const withoutAll = <T,>(items: T[], removed: T[]) => removed.reduce((remaining, item) => {
+        const index = remaining.findIndex(sameItem(item));
+        return index < 0 ? remaining : [...remaining.slice(0, index), ...remaining.slice(index + 1)];
+      }, items);
+      const content = message.content && current.content.startsWith(message.content)
+        ? current.content.slice(message.content.length).replace(/^\n\n/, '')
+        : current.content;
+      const removedPaths = new Set(message.items.map(item => item.path));
+      const next: ComposerDraftRecovery = {
+        content,
+        attachments: current.attachments.filter(item => !removedPaths.has(item.path)),
+        references: withoutAll(current.references, message.references),
+        workspaceReferences: withoutAll(current.workspaceReferences, message.workspaceReferences ?? []),
+        annotations: withoutAll(current.annotations, message.annotations),
+      };
+      composerDraftsByScope.current.set(scope, next);
+      try {
+        const remaining = readComposerSubmissions(key).filter(item => item.message.id !== message.id);
+        window.localStorage.setItem(key, JSON.stringify({ ...stored, ...next, submissions: remaining }));
+      } catch { /* The composer state below remains authoritative for this tab. */ }
+      if (activeComposerScope.current === scope) {
+        replaceComposerDraft(next.content, scope);
+        setAttachments(next.attachments);
+        setReferences(next.references);
+        setWorkspaceReferences(next.workspaceReferences);
+        setComposerAnnotations(next.annotations);
+        if (!readComposerSubmissions(key).some(item => item.restored)) {
+          setSubmissionRecoveryNotice(notice => notice?.scope === scope ? undefined : notice);
+        }
+      }
+      persistComposerDraft(scope);
+    };
+    const resolve = async () => {
+      for (const { message } of restoredSubmissions) {
+        const boundMessage: BoundQueuedMessage = { ...message, bindingId: message.scope };
+        try {
+          const status = await api.messageSubmissionStatus(workspace.id, boundMessage.bindingId, boundMessage.id);
+          if (activeComposerScope.current !== boundMessage.bindingId) continue;
+          if (status.phase === 'DELIVERED' && status.event_id) {
+            withdrawRestoredSubmission(message);
+            showOptimisticUserBubble(boundMessage, 'pending-user', 'submitting');
+            updateLocalMessageProjections(current => {
+              const projection = current.get(boundMessage.id);
+              if (projection && projection.scope === boundMessage.bindingId) {
+                current.set(boundMessage.id, {
+                  ...projection,
+                  canonicalEventId: status.event_id!,
+                  state: 'accepted',
+                  confirmationExpiresAt: Date.now() + SUBMISSION_EVENT_CONFIRMATION_TIMEOUT_MS,
+                });
+              }
+            });
+            releaseDeferredFormalUserEvents(boundMessage.bindingId);
+            if (!message.nativeGuidance) {
+              setPendingSubmissionConfirmation({
+                submissionId: boundMessage.id,
+                bindingId: boundMessage.bindingId,
+                cursor: status.event_id,
+                expiresAt: Date.now() + SUBMISSION_EVENT_CONFIRMATION_TIMEOUT_MS,
+              });
+              setActiveTurnEventId(status.event_id);
+            }
+            refresh(boundMessage.bindingId);
+          } else if (status.phase === 'DISPATCHING' || status.phase === 'PREPARING') {
+            withdrawRestoredSubmission(message);
+            showOptimisticUserBubble(boundMessage, 'pending-user', 'submitting');
+            startSubmissionStatusPolling(boundMessage);
+          }
+          // FAILED keeps the restored composer content for a direct resend;
+          // AMBIGUOUS keeps the existing "please verify" notice.
+        } catch {
+          // NOT_FOUND means the request never reached the fence; transient
+          // read errors keep the conservative restored state.
+        }
+      }
+    };
+    // Dependency churn must not drop an in-flight status read: the checked-id
+    // guard prevents a second read, and the active-scope check above already
+    // ignores results for a conversation the user has left.
+    void resolve();
+  }, [api, composerScope, host.id, persistComposerDraft, refresh, releaseDeferredFormalUserEvents, replaceComposerDraft, selected, showOptimisticUserBubble, startSubmissionStatusPolling, updateLocalMessageProjections, workspace]);
   const send = useMutation({
     mutationFn: (message: BoundQueuedMessage) => {
       if (restoredSubmissionIds.current.has(message.id)) throw new ApiError('消息已取消', 'AGENT_MESSAGE_CANCELLED', {}, 409);
@@ -9261,6 +10077,43 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
         }
         reportOperationError(message.bindingId, error);
         return;
+      }
+      if (error instanceof ApiError && error.code === 'AGENT_MESSAGE_SUBMISSION_EXISTS') {
+        const phase = error.details?.phase;
+        const eventId = typeof error.details?.event_id === 'string' ? error.details.event_id : undefined;
+        if (phase === 'DELIVERED' && eventId) {
+          acknowledgeSubmission(message);
+          updateLocalMessageProjections(current => {
+            const projection = current.get(message.id);
+            if (!projection || projection.scope !== message.bindingId) return;
+            current.set(message.id, {
+              ...projection,
+              canonicalEventId: eventId,
+              state: 'accepted',
+              confirmationExpiresAt: Date.now() + SUBMISSION_EVENT_CONFIRMATION_TIMEOUT_MS,
+            });
+          });
+          releaseDeferredFormalUserEvents(message.bindingId);
+          if (!context?.nativeGuidance && activeComposerScope.current === message.bindingId) {
+            setPendingSubmissionConfirmation({
+              submissionId: message.id,
+              bindingId: message.bindingId,
+              cursor: eventId,
+              expiresAt: Date.now() + SUBMISSION_EVENT_CONFIRMATION_TIMEOUT_MS,
+            });
+            setActiveTurnEventId(eventId);
+          }
+          refresh(message.bindingId);
+          return;
+        }
+        if (phase === 'DISPATCHING' || phase === 'PREPARING') {
+          // The original submission is still waiting for the native step
+          // boundary. Keep the submitting bubble (formal user events stay
+          // deferred) and resolve the durable outcome with bounded polling.
+          showOptimisticUserBubble(message, 'pending-user', 'submitting');
+          startSubmissionStatusPolling(message);
+          return;
+        }
       }
       restoreUnconfirmedSubmission(message);
       if (error instanceof ApiError && error.status >= 400 && error.status < 500
@@ -9515,12 +10368,53 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       return current.filter(item => item.id !== id);
     });
   }, [removePendingAttachmentFromScope]);
-  const fork = useMutation({ mutationFn: (eventId: string) => api.forkConversation(workspace!.id, selected!.id, eventId), onSuccess: value => {
-    if (!workspace) return;
-    setPendingCreatedId(value.id);
-    void queryClient.invalidateQueries({ queryKey: sessionQueryKey(host, 'conversations', workspace.id) });
-    onNavigate(conversationPath(value.id));
-  }, onError: error => reportOperationError(selected?.id, error) });
+  const fork = useMutation({
+    mutationFn: (request: ConversationForkRequest) => api.forkConversation(request.workspaceId, request.bindingId, request.eventId),
+    onMutate: request => {
+      setForkCreations(current => [...current, { request }]);
+      if (request.scope !== forkCreationScope.current) return;
+      pendingForkRevealKey.current = request.key;
+      setOperationError(undefined);
+      setSidebarListMode('workspaces');
+      setConversationRailCollapsed(false);
+      updateSidebarCollapse(current => ({ ...current, groups: current.groups.filter(id => id !== (request.workDirectoryId ?? 'root')) }));
+    },
+    onSuccess: (value, request) => {
+      setForkCreations(current => current.map(item => item.request.key === request.key ? { request, result: value } : item));
+      if (request.scope !== forkCreationScope.current) return;
+      queryClient.setQueryData(sessionQueryKey(host, 'conversation', request.workspaceId, value.id), value);
+      void queryClient.invalidateQueries({ queryKey: sessionQueryKey(host, 'conversations', request.workspaceId) });
+      // Choosing another conversation while the fork is creating must not
+      // let the old callback take over that new conversation's route.
+      if (activeComposerScope.current !== request.bindingId) return;
+      setPendingCreatedId(value.id);
+      setSidebarRevealBindingId(value.id);
+      onNavigate(conversationPath(value.id));
+    },
+    onError: (error, request) => {
+      setForkCreations(current => current.map(item => item.request.key === request.key ? { request, error } : item));
+      if (request.scope === forkCreationScope.current) reportOperationError(request.bindingId, error);
+    },
+    onSettled: (_value, _error, request) => { forkRequestLocks.current.delete(conversationForkLockKey(request)); },
+  });
+  const requestFork = (eventId: string) => {
+    if (!workspace || !selected) return;
+    const request: ConversationForkRequest = {
+      key: randomId(), workspaceId: workspace.id, bindingId: selected.id, eventId,
+      title: `Fork · ${selected.display_title || '会话'}`,
+      workDirectoryId: selected.work_directory_id, scope: familyDeletionScope,
+    };
+    const lockKey = conversationForkLockKey(request);
+    if (forkRequestLocks.current.has(lockKey)) return;
+    forkRequestLocks.current.add(lockKey);
+    const directoryName = selected.work_directory_id
+      ? workDirectories.find(directory => directory.id === selected.work_directory_id)?.display_name ?? '当前工作区'
+      : '节点工作目录';
+    void dialog.confirm({ title: '从此处分叉会话？', message: `将保留当前会话在“${directoryName}”中的工作目录和截至此回复的历史记录，创建一条可独立继续的新会话。源会话不会被修改。`, confirmLabel: '创建分叉会话' }).then(confirmed => {
+      if (!confirmed || request.scope !== forkCreationScope.current) { forkRequestLocks.current.delete(lockKey); return; }
+      fork.mutate(request);
+    });
+  };
   const condense = useMutation({
     mutationFn: ({ workspaceId, bindingId }: { workspaceId: string; bindingId: string }) => api.condenseConversation(workspaceId, bindingId),
     onMutate: request => {
@@ -9587,9 +10481,9 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   const requestInterrupt = useCallback(() => {
     if (!workspace || !selected || cancellingSubmission?.bindingId === selected.id
       || interrupt.isPending && interrupt.variables?.bindingId === selected.id) return;
-    const reconnect = flowWeaveReconnect?.bindingId === selected.id ? flowWeaveReconnect : undefined;
+    const reconnect = talosReconnect?.bindingId === selected.id ? talosReconnect : undefined;
     if (reconnect) {
-      setFlowWeaveReconnect(undefined);
+      setTalosReconnect(undefined);
       setSuppressedRecoveryErrorIds(current => {
         const next = new Set(current);
         next.delete(reconnect.errorEventId);
@@ -9604,7 +10498,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     }
     // Accepted native messages use the existing formal interrupt action.
     interrupt.mutate({ workspaceId: workspace.id, bindingId: selected.id });
-  }, [cancelSubmission, cancellingSubmission?.bindingId, flowWeaveReconnect, interrupt, selected, workspace]);
+  }, [cancelSubmission, cancellingSubmission?.bindingId, talosReconnect, interrupt, selected, workspace]);
   const resume = useMutation({
     mutationFn: (request: { workspaceId: string; bindingId: string }) => api.resumeConversation(request.workspaceId, request.bindingId),
     onMutate: request => {
@@ -9648,12 +10542,12 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   useEffect(() => {
     if (!selected || !latestRecoverableGatewayError
       || exhaustedRecoveryErrorIds.has(latestRecoverableGatewayError.id)) return;
-    if (flowWeaveReconnect?.bindingId === selected.id) {
+    if (talosReconnect?.bindingId === selected.id) {
       setSuppressedRecoveryErrorIds(current => new Set([...current, latestRecoverableGatewayError.id]));
       return;
     }
     setSuppressedRecoveryErrorIds(current => new Set([...current, latestRecoverableGatewayError.id]));
-    setFlowWeaveReconnect({
+    setTalosReconnect({
       bindingId: selected.id,
       errorEventId: latestRecoverableGatewayError.id,
       attempt: 1,
@@ -9661,35 +10555,35 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       resumeIssued: false,
     });
     setTurnState('reconnecting');
-  }, [currentFormalEvents, exhaustedRecoveryErrorIds, flowWeaveReconnect, latestRecoverableGatewayError, selected]);
+  }, [currentFormalEvents, exhaustedRecoveryErrorIds, talosReconnect, latestRecoverableGatewayError, selected]);
   useEffect(() => {
-    if (!workspace || !selected || !flowWeaveReconnect
-      || flowWeaveReconnect.bindingId !== selected.id) return;
+    if (!workspace || !selected || !talosReconnect
+      || talosReconnect.bindingId !== selected.id) return;
     const progressed = currentFormalEvents.some(event => (
-      !flowWeaveReconnect.baselineEventIds.has(event.id)
+      !talosReconnect.baselineEventIds.has(event.id)
       && !isOpenHandsConversationTerminalError(event)
     ));
     if (progressed) {
-      setFlowWeaveReconnect(undefined);
+      setTalosReconnect(undefined);
       setTurnState('running');
       reconcileConversationProjection('flowweave_reconnect_progress');
       return;
     }
-    if (!flowWeaveReconnect.resumeIssued) {
-      if (flowWeaveReconnect.attempt >= FLOWWEAVE_RECONNECT_MAX_ATTEMPTS) {
+    if (!talosReconnect.resumeIssued) {
+      if (talosReconnect.attempt >= TALOS_RECONNECT_MAX_ATTEMPTS) {
         setSuppressedRecoveryErrorIds(current => {
           const next = new Set(current);
-          next.delete(flowWeaveReconnect.errorEventId);
+          next.delete(talosReconnect.errorEventId);
           return next;
         });
-        setExhaustedRecoveryErrorIds(current => new Set([...current, flowWeaveReconnect.errorEventId]));
-        setFlowWeaveReconnect(undefined);
+        setExhaustedRecoveryErrorIds(current => new Set([...current, talosReconnect.errorEventId]));
+        setTalosReconnect(undefined);
         setTurnState('idle');
         return;
       }
-      setFlowWeaveReconnect(current => current
+      setTalosReconnect(current => current
         && current.bindingId === selected.id
-        && current.errorEventId === flowWeaveReconnect.errorEventId
+        && current.errorEventId === talosReconnect.errorEventId
         ? { ...current, resumeIssued: true }
         : current);
       void api.resumeConversation(workspace.id, selected.id)
@@ -9698,14 +10592,14 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       return;
     }
     const timer = window.setTimeout(() => {
-      setFlowWeaveReconnect(current => current
+      setTalosReconnect(current => current
         && current.bindingId === selected.id
-        && current.errorEventId === flowWeaveReconnect.errorEventId
+        && current.errorEventId === talosReconnect.errorEventId
         ? { ...current, attempt: current.attempt + 1, resumeIssued: false }
         : current);
-    }, FLOWWEAVE_RECONNECT_OBSERVATION_MS);
+    }, TALOS_RECONNECT_OBSERVATION_MS);
     return () => window.clearTimeout(timer);
-  }, [api, currentFormalEvents, flowWeaveReconnect, reconcileConversationProjection, selected, workspace]);
+  }, [api, currentFormalEvents, talosReconnect, reconcileConversationProjection, selected, workspace]);
 
   const decideConfirmation = useMutation({
     mutationFn: (accept: boolean) => api.decideConfirmation(workspace!.id, selected!.id, pendingConfirmation!.pending_actions_digest!, accept, confirmationReason.trim()),
@@ -9726,6 +10620,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     ),
     onMutate: request => {
       const scope = request.bindingId;
+      const hiddenEventsKey = sessionQueryKey(host, 'rewritten-event-ids', projectionIdentity, workspace?.id, scope);
       const optimisticEventId = `pending-rewrite:${randomId()}`;
       const branch = eventBranchIds(displayedEvents, request.eventId);
       const branchSubmissionIds = new Set(displayedEvents.flatMap(event => {
@@ -9763,11 +10658,11 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
           formalEventIdsAtSubmission: snapshotFormalEventIds(scope),
         });
       });
-      setHiddenEventIds(current => new Set([...current, ...branch]));
+      queryClient.setQueryData<Set<string>>(hiddenEventsKey, current => new Set([...(current ?? []), ...branch]));
       setActiveTurnEventId(undefined);
       setRequestStartedAt(Date.now());
       setTurnState('running');
-      return { scope, optimisticEventId, branch, replacementParentId, removedProjections };
+      return { scope, optimisticEventId, branch, hiddenEventsKey, removedProjections };
     },
     onSuccess: (value, request, context) => {
       const eventId = value.event_id ?? undefined;
@@ -9778,7 +10673,6 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
           if (!projection) return;
           current.set(context.optimisticEventId, { ...projection, canonicalEventId: eventId, state: 'accepted', confirmationExpiresAt: Date.now() + SUBMISSION_EVENT_CONFIRMATION_TIMEOUT_MS });
         });
-        setDeferredRewriteUserEventIds(current => new Set([...current, eventId]));
         releaseDeferredFormalUserEvents(context.scope);
       }
       refresh(context?.scope);
@@ -9789,14 +10683,14 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
           current.delete(context.optimisticEventId);
           for (const projection of context.removedProjections) current.set(projection.submissionId, projection);
         });
+        if (getAgentSessionCacheIdentity() === projectionIdentity) {
+          queryClient.setQueryData<Set<string>>(context.hiddenEventsKey, current => (
+            current && new Set([...current].filter(eventId => !context.branch.has(eventId)))
+          ));
+        }
         releaseDeferredFormalUserEvents(context.scope, true);
       }
       if (context && activeComposerScope.current === context.scope) {
-        setHiddenEventIds(current => {
-          const next = new Set(current);
-          for (const eventId of context.branch) next.delete(eventId);
-          return next;
-        });
         setRequestStartedAt(undefined);
         setTurnState('paused');
       }
@@ -9848,6 +10742,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     bootstrap.isPending && pendingBootstrap?.draft.id === conversationDraft?.id
   ) || submissionConfirmationPending || activeLocalMessageProjections.some(projection => projection.state === 'submitting');
   const openConversationDraft = useCallback(async (next: Omit<ConversationDraft, 'id'>, options: { restoreRecovery?: boolean; selectStandaloneRoot?: boolean } = {}) => {
+    if (pendingBootstrap) pendingBootstrapSelectionScope.current = undefined;
     const outgoingScope = activeComposerScope.current;
     const draftRoute = (workDirectoryId?: string) => {
       if (host.id !== 'agent-workspace' || !workDirectoryId) return host.rootPath;
@@ -9937,7 +10832,6 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     setScopedLiveEvents([]);
     updateLocalMessageProjections(current => { current.clear(); });
     deferredFormalUserEvents.current.clear();
-    setHiddenEventIds(new Set());
     setTurnState('idle');
     const path = draftRoute(recovery?.draft.workDirectoryId ?? next.workDirectoryId);
     if (pageActiveRef.current) {
@@ -9946,15 +10840,40 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
         : undefined);
       requestAnimationFrame(() => composerRef.current?.focus());
     }
-  }, [attachments, bootstrapRecovery, clearBootstrapRecovery, composerAnnotations, conversationDraft, host, newConversationModelName, newConversationProviderId, newConversationReasoningEffort, onNavigate, pendingBootstrap?.draft.id, persistComposerDraft, queryClient, references, replaceComposerDraft, updateLocalMessageProjections, workspace, workspaceReferences]);
+  }, [attachments, bootstrapRecovery, clearBootstrapRecovery, composerAnnotations, conversationDraft, host, newConversationModelName, newConversationProviderId, newConversationReasoningEffort, onNavigate, pendingBootstrap, persistComposerDraft, queryClient, references, replaceComposerDraft, updateLocalMessageProjections, workspace, workspaceReferences]);
   useEffect(() => {
-    if (!pageActive || !autoOpenDraft || scheduleRoute || !workspace || selectedBindingId || conversationDraft) return;
+    if (!pageActive || !autoOpenDraft || scheduleRoute || !workspace || selectedBindingId || conversationDraft || workspaceToolsScope) return;
     const directory = draftWorkDirectoryId
       ? workDirectoriesQuery.data?.items.find(item => item.id === draftWorkDirectoryId)
       : undefined;
     if (draftWorkDirectoryId && !directory) return;
     openConversationDraft({ workDirectoryId: directory?.id, displayName: directory?.display_name ?? '根工作区' }, { restoreRecovery: true });
-  }, [autoOpenDraft, conversationDraft, draftWorkDirectoryId, openConversationDraft, pageActive, scheduleRoute, selectedBindingId, workDirectoriesQuery.data?.items, workspace]);
+  }, [autoOpenDraft, conversationDraft, draftWorkDirectoryId, openConversationDraft, pageActive, scheduleRoute, selectedBindingId, workDirectoriesQuery.data?.items, workspace, workspaceToolsScope]);
+  const resumePendingBootstrap = useCallback(() => {
+    const pending = pendingBootstrap;
+    if (!pending) return;
+    const draft = pending.draft;
+    pendingBootstrapSelectionScope.current = draft.id;
+    const outgoingScope = activeComposerScope.current;
+    if (outgoingScope) persistComposerDraft(outgoingScope);
+    composerDraftsByScope.current.set(draft.id, {
+      content: '', attachments: [], references: [], workspaceReferences: [], annotations: [],
+    });
+    setConversationDraft(draft);
+    replaceComposerDraft('', draft.id);
+    setAttachments([]);
+    setReferences([]);
+    setWorkspaceReferences([]);
+    setComposerAnnotations([]);
+    setActivityPreviewBindingId(undefined);
+    setWorkspaceScopeMigration(undefined);
+    if (!pageActiveRef.current) return;
+    const path = draft.workDirectoryId && host.id === 'agent-workspace'
+      ? `${host.rootPath}?draft_work_directory_id=${encodeURIComponent(draft.workDirectoryId)}`
+      : host.rootPath;
+    onNavigate(path);
+    requestAnimationFrame(() => composerRef.current?.focus());
+  }, [host, onNavigate, pendingBootstrap, persistComposerDraft, replaceComposerDraft]);
   const enqueueDraft = useCallback((draftContent = composerDraftRef.current) => {
     const scopePendingAttachments = pendingAttachments.filter(item => item.scope === composerScope);
     if (scopePendingAttachments.some(item => item.state === 'failed')) {
@@ -9993,6 +10912,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     setReferences([]); setWorkspaceReferences([]); setComposerAnnotations([]);
     if (conversationDraft) {
       if (canBootstrap && !bootstrap.isPending) {
+        pendingBootstrapSelectionScope.current = conversationDraft.id;
         setPendingBootstrap({ draft: conversationDraft, message });
         showOptimisticUserBubble(message, 'pending-bootstrap');
         setRequestStartedAt(Date.now());
@@ -10317,7 +11237,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     ? (conversationDraft && !newConversationModelName ? '请选择模型' : undefined)
     : bootstrapRecovery
       ? '正在安全核对首条消息'
-      : conversationDraft && !newConversationModelName ? '请选择模型' : persistModel.isPending ? '正在保存模型设置' : pendingConfirmation ? '等待工具确认' : finalReplyAwaitingNativeCompletion ? '回复已生成，正在收尾' : composerControlMode === 'reconnecting' ? `正在尝试重连（${flowWeaveReconnect?.attempt ?? 1}/${FLOWWEAVE_RECONNECT_MAX_ATTEMPTS}）` : streamStatus === 'recovering' ? '连接恢复中' : composerControlMode === 'rewriting' ? '正在重新思考' : composerControlMode === 'reconciling' ? '正在同步 Agent 状态' : composerControlMode === 'read-only' ? '当前会话不可编辑' : composerControlMode === 'condensing' ? '正在压缩上下文' : composerControlMode === 'pausing' ? '正在暂停' : composerControlMode === 'paused' ? '已暂停' : composerControlMode === 'resuming' ? '正在继续' : undefined;
+      : conversationDraft && !newConversationModelName ? '请选择模型' : persistModel.isPending ? '正在保存模型设置' : pendingConfirmation ? '等待工具确认' : finalReplyAwaitingNativeCompletion ? '回复已生成，正在收尾' : composerControlMode === 'reconnecting' ? `正在尝试重连（${talosReconnect?.attempt ?? 1}/${TALOS_RECONNECT_MAX_ATTEMPTS}）` : streamStatus === 'recovering' ? '连接恢复中' : composerControlMode === 'rewriting' ? '正在重新思考' : composerControlMode === 'reconciling' ? '正在同步 Agent 状态' : composerControlMode === 'read-only' ? '当前会话不可编辑' : composerControlMode === 'condensing' ? '正在压缩上下文' : composerControlMode === 'pausing' ? '正在暂停' : composerControlMode === 'paused' ? '已暂停' : composerControlMode === 'resuming' ? '正在继续' : undefined;
   const runComposerAction = () => {
     if (composerControl.action === 'send') {
       if (goalModeEnabled) startGoalFromComposer(composerDraftRef.current);
@@ -10374,6 +11294,11 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       // may look harmless in an Agent reply, but it is not an authorized
       // workspace target.
       setOperationError(new Error('链接目标不在当前工作目录中。'));
+      return true;
+    }
+    const attachment = sessionAttachments.find(item => item.path === path);
+    if (attachment) {
+      previewAttachment(attachment, selected?.id);
       return true;
     }
     setFilePreviewRequest({
@@ -10663,11 +11588,32 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     const conversationWritable = Boolean(item.write_available);
     const draggable = options.allowDrag !== false && item.lifecycle !== 'DELETE_PENDING';
     const orderSync = conversationOrderSync[item.id];
-    return <WorkspaceConversationRow key={item.id} item={item} selectedBindingId={selectedBindingId} workspaceName={options.workspaceName} running={running} possiblyStuck={possiblyStuck} failed={failed} waitingUserInput={item.id === selected?.id && questionQuery.data ? Boolean(pendingQuestion) : waitingUserInputConversationIds.has(item.id)} unread={unread} unreadOrigin={unreadOrigin} pinned={Boolean(item.pinned)} conversationWritable={conversationWritable} removing={remove.isPending || archive.isPending} deleteDisabled={running} dragging={draggable && draggedBindingId === item.id} dropPosition={draggable && dragTarget?.bindingId === item.id ? (dragTarget.after ? 'after' : 'before') : undefined} orderSyncState={orderSync?.state} onDragStart={draggable ? event => startConversationDrag(event, item, group) : undefined} onDragOver={draggable ? event => previewConversationDrop(event, item, group) : undefined} onDrop={draggable ? event => dropConversation(event, item, group) : undefined} onDragEnd={draggable ? endConversationDrag : undefined} onRetryOrder={orderSync?.state === 'failed' ? () => synchronizeConversationOrder(item.id, orderSync.orderedBindingIds) : undefined} onSelect={options.onSelect ?? (() => selectConversation(item.id))} onDoubleClick={options.onDoubleClick} onTogglePin={() => toggleConversationPin(item.id)} onExport={() => { void exportConversation(item); }} onMarkUnread={() => markConversationUnread(item.id)} onMarkRead={options.onMarkRead} onAcknowledgeAlert={() => markConversationRead(item.id)} onArchive={api.archiveConversation && conversationWritable ? () => archive.mutate({ workspaceId: workspace!.id, bindingId: item.id, scope: activeComposerScope.current }) : undefined} onDelete={features.conversationDeletion && conversationWritable ? () => void confirmDeletion('会话', conversationName(item), item.child_summary?.total ? item.id : undefined).then(ok => { if (ok) remove.mutate(item.id); }) : undefined}/>;
+    const childActivity = childActivityByParent.get(item.id);
+    const childStatus = workspace && item.lifecycle !== 'DELETE_PENDING' && (item.child_summary?.total || childActivity || item.id === selected?.id)
+      ? <WorkspaceConversationChildStatus workspaceId={workspace.id} item={item} activity={childActivity} activityUpdatedAt={childActivityUpdatedAt} readingChildren={readingChildren}/>
+      : undefined;
+    return <WorkspaceConversationRow key={item.id} item={item} childStatus={childStatus} selectedBindingId={selectedBindingId} workspaceName={options.workspaceName} running={running} possiblyStuck={possiblyStuck} failed={failed} waitingUserInput={item.id === selected?.id && questionQuery.data ? Boolean(pendingQuestion) : waitingUserInputConversationIds.has(item.id)} unread={unread} unreadOrigin={unreadOrigin} pinned={Boolean(item.pinned)} conversationWritable={conversationWritable} removing={remove.isPending || archive.isPending} deleteDisabled={running} dragging={draggable && draggedBindingId === item.id} dropPosition={draggable && dragTarget?.bindingId === item.id ? (dragTarget.after ? 'after' : 'before') : undefined} orderSyncState={orderSync?.state} onDragStart={draggable ? event => startConversationDrag(event, item, group) : undefined} onDragOver={draggable ? event => previewConversationDrop(event, item, group) : undefined} onDrop={draggable ? event => dropConversation(event, item, group) : undefined} onDragEnd={draggable ? endConversationDrag : undefined} onRetryOrder={orderSync?.state === 'failed' ? () => synchronizeConversationOrder(item.id, orderSync.orderedBindingIds) : undefined} onSelect={options.onSelect ?? (() => selectConversation(item.id))} onDoubleClick={options.onDoubleClick} onTogglePin={() => toggleConversationPin(item.id)} onExport={() => { void exportConversation(item); }} onMarkUnread={() => markConversationUnread(item.id)} onMarkRead={options.onMarkRead} onAcknowledgeAlert={() => markConversationRead(item.id)} onArchive={api.archiveConversation && conversationWritable ? () => archive.mutate({ workspaceId: workspace!.id, bindingId: item.id, scope: activeComposerScope.current }) : undefined} onDelete={features.conversationDeletion && conversationWritable ? () => void confirmDeletion('会话', conversationName(item), item.child_summary?.total ? item.id : undefined).then(ok => { if (ok) remove.mutate(item.id); }) : undefined}/>;
   };
   const pendingBootstrapItem = pendingBootstrap
-    ? <button className={pendingBootstrap.draft.id === conversationDraft?.id ? 'active' : ''} aria-current={pendingBootstrap.draft.id === conversationDraft?.id ? 'page' : undefined} aria-label={`${pendingConversationName(pendingBootstrap.message)}，正在创建会话`}><LoaderCircle className="conversation-activity-spin" size={13}/><span><b>{pendingConversationName(pendingBootstrap.message)}</b><small>正在创建会话</small></span><ChevronRight size={13}/></button>
+    ? <button type="button" className={pendingBootstrap.draft.id === conversationDraft?.id ? 'active' : ''} aria-current={pendingBootstrap.draft.id === conversationDraft?.id ? 'page' : undefined} aria-label={`${pendingConversationName(pendingBootstrap.message)}，正在创建会话`} onClick={resumePendingBootstrap}><LoaderCircle className="conversation-activity-spin" size={13}/><span><b>{pendingConversationName(pendingBootstrap.message)}</b><small>正在创建会话</small></span><ChevronRight size={13}/></button>
     : null;
+  const pendingForkItems = (workDirectoryId?: string) => visibleForkCreations
+    .filter(item => !item.result && (item.request.workDirectoryId ?? undefined) === workDirectoryId)
+    .map(({ request, error }) => <div key={request.key} className="agent-workspace-conversation agent-workspace-fork-creation" role="status" aria-live="polite" aria-busy={!error} data-fork-request-id={request.key}>
+      {error ? (
+        <span className="agent-workspace-fork-error" title={error.message}>
+          <b>{request.title}</b>
+          <small>分叉创建失败: {error.message}</small>
+        </span>
+      ) : (
+        <button type="button" className="agent-workspace-conversation-select" aria-label={`${request.title}，正在创建分叉会话`} title={request.title}>
+          <span><b>{request.title}</b><small>正在创建分叉会话</small></span>
+        </button>
+      )}
+      {error
+        ? <button type="button" className="agent-workspace-conversation-sync" aria-label={`移除失败的分叉记录 ${request.title}`} title="移除失败记录" onClick={() => setForkCreations(current => current.filter(item => item.request.key !== request.key))}><X size={14}/></button>
+        : <LoaderCircle className="agent-workspace-conversation-running" aria-hidden="true" size={14}/>}
+    </div>);
   const recoverableDraftItem = (workDirectoryId: string | undefined, displayName: string) => {
     const recovery = recoverableConversationDrafts[workDirectoryId ?? 'root'];
     if (!recovery || pendingBootstrap?.draft.id === recovery.draft.id) return null;
@@ -10687,6 +11633,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
   const routedRootConversationIndex = sidebarReveal.expandCollapsed || !collapsedConversationGroups.has('root')
     ? rootConversations.findIndex(item => item.id === pendingSidebarRevealBindingId)
     : -1;
+  const selectedRootConversationIndex = rootConversations.findIndex(item => item.id === selectedBindingId);
   const conversationsForDirectory = (workDirectoryId: string) => unpinnedConversations.filter(
     item => item.work_directory_id === workDirectoryId,
   );
@@ -10726,6 +11673,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     );
   };
   const selectConversation = (bindingId: string, { revealSidebar = false }: { revealSidebar?: boolean } = {}) => {
+    if (pendingBootstrap) pendingBootstrapSelectionScope.current = undefined;
     setConversationReferenceTarget(undefined);
     manualSidebarRoute.current = revealSidebar ? undefined : bindingId;
     if (revealSidebar && bindingId === routeBindingId) setSidebarRevealBindingId(bindingId);
@@ -10775,7 +11723,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     const sourceId = reference.source_binding_id;
     if (!sourceId || !workspace) return;
     const parentId = selected?.id;
-    const children = queryClient.getQueryData<AgentChildConversation[]>(sessionQueryKey(host, 'children', workspace.id, parentId));
+    const children = queryClient.getQueryData<AgentChildConversation[]>(childConversationsQueryKey(host, workspace.id, parentId));
     if (children?.some(child => child.id === sourceId)) {
       setChildResultPreview(reference);
       return;
@@ -10802,6 +11750,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     setSidebarListMode(current => current === 'activity' ? 'workspaces' : 'activity');
   };
   const previewActivityConversation = (bindingId: string) => {
+    if (pendingBootstrap) pendingBootstrapSelectionScope.current = undefined;
     const outgoingScope = activeComposerScope.current;
     if (outgoingScope) persistComposerDraft(outgoingScope);
     discardEmptyConversationDraft();
@@ -10816,20 +11765,30 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     ? workDirectories.find(directory => directory.id === item.work_directory_id)?.display_name ?? '未知工作区'
     : workDirectoriesQuery.data?.root.display_name ?? '根工作区';
   const startConversationSearch = (query: string, scope: { workDirectoryIds?: string[]; includeRoot: boolean }) => {
-    if (!workspace || !api.startConversationSearch) return;
+    if (!workspace || !api.startConversationSearch || conversationSearchSubmission.current) return;
+    conversationSearchSubmission.current = true;
+    setConversationSearchSubmitting(true);
+    const owner = conversationSearchOwner.current;
     void api.startConversationSearch(workspace.id, query, scope.workDirectoryIds, scope.includeRoot).then(search => {
+      if (conversationSearchOwner.current !== owner) return;
       setConversationSearchId(search.id);
       setConversationSearchCursor(undefined);
       setConversationSearchHits([]);
       setConversationSearchOpen(true);
     }).catch(reason => {
+      if (conversationSearchOwner.current !== owner) return;
       setOperationError(reason instanceof Error ? reason : new Error('无法开始会话搜索'));
+    }).finally(() => {
+      conversationSearchSubmission.current = false;
+      setConversationSearchSubmitting(false);
     });
   };
   const openConversationSearchHit = (bindingId: string, eventId: string) => {
+    conversationSearchTargetBindingId.current = bindingId;
     setConversationSearchTargetEventId(eventId);
     setConversationSearchOpen(false);
-    selectConversation(bindingId, { revealSidebar: true });
+    const archived = conversationSearchHits.some(hit => hit.binding_id === bindingId && hit.archived_at);
+    selectConversation(bindingId, { revealSidebar: !archived });
   };
   const archiveWorkDirectory = async (directory: AgentSessionWorkDirectory) => {
     if (!api.archiveWorkDirectory || !workspace) return;
@@ -10914,9 +11873,9 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
     window.addEventListener('pointercancel', stop, { once: true });
   };
   return <main className={`agent-workbench-page${!onReturnToSource && !embedded ? ' agent-workbench-app-shell' : ''}${embedded ? ' agent-workbench-embedded' : ''}${homeRailCollapsed ? ' conversation-rail-collapsed' : ''}`} style={{ '--conversation-rail-width': `${conversationRailWidth}px` } as CSSProperties}>
-    {!onReturnToSource && !embedded && <nav className="agent-workbench-app-nav" aria-label="Agent 工作区导航"><button type="button" className={agentWorkspaceView === 'home' ? 'active' : ''} aria-current={agentWorkspaceView === 'home' ? 'page' : undefined} aria-label="主页" aria-pressed={homeRailCollapsed} title={homeRailCollapsed ? '展开会话侧栏' : '收起会话侧栏'} onClick={returnToHome}><Home size={17}/></button><button type="button" className={agentWorkspaceView === 'schedules' ? 'active' : ''} aria-current={agentWorkspaceView === 'schedules' ? 'page' : undefined} aria-label="定时任务" title="定时任务" onClick={() => { rememberHomeRoute(); setAgentWorkspaceView('schedules'); onNavigate('/agent/schedules'); }}><CalendarClock size={17}/></button><button type="button" className={agentWorkspaceView === 'management' ? 'active' : ''} aria-current={agentWorkspaceView === 'management' ? 'page' : undefined} aria-label="会话管理" title="会话管理" onClick={() => { rememberHomeRoute(); setAgentWorkspaceView('management'); }}><MessageSquareText size={17}/></button><button type="button" className={`agent-workbench-settings-trigger${agentWorkspaceView === 'settings' ? ' active' : ''}`} aria-current={agentWorkspaceView === 'settings' ? 'page' : undefined} aria-label="工作区设置" title="设置" onClick={toggleSettings}><Settings size={17}/></button></nav>}
-    {agentWorkspaceView === 'settings' && <AgentWorkspaceSettings workspaceId={workspace.id}/>}
-    {agentWorkspaceView === 'schedules' && workspace && <AgentConversationSchedulesPanel workspaceId={workspace.id} activeBindingId={selected?.id} activeConversationCapabilities={selected?.capabilities} embedded showDetail={!routeBindingId && !activityPreviewBindingId} renderConversation={occurrence => {
+    {!onReturnToSource && !embedded && <nav className="agent-workbench-app-nav" aria-label="Agent 工作区导航"><button type="button" className={visibleAgentWorkspaceView === 'home' ? 'active' : ''} aria-current={visibleAgentWorkspaceView === 'home' ? 'page' : undefined} aria-label="主页" aria-pressed={homeRailCollapsed} title={homeRailCollapsed ? '展开会话侧栏' : '收起会话侧栏'} onClick={returnToHome}><Home size={17}/></button><button type="button" aria-label="个人助手" title="个人助手" onClick={() => onNavigate('/agent/assistant')}><Orbit size={18}/></button><button type="button" className={visibleAgentWorkspaceView === 'schedules' ? 'active' : ''} aria-current={visibleAgentWorkspaceView === 'schedules' ? 'page' : undefined} aria-label="定时任务" title="定时任务" onClick={() => { rememberHomeRoute(); setAgentWorkspaceView('schedules'); onNavigate('/agent/schedules'); }}><CalendarClock size={17}/></button><button type="button" className={visibleAgentWorkspaceView === 'management' ? 'active' : ''} aria-current={visibleAgentWorkspaceView === 'management' ? 'page' : undefined} aria-label="会话管理" title="会话管理" onClick={() => { rememberHomeRoute(); setAgentWorkspaceView('management'); }}><MessageSquareText size={17}/></button><button type="button" className={`agent-workbench-settings-trigger${visibleAgentWorkspaceView === 'settings' ? ' active' : ''}`} aria-current={visibleAgentWorkspaceView === 'settings' ? 'page' : undefined} aria-label="工作区设置" title="设置" onClick={toggleSettings}><Settings size={17}/></button></nav>}
+    {visibleAgentWorkspaceView === 'settings' && <AgentWorkspaceSettings workspaceId={workspace.id}/>}
+    {visibleAgentWorkspaceView === 'schedules' && workspace && <AgentConversationSchedulesPanel workspaceId={workspace.id} activeBindingId={selected?.id} activeConversationCapabilities={selected?.capabilities} embedded showDetail={!routeBindingId && !activityPreviewBindingId} renderConversation={occurrence => {
       const item = occurrence.conversation ?? { id: occurrence.binding_id, display_title: occurrence.conversation_title, lifecycle: 'ACTIVE', streaming_callback_ready: true, created_at: occurrence.created_at, updated_at: occurrence.created_at };
       const current = item.id === selected?.id ? selected : undefined;
       const activity = activitySnapshot?.conversations?.find(value => value.id === item.id);
@@ -10924,7 +11883,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       const latest = activity && Date.parse(activity.updated_at) >= Date.parse(item.updated_at) ? { ...item, ...activity } : item;
       return conversationRow({ ...latest, ...current, ...(pendingUnread ? { unread: pendingUnread.unread, unread_origin: pendingUnread.unreadOrigin } : {}) }, [], { allowDrag: false });
     }} onSelectSchedule={() => { setActivityPreviewBindingId(undefined); onNavigate('/agent/schedules'); }}/>}
-    {agentWorkspaceView === 'management' && <section className="agent-conversation-management-page" aria-label="会话管理"><ConversationManagementPage onDeleted={({ workspaceId, bindingIds }) => reconcileArchivedConversations(workspaceId, new Set(bindingIds))} onDirectoryDeleted={({ workspaceId, workDirectoryId, bindingIds }) => {
+    {visibleAgentWorkspaceView === 'management' && <section className="agent-conversation-management-page" aria-label="会话管理"><ConversationManagementPage onDeleted={({ workspaceId, bindingIds }) => reconcileArchivedConversations(workspaceId, new Set(bindingIds))} onDirectoryDeleted={({ workspaceId, workDirectoryId, bindingIds }) => {
       reconcileArchivedConversations(workspaceId, new Set(bindingIds), workDirectoryId);
       if (archiveSelectionRef.current.draftDirectoryId === workDirectoryId) setConversationDraft(undefined);
     }} onArchived={({ workspaceId, workDirectoryId, bindingIds }) => {
@@ -10950,7 +11909,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
         onStatus={() => undefined}
       />
     ))}
-    {conversationSearchOpen && <ConversationSearchDialog search={conversationSearchQuery.data} hits={conversationSearchHits} hasMore={Boolean(conversationSearchQuery.data?.next_cursor)} workDirectories={workDirectories} rootLabel={workDirectoriesQuery.data?.root.display_name ?? '根工作区'} onClose={() => setConversationSearchOpen(false)} onSubmit={startConversationSearch} onLoadMore={() => { if (conversationSearchQuery.data?.next_cursor) setConversationSearchCursor(conversationSearchQuery.data.next_cursor); }} submitting={conversationSearchQuery.isFetching && conversationSearchCursor === undefined} loadingMore={conversationSearchQuery.isFetching && conversationSearchCursor !== undefined} onOpenHit={openConversationSearchHit}/>}{/* Conversation search */}
+    {conversationSearchOpen && <ConversationSearchDialog search={conversationSearchQuery.data} hits={conversationSearchHits} hasMore={Boolean(conversationSearchQuery.data?.next_cursor)} workDirectories={workDirectories} rootLabel={workDirectoriesQuery.data?.root.display_name ?? '根工作区'} onClose={() => setConversationSearchOpen(false)} onSubmit={startConversationSearch} onLoadMore={() => { if (conversationSearchQuery.data?.next_cursor) setConversationSearchCursor(conversationSearchQuery.data.next_cursor); }} error={conversationSearchQuery.error?.message} submitting={conversationSearchSubmitting || (conversationSearchQuery.isFetching && conversationSearchCursor === undefined)} loadingMore={conversationSearchQuery.isFetching && conversationSearchCursor !== undefined} onOpenHit={openConversationSearchHit}/>}{/* Conversation search */}
     {childResultPreview && <ConversationReferencePreview reference={childResultPreview} title="子会话结果" onClose={() => setChildResultPreview(undefined)}/>}
     {filePreviewRequest && <ConversationFilePreviewDialog
       key={filePreviewRequest.key}
@@ -10964,9 +11923,9 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       onOpenInTab={openPreviewInTab}
       onOpenWorkspaceFile={openWorkspaceFileLink}
     />}
-    {agentWorkspaceView === 'home' && !embedded && <aside className="agent-workbench-rail">
+    {visibleAgentWorkspaceView === 'home' && !embedded && <aside className="agent-workbench-rail">
       <div className="agent-conversation-rail-resizer" role="separator" aria-label="调整会话列表宽度" aria-orientation="vertical" onPointerDown={startConversationRailResize}/>
-      <header className={!onReturnToSource && features.workDirectories ? 'agent-workbench-rail-actions-only' : undefined}>{onReturnToSource && <button type="button" className="agent-session-return" aria-label="返回来源" title="返回来源" onClick={onReturnToSource}><ArrowLeft size={16}/></button>}{(onReturnToSource || !features.workDirectories) && <div className="agent-session-host-heading"><span className="eyebrow">{scopeWorkDirectoryId ? 'CASE CONTROL CONVERSATION' : onReturnToSource ? 'FLOWRUN NODE WORKSPACE' : 'FLOWRUN NODE'}</span><h1>{scopeWorkDirectoryId ? '事项协调会话' : onReturnToSource ? workspace?.display_name || '节点会话' : '节点会话'}</h1></div>}<div className="agent-workbench-create-actions"><button type="button" className={`agent-workbench-activity-trigger${sidebarListMode === 'activity' ? ' active' : ''}`} aria-label={`查看活动会话${activityConversations.length ? `（${activityConversations.length}）` : ''}`} title="查看活动会话" onClick={toggleSidebarListMode}><Bell size={15}/>{activityConversations.length > 0 && <span aria-hidden="true">{activityConversations.length > 99 ? '99+' : activityConversations.length}</span>}</button>{scopeWorkDirectoryId === undefined && <button className="primary" disabled={!conversationSearchSupported} onClick={() => setConversationSearchOpen(true)}>{conversationSearchQuery.data?.state === 'PENDING' || conversationSearchQuery.data?.state === 'RUNNING' ? <LoaderCircle className="conversation-activity-spin" size={15}/> : conversationSearchQuery.data?.state === 'SUCCEEDED' ? <Check size={15}/> : <Search size={15}/>}{conversationSearchQuery.data?.state === 'SUCCEEDED' ? '搜索完成' : '搜索会话'}</button>}{features.workDirectories && scopeWorkDirectoryId === undefined && <button type="button" className="secondary" aria-label="新增工作区" disabled={!runtimeWritable} onClick={() => setWorkDirectoryCreatorOpen(true)}><FolderPlus size={14}/>新增工作区</button>}</div></header>
+      <header className={!onReturnToSource && features.workDirectories ? 'agent-workbench-rail-actions-only' : undefined}>{onReturnToSource && <button type="button" className="agent-session-return" aria-label="返回来源" title="返回来源" onClick={onReturnToSource}><ArrowLeft size={16}/></button>}{(onReturnToSource || !features.workDirectories) && <div className="agent-session-host-heading">{!hostHeading && <span className="eyebrow">{scopeWorkDirectoryId ? 'CASE CONTROL CONVERSATION' : onReturnToSource ? 'FLOWRUN NODE WORKSPACE' : 'FLOWRUN NODE'}</span>}<h1>{hostHeading ?? (scopeWorkDirectoryId ? '事项协调会话' : onReturnToSource ? workspace?.display_name || '节点会话' : '节点会话')}</h1></div>}<div className="agent-workbench-create-actions"><button type="button" className={`agent-workbench-activity-trigger${sidebarListMode === 'activity' ? ' active' : ''}`} aria-label={`查看活动会话${activityConversations.length ? `（${activityConversations.length}）` : ''}`} title="查看活动会话" onClick={toggleSidebarListMode}><Bell size={15}/>{activityConversations.length > 0 && <span aria-hidden="true">{activityConversations.length > 99 ? '99+' : activityConversations.length}</span>}</button>{scopeWorkDirectoryId === undefined && <button className="primary" disabled={!conversationSearchSupported} onClick={() => setConversationSearchOpen(true)}>{conversationSearchQuery.data?.state === 'PENDING' || conversationSearchQuery.data?.state === 'RUNNING' ? <LoaderCircle className="conversation-activity-spin" size={15}/> : conversationSearchQuery.data?.state === 'SUCCEEDED' ? <Check size={15}/> : <Search size={15}/>}{conversationSearchQuery.data?.state === 'SUCCEEDED' ? '搜索完成' : '搜索会话'}</button>}{features.workDirectories && scopeWorkDirectoryId === undefined && <button type="button" className="secondary" aria-label="新增工作区" disabled={!runtimeWritable} onClick={() => setWorkDirectoryCreatorOpen(true)}><FolderPlus size={14}/>新增工作区</button>}</div></header>
       <div ref={sidebarListRef} className="agent-workbench-list" onDragOver={event => {
         if (draggedConversationRef.current) updateConversationDragAutoScroll(event.clientY);
       }} onScroll={event => {
@@ -10994,16 +11953,16 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
         {sidebarListMode === 'activity'
           ? <section className="agent-workspace-activity" aria-label="活动会话"><header><div><span className="eyebrow">ACTIVITY</span><b>活动</b></div><button type="button" aria-label="返回工作区列表" title="返回工作区列表" onClick={() => { setActivityPreviewBindingId(undefined); setSidebarListMode('workspaces'); }}><ArrowLeft size={15}/></button></header>{activityConversations.length ? activityConversations.map(item => conversationRow(item, [], { allowDrag: false, workspaceName: activityWorkspaceName(item), onSelect: () => previewActivityConversation(item.id), onDoubleClick: () => openActivityConversation(item.id), onMarkRead: () => markConversationRead(item.id) })) : <p>没有正在运行或未读的会话。</p>}</section>
           : <>{pinnedConversations.length > 0 && <section className={`agent-workspace-pinned${pinnedConversationsCollapsed ? ' collapsed' : ''}`} aria-label="置顶会话"><header><button type="button" aria-label={`${pinnedConversationsCollapsed ? '展开' : '收起'}置顶会话`} aria-expanded={!pinnedConversationsCollapsed} aria-controls="agent-workspace-pinned-content" onClick={() => setPinnedConversationsCollapsed(!pinnedConversationsCollapsed)}><Pin size={13}/><span>置顶</span></button></header><div id="agent-workspace-pinned-content" hidden={pinnedConversationsCollapsed}>{pinnedConversations.map(item => conversationRow(item, pinnedConversations))}</div></section>}
-            <WorkspaceConversationGroup groupId="root" label="根工作区" conversationCount={rootConversations.length} hasMore={Boolean(conversationPagesByScope.__root__?.next_cursor)} loadingMore={loadingConversationScope === '__root__'} onLoadMore={() => loadMoreConversations('__root__')} collapsed={collapsedConversationGroups.has('root')} onCollapsedChange={collapsed => setConversationGroupCollapsed('root', collapsed)} revealConversationIndex={routedRootConversationIndex >= 0 ? routedRootConversationIndex : undefined} onRevealConversation={completeSidebarReveal} canCreateConversation={canOpenConversation} onCreateConversation={() => openConversationDraft({ displayName: '根工作区' }, { restoreRecovery: true, selectStandaloneRoot: true })} onConfigureSession={runtimeWritable ? () => { setWorkspaceSessionConfigurationScope(null); setWorkspaceSessionConfigurationOpen(true); } : undefined} restoredConversationCount={restoredConversationCounts.root ?? 0} onRestoredConversationsVisible={() => markRestoredConversationsVisible('root')}>
-              {visibleCount => <>{pendingBootstrapItem && !pendingBootstrap?.draft.workDirectoryId ? pendingBootstrapItem : recoverableDraftItem(undefined, '根工作区')}{rootConversations.slice(0, visibleCount).map(item => conversationRow(item, rootConversations))}</>}
+            <WorkspaceConversationGroup groupId="root" label="根工作区" onOpenWorkspaceTools={features.workDirectories ? () => openWorkspaceTools() : undefined} conversationCount={rootConversations.length} hasMore={Boolean(conversationPagesByScope.__root__?.next_cursor)} loadingMore={loadingConversationScope === '__root__'} onLoadMore={() => loadMoreConversations('__root__')} collapsed={collapsedConversationGroups.has('root')} onCollapsedChange={collapsed => setConversationGroupCollapsed('root', collapsed)} revealConversationIndex={routedRootConversationIndex >= 0 ? routedRootConversationIndex : undefined} selectedConversationIndex={selectedRootConversationIndex >= 0 ? selectedRootConversationIndex : undefined} onRevealConversation={completeSidebarReveal} canCreateConversation={canOpenConversation} onCreateConversation={() => openConversationDraft({ displayName: '根工作区' }, { restoreRecovery: true, selectStandaloneRoot: true })} onConfigureSession={runtimeWritable ? () => { setWorkspaceSessionConfigurationScope(null); setWorkspaceSessionConfigurationOpen(true); } : undefined} restoredConversationCount={restoredConversationCounts.root ?? 0} onRestoredConversationsVisible={() => markRestoredConversationsVisible('root')}>
+              {visibleCount => <>{pendingForkItems()}{pendingBootstrapItem && !pendingBootstrap?.draft.workDirectoryId ? pendingBootstrapItem : recoverableDraftItem(undefined, '根工作区')}{rootConversations.slice(0, visibleCount).map(item => conversationRow(item, rootConversations))}</>}
             </WorkspaceConversationGroup>
-            {features.workDirectories && workDirectories.map(directory => { const group = conversationsForDirectory(directory.id); const routeIndex = sidebarReveal.expandCollapsed || !collapsedConversationGroups.has(directory.id) ? group.findIndex(item => item.id === pendingSidebarRevealBindingId) : -1; return <WorkspaceConversationGroup key={directory.id} groupId={directory.id} label={directory.display_name} conversationCount={group.length} hasMore={Boolean(conversationPagesByScope[directory.id]?.next_cursor)} loadingMore={loadingConversationScope === directory.id} onLoadMore={() => loadMoreConversations(directory.id)} draggable dragging={draggedWorkDirectoryId === directory.id} dropPosition={workDirectoryDropTarget?.id === directory.id ? (workDirectoryDropTarget.after ? 'after' : 'before') : undefined} onPointerDragStart={event => startPointerWorkDirectoryDrag(event, directory.id)} collapsed={collapsedConversationGroups.has(directory.id)} onCollapsedChange={collapsed => setConversationGroupCollapsed(directory.id, collapsed)} revealConversationIndex={routeIndex >= 0 ? routeIndex : undefined} onRevealConversation={completeSidebarReveal} canCreateConversation={canOpenConversation} onCreateConversation={() => openConversationDraft({ workDirectoryId: directory.id, displayName: directory.display_name }, { restoreRecovery: true })} onConfigureSession={runtimeWritable ? () => { setWorkspaceSessionConfigurationScope(directory.id); setWorkspaceSessionConfigurationOpen(true); } : undefined} onEdit={api.updateWorkDirectory && runtimeWritable ? () => setWorkDirectoryEditor(directory) : undefined} onArchive={api.archiveWorkDirectory && runtimeWritable ? () => void archiveWorkDirectory(directory) : undefined} onDetach={api.deleteWorkDirectory && runtimeWritable ? () => void removeWorkDirectory(directory, true) : undefined} onDelete={api.deleteWorkDirectory && runtimeWritable ? () => void removeWorkDirectory(directory) : undefined} restoredConversationCount={restoredConversationCounts[directory.id] ?? 0} onRestoredConversationsVisible={() => markRestoredConversationsVisible(directory.id)}>
-              {visibleCount => <>{pendingBootstrapItem && pendingBootstrap?.draft.workDirectoryId === directory.id ? pendingBootstrapItem : recoverableDraftItem(directory.id, directory.display_name)}{group.slice(0, visibleCount).map(item => conversationRow(item, group))}</>}
+            {features.workDirectories && workDirectories.map(directory => { const group = conversationsForDirectory(directory.id); const routeIndex = sidebarReveal.expandCollapsed || !collapsedConversationGroups.has(directory.id) ? group.findIndex(item => item.id === pendingSidebarRevealBindingId) : -1; const selectedIndex = group.findIndex(item => item.id === selectedBindingId); return <WorkspaceConversationGroup key={directory.id} groupId={directory.id} label={directory.display_name} onOpenWorkspaceTools={() => openWorkspaceTools(directory.id)} conversationCount={group.length} hasMore={Boolean(conversationPagesByScope[directory.id]?.next_cursor)} loadingMore={loadingConversationScope === directory.id} onLoadMore={() => loadMoreConversations(directory.id)} draggable dragging={draggedWorkDirectoryId === directory.id} dropPosition={workDirectoryDropTarget?.id === directory.id ? (workDirectoryDropTarget.after ? 'after' : 'before') : undefined} onPointerDragStart={event => startPointerWorkDirectoryDrag(event, directory.id)} collapsed={collapsedConversationGroups.has(directory.id)} onCollapsedChange={collapsed => setConversationGroupCollapsed(directory.id, collapsed)} revealConversationIndex={routeIndex >= 0 ? routeIndex : undefined} selectedConversationIndex={selectedIndex >= 0 ? selectedIndex : undefined} onRevealConversation={completeSidebarReveal} canCreateConversation={canOpenConversation} onCreateConversation={() => openConversationDraft({ workDirectoryId: directory.id, displayName: directory.display_name }, { restoreRecovery: true })} onConfigureSession={runtimeWritable ? () => { setWorkspaceSessionConfigurationScope(directory.id); setWorkspaceSessionConfigurationOpen(true); } : undefined} onEdit={api.updateWorkDirectory && runtimeWritable ? () => setWorkDirectoryEditor(directory) : undefined} onArchive={api.archiveWorkDirectory && runtimeWritable ? () => void archiveWorkDirectory(directory) : undefined} onDetach={api.deleteWorkDirectory && runtimeWritable ? () => void removeWorkDirectory(directory, true) : undefined} onDelete={api.deleteWorkDirectory && runtimeWritable ? () => void removeWorkDirectory(directory) : undefined} restoredConversationCount={restoredConversationCounts[directory.id] ?? 0} onRestoredConversationsVisible={() => markRestoredConversationsVisible(directory.id)}>
+              {visibleCount => <>{pendingForkItems(directory.id)}{pendingBootstrapItem && pendingBootstrap?.draft.workDirectoryId === directory.id ? pendingBootstrapItem : recoverableDraftItem(directory.id, directory.display_name)}{group.slice(0, visibleCount).map(item => conversationRow(item, group))}</>}
             </WorkspaceConversationGroup>; })}<div ref={workspaceGroupAnchorSpacer} aria-hidden="true"/></>}
       </div>
       {features.capabilities && (selected || features.draftCapabilitySelection) && <footer className="agent-workbench-rail-footer"><button type="button" title={selected ? '会话配置' : '新会话配置'} aria-label={selected ? '会话配置' : '新会话配置'} disabled={selected ? !canWrite : !runtimeWritable} onClick={() => setCapabilityManagerOpen(true)}><Boxes size={13}/><span><b>会话配置</b></span><ChevronRight size={12}/></button></footer>}
     </aside>}
-    {(agentWorkspaceView === 'home' || (agentWorkspaceView === 'schedules' && Boolean(routeBindingId || activityPreviewBindingId))) && <section className={`agent-workbench-main${fullScreenConversationActive ? ' fullscreen-conversation-active' : ''}`} onDragEnter={event => {
+    {(visibleAgentWorkspaceView === 'home' || (visibleAgentWorkspaceView === 'schedules' && Boolean(routeBindingId || activityPreviewBindingId))) && <section className={`agent-workbench-main${fullScreenConversationActive ? ' fullscreen-conversation-active' : ''}`} onDragEnter={event => {
         if (!acceptsConversationDrop(event)) return;
         event.preventDefault();
         setConversationDropActive(true);
@@ -11018,6 +11977,10 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       }} onDrop={handleConversationDrop}>
       <header className="agent-workbench-header"><div><nav className="agent-conversation-tabs" aria-label="会话页签"><button type="button" className="active" aria-current="page" title={selected ? conversationName(selected) : undefined} onDoubleClick={() => { if (!selected || !canWrite) return; setTitle(conversationName(selected)); setEditing(true); }}><MessageSquareText size={14}/><span>{selected ? conversationName(selected) : conversationDraft ? '新会话' : '开始一个新的会话'}</span></button></nav>{editing && <div className="agent-title-edit"><input ref={titleInput} aria-label="会话标题" value={title} onChange={event => setTitle(event.target.value)} onBlur={() => { if (!rename.isPending) { setTitle(selected ? conversationName(selected) : ''); setEditing(false); } }} onKeyDown={event => { if (event.nativeEvent.isComposing || event.keyCode === 229) return; if (event.key === 'Enter' && title.trim()) { event.preventDefault(); rename.mutate(); } if (event.key === 'Escape') { setTitle(selected ? conversationName(selected) : ''); setEditing(false); } }}/></div>}</div></header>
       <div className="agent-workbench-content">
+      {selected?.archived_at && <section className="agent-runtime-recover agent-archived-notice" aria-label="归档会话提示"><div className="agent-archived-copy"><span className="agent-archived-icon"><Archive size={14}/></span><span><b>已归档 · 只读历史</b><small>恢复后可继续交互</small></span></div><button type="button" className="secondary" disabled={restoreSearchConversation.isPending} onClick={async () => {
+        const target = { workspaceId: workspace.id, bindingId: selected.id };
+        if (await dialog.confirm({ title: '恢复并继续会话？', message: '所属工作区会同时恢复，其他会话保持归档。', confirmLabel: '恢复并继续' })) restoreSearchConversation.mutate(target);
+      }}>{restoreSearchConversation.isPending ? <><LoaderCircle size={13} className="conversation-activity-spin"/>正在恢复…</> : <><ArchiveRestore size={13}/>恢复会话</>}</button></section>}
       {runtime?.state === 'RECOVERING' && <section className="agent-runtime-recover"><LoaderCircle size={18}/><div><b>运行环境正在恢复</b><span>{runtime.message || '历史会话和工作区文件仍可查看；恢复完成后可继续发送消息和使用终端。'}</span></div></section>}
       {familyDeletionPending && selected ? <ConversationDeletionPanel conversation={selected} hostId={host.id} pending={remove.isPending} onRetry={() => remove.mutate(selected.id)}/> : conversationSnapshotUnavailable ? <div className="conversation-surface-empty"><b>会话暂时无法加载</b></div> : conversationInitialLoading ? <div className="conversation-surface-empty" role="status"><LoaderCircle className="conversation-activity-spin" size={16}/><b>正在加载会话</b><span>正在读取最新消息与会话状态…</span></div> : selected || conversationDraft ? <OpenQuestionContext.Provider value={openQuestionValue}><ConversationSurface
         key={`transcript:${conversationPresentationScope ?? 'conversation'}`}
@@ -11027,8 +11990,8 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
         isPaused={conversationActivity.state === 'paused'}
         isFailed={nativeFailureSettled}
         pausing={conversationActivity.state === 'pausing'}
-        reconnectingAttempt={reconnectingCurrentConversation ? flowWeaveReconnect?.attempt : undefined}
-        reconnectingMaxAttempts={FLOWWEAVE_RECONNECT_MAX_ATTEMPTS}
+        reconnectingAttempt={reconnectingCurrentConversation ? talosReconnect?.attempt : undefined}
+        reconnectingMaxAttempts={TALOS_RECONNECT_MAX_ATTEMPTS}
         emptyResponseRecoveryActive={emptyResponseRecoveryActive}
         modelRetryStatus={modelRetryStatus}
         historyPending={Boolean(selected && historyLoadingBindingId === selected.id)}
@@ -11036,7 +11999,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
         cachedHistoryUserMessages={cachedHistoryUserMessages}
         hasCachedOlderHistory={hasCachedOlderHistory}
         onRequestOlderHistory={requestNextHistoryPage}
-        onRevealHistoryThrough={revealHistoryThrough}
+        onRevealHistoryThrough={revealIndexedHistoryThrough}
         conversationScope={selected?.id ?? conversationDraft?.id}
         referenceLocation={conversationReferenceTarget?.source_binding_id === selected?.id ? conversationReferenceTarget : undefined}
         searchLocation={inConversationSearchLocation?.bindingId === selected?.id ? inConversationSearchLocation : undefined}
@@ -11051,7 +12014,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
         condensationPending={selectedCondensing}
         condensationStartedAt={condensationStatus?.bindingId === selected?.id ? condensationStatus?.startedAt : undefined}
         onRewrite={selected && canWrite && features.rewrite ? requestRewrite : undefined}
-        onFork={canFork ? eventId => { if (fork.isPending) return; const directoryName = selected?.work_directory_id ? workDirectories.find(directory => directory.id === selected.work_directory_id)?.display_name ?? '当前工作区' : '节点工作目录'; void dialog.confirm({ title: '从此处分叉会话？', message: `将保留当前会话在“${directoryName}”中的工作目录和截至此回复的历史记录，创建一条可独立继续的新会话。源会话不会被修改。`, confirmLabel: '创建分叉会话' }).then(confirmed => { if (confirmed) fork.mutate(eventId); }); } : undefined}
+        onFork={canFork ? requestFork : undefined}
         onOpenAttachment={features.attachments ? previewAttachment : undefined}
         attachmentImageUrl={attachment => workspace && selected
           ? fileUrl(workspace.id, attachment.path, { bindingId: selected.id, download: false })
@@ -11101,6 +12064,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
           {visibleQueuedMessages.map((message, index) => {
             const editable = true;
             const removable = true;
+            const contextSummary = queuedMessageContextSummary(message);
             return <article
               key={message.id}
               draggable={editable && queueModeEnabled}
@@ -11127,8 +12091,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
             >
               <button type="button" className="queue-drag-handle" aria-label={`拖动排队消息 ${index + 1} 以调整顺序`} title="拖动调整顺序" disabled={!editable || !queueModeEnabled} tabIndex={-1}><GripVertical size={14}/></button>
               <small>{index + 1}</small>
-              <p>{message.content || (message.references.length ? `会话引用 ${message.references.length} 条` : message.workspaceReferences?.length ? `工作区引用 ${message.workspaceReferences.length} 条` : '图片附件')}</p>
-              <span>{['等待发送', message.items.length ? `${message.items.length} 个附件` : '', message.references.length ? `${message.references.length} 条会话引用` : '', message.workspaceReferences?.length ? `${message.workspaceReferences.length} 条工作区引用` : ''].filter(Boolean).join(' · ')}</span>
+              <p title={contextSummary || undefined}>{[message.content, contextSummary].filter(Boolean).join(' · ') || '排队消息'}</p>
               <div ref={queuedMessageMenuId === message.id ? queuedMessageMenuRef : undefined}>
                 {editable && <button type="button" aria-label={`调整方向排队消息 ${index + 1}`} title={queueModeEnabled ? '立即发送，调整当前回复方向' : '队列模式已关闭'} disabled={selectedCondensing || !queueModeEnabled || !canWrite || effectiveTurnState !== 'running' || !selected?.streaming_callback_ready || message.scope !== selected.id} onClick={() => sendQueuedMessageImmediately(message)}><CornerDownRight size={12}/>调整方向</button>}
                 <button type="button" className="queue-remove" aria-label={`移除排队消息 ${index + 1}`} disabled={!removable} onClick={() => { commitQueuedMessages(items => items.filter(item => item.id !== message.id)); removeLocalMessageProjection(message.id, message.scope); setQueuedMessageMenuId(current => current === message.id ? undefined : current); }}><Trash2 size={13}/></button>
@@ -11177,11 +12140,13 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       </div>}
       {conversationDropActive && <div className="agent-workbench-drop-overlay" role="status" aria-live="polite"><div><Plus size={22}/><b>松开以添加到当前会话</b><span>支持附件、工作区文件和会话引用</span></div></div>}
     </section>}
-    {(agentWorkspaceView === 'home' || (agentWorkspaceView === 'schedules' && Boolean(routeBindingId || activityPreviewBindingId))) && <WorkspaceDrawer
+    {(visibleAgentWorkspaceView === 'home' || (visibleAgentWorkspaceView === 'schedules' && Boolean(routeBindingId || activityPreviewBindingId))) && <WorkspaceDrawer
       open={drawerOpen}
       onOpen={() => setDrawerOpen(true)}
       onFullScreenConversationActiveChange={setFullScreenConversationActive}
       childActivity={activitySnapshot?.child_activity ?? []}
+      readingChildren={readingChildren}
+      onReadChild={readChild}
       onActiveChildChange={setFocusedChild}
       onClose={() => {
         setFileSelectionReference(undefined);
@@ -11193,7 +12158,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       scopeKey={workspaceToolScopeKey}
       migrateFromScopeKey={workspaceScopeMigration}
       bindingId={selected?.id}
-      workDirectoryId={selected ? undefined : conversationDraft?.workDirectoryId}
+      workDirectoryId={selected ? undefined : conversationDraft?.workDirectoryId ?? workspaceToolsScope?.workDirectoryId}
       conversation={selected}
       conversationCumulativeTokens={contextQuery.data?.cumulative_tokens}
       conversationSearch={(selected || conversationDraft) && runtime?.state !== 'RECOVERING' && !conversationInitialLoading && !conversationSnapshotUnavailable ? <InConversationSearch key={selected?.id ?? conversationDraft?.id} events={inConversationSearchEvents} onLocate={locateInConversationSearch}/> : undefined}
@@ -11209,7 +12174,7 @@ function AgentSessionWorkbenchContent({ onNavigate, onReturnToSource, onHostStat
       reviewRequestId={reviewRequestId}
       sessionChanges={sessionFileChanges}
       onReviewChanges={openChangesReview}
-      runtimeAvailable={Boolean((runtime?.terminal_available ?? runtime?.write_available) && (!features.terminalRequiresConversation || selected))}
+      runtimeAvailable={Boolean(runtime?.terminal_available ?? runtime?.write_available)}
       gitSwitchAvailable={Boolean(runtimeWritable && (!selected || canWrite) && !conversationVisuallyActive && !selectedCondensing)}
       runtimeTasks={runtimeTasks}
       agentDefinitions={agentDefinitionAssets}

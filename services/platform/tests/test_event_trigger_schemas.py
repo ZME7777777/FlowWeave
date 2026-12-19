@@ -1,6 +1,6 @@
 import pytest
 
-from flowweave.shared.schemas import EventTriggerWrite
+from talos.shared.schemas import EventTriggerWrite
 
 
 def test_event_trigger_schema_accepts_governed_actions_and_filters():

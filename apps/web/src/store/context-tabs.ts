@@ -1,13 +1,13 @@
 import type { AuthUser } from '../types';
 import { flowRunLocationFromState, flowRunPath, flowRunTabId, flowRunTabLabel, parseFlowRunPath } from '../flowRunNavigation';
 
-export type SettingsView = 'environments' | 'credentials' | 'models' | 'ldap-users';
+export type SettingsView = 'environments' | 'credentials' | 'models' | 'personal-assistant' | 'model-capabilities' | 'ldap-users';
 export type FlowRunTab = { id: string; label: string; path: string; state: unknown };
 export type ContextTab = { kind: 'settings'; view: SettingsView } | { kind: 'flow-run'; id: string };
 export const contextTabKey = (tab: ContextTab) => tab.kind === 'settings' ? `settings:${tab.view}` : `flow-run:${tab.id}`;
 type ContextTabsSnapshot = { settings: SettingsView[]; runs: FlowRunTab[]; order: ContextTab[] };
 
-const storageKey = (userId: string) => `flowweave.context-tabs.v2:${userId}`;
+const storageKey = (userId: string) => `talos.context-tabs.v2:${userId}`;
 const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object'
   ? value as Record<string, unknown>
   : {};
@@ -15,10 +15,10 @@ const record = (value: unknown): Record<string, unknown> => value && typeof valu
 // Only navigation metadata belongs in this snapshot, never arbitrary history state
 // or page data. The route still performs its normal server authorization on open.
 function navigationState(value: unknown) {
-  const source = record(record(value).flowweaveFlowRun);
+  const source = record(record(value).talosFlowRun);
   if (typeof source.runId !== 'string') return {};
   return {
-    flowweaveFlowRun: {
+    talosFlowRun: {
       runId: source.runId,
       nodeRunId: typeof source.nodeRunId === 'string' ? source.nodeRunId : undefined,
       attemptId: typeof source.attemptId === 'string' ? source.attemptId : undefined,
@@ -33,14 +33,15 @@ export function readContextTabs(user: AuthUser): ContextTabsSnapshot {
   const snapshot: ContextTabsSnapshot = { settings: [], runs: [], order: [] };
   try {
     const current = sessionStorage.getItem(storageKey(user.id));
-    const saved: unknown = JSON.parse(current ?? sessionStorage.getItem(`flowweave.context-tabs.v1:${user.id}`) ?? 'null');
+    const saved: unknown = JSON.parse(current ?? sessionStorage.getItem(`talos.context-tabs.v1:${user.id}`) ?? 'null');
     if (!Array.isArray(saved)) return snapshot;
     const seen = new Set<string>();
     for (const value of current === null ? [...saved].reverse() : saved) {
       const tab = record(value);
       if (tab.kind === 'settings') {
         const view = tab.view;
-        if (view !== 'environments' && view !== 'credentials' && view !== 'models' && !(view === 'ldap-users' && user.is_super_admin)) continue;
+        if (view !== 'environments' && view !== 'credentials' && view !== 'models' && view !== 'personal-assistant'
+          && !((view === 'ldap-users' || view === 'model-capabilities') && user.is_super_admin)) continue;
         if (seen.has(`settings:${view}`)) continue;
         seen.add(`settings:${view}`);
         snapshot.settings.push(view);
@@ -57,7 +58,7 @@ export function readContextTabs(user: AuthUser): ContextTabsSnapshot {
         seen.add(`flow-run:${id}`);
         const root = flowRunPath(location);
         const leaf = path.match(/^\/flow-runs\/([^/]+)\/nodes\/([^/]+)\/attempts\/([^/]+)\/agent-sessions(?:\/[^/?#]+)?$/);
-        const source = 'flowweaveFlowRun' in state ? state.flowweaveFlowRun : undefined;
+        const source = 'talosFlowRun' in state ? state.talosFlowRun : undefined;
         const validLeaf = leaf && (source?.nodeRunId && source.attemptId
           ? source.runId === location.runId && encodeURIComponent(source.nodeRunId) === leaf[2] && encodeURIComponent(source.attemptId) === leaf[3]
           : leaf[1] === encodeURIComponent(location.runId));
@@ -86,5 +87,5 @@ export function saveContextTabs(userId: string, order: ContextTab[], runs: FlowR
 }
 
 export function clearContextTabs(userId: string) {
-  try { sessionStorage.removeItem(storageKey(userId)); sessionStorage.removeItem(`flowweave.context-tabs.v1:${userId}`); } catch { /* storage is unavailable */ }
+  try { sessionStorage.removeItem(storageKey(userId)); sessionStorage.removeItem(`talos.context-tabs.v1:${userId}`); } catch { /* storage is unavailable */ }
 }

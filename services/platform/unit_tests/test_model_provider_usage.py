@@ -17,20 +17,20 @@ from pydantic import ValidationError
 from sqlalchemy import create_engine, event, inspect, text
 from sqlalchemy.orm import Session
 
-from flowweave.bootstrap.settings import Settings
-from flowweave.modules.model_providers.application import service
-from flowweave.modules.model_providers.application.service import ProviderConnectionSnapshot
-from flowweave.modules.model_providers.domain.usage_query import (
+from talos.bootstrap.settings import Settings
+from talos.modules.model_providers.application import service
+from talos.modules.model_providers.application.service import ProviderConnectionSnapshot
+from talos.modules.model_providers.domain.usage_query import (
     ProviderUsageQuery,
     evaluate_metrics,
     parse_expressions,
 )
-from flowweave.modules.model_providers.infrastructure.client import read_provider_budget
-from flowweave.modules.model_providers.infrastructure.models import ModelProvider, ProviderModel
-from flowweave.modules.users.application.security import tenant_user
-from flowweave.shared.errors import DomainError
-from flowweave.shared.schemas import ModelProviderUsagePreviewWrite, ModelProviderWrite
-from flowweave.shared.settings import settings_context
+from talos.modules.model_providers.infrastructure.client import read_provider_budget
+from talos.modules.model_providers.infrastructure.models import ModelProvider, ProviderModel
+from talos.modules.users.application.security import tenant_user
+from talos.shared.errors import DomainError
+from talos.shared.schemas import ModelProviderUsagePreviewWrite, ModelProviderWrite
+from talos.shared.settings import settings_context
 
 
 def query(**changes):
@@ -315,8 +315,8 @@ def test_usage_query_migration_preserves_existing_providers_and_supports_downgra
 def test_http_entry_points_use_saved_credentials_and_unsaved_query_without_mutation(
     database, monkeypatch
 ):
-    from flowweave.modules.model_providers.presentation import router as provider_router
-    from flowweave.shared.http import get_container, get_db
+    from talos.modules.model_providers.presentation import router as provider_router
+    from talos.shared.http import get_container, get_db
 
     provider = service.save_provider(database, write(usage_query=query().model_dump()))
     requests = []

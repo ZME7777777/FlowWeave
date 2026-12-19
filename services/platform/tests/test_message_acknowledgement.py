@@ -4,10 +4,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from flowweave.bootstrap.settings import Settings
-from flowweave.modules.agent_sessions.application import conversations
-from flowweave.runtime.base import RuntimeEvent, RuntimeEventBatch, RuntimeHandle
-from flowweave.runtime.openhands import OpenHandsRuntime
+from talos.bootstrap.settings import Settings
+from talos.modules.agent_sessions.application import conversations
+from talos.runtime.base import RuntimeEvent, RuntimeEventBatch, RuntimeHandle
+from talos.runtime.openhands import OpenHandsRuntime
 
 
 @pytest.fixture(autouse=True)

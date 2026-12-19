@@ -7,22 +7,22 @@ import json
 import pytest
 from sqlalchemy import select
 
-from flowweave.modules.catalog.application import (
+from talos.modules.catalog.application import (
     mcp_oauth_authorizations,
     mcp_oauth_secrets,
     mcp_validations,
 )
-from flowweave.runtime.base import (
+from talos.runtime.base import (
     RuntimeMCP,
     RuntimeMCPOAuthStartRequest,
     RuntimeMCPOAuthStatus,
     RuntimeMCPProbeRequest,
     RuntimeMCPProbeResult,
 )
-from flowweave.runtime.mock import MockRuntime
-from flowweave.shared.credentials_crypto import encrypt_secret
-from flowweave.shared.errors import DomainError
-from flowweave.shared.models import (
+from talos.runtime.mock import MockRuntime
+from talos.shared.credentials_crypto import encrypt_secret
+from talos.shared.errors import DomainError
+from talos.shared.models import (
     CapabilityValidation,
     EnvironmentVersion,
     MCPOAuthAuthorization,
@@ -30,8 +30,8 @@ from flowweave.shared.models import (
     MCPOAuthSecretReference,
     TerminalEnvironment,
 )
-from flowweave.shared.schemas import MCPProbeWrite
-from flowweave.shared.settings import settings_context
+from talos.shared.schemas import MCPProbeWrite
+from talos.shared.settings import settings_context
 
 
 def _mcp_capability(client) -> dict:

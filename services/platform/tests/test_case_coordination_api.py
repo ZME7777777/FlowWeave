@@ -11,22 +11,22 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from sqlalchemy import select, text
 
-from flowweave.modules.cases.application import coordination, service
-from flowweave.modules.cases.infrastructure.models import Case, CaseControlRound, CaseStage
-from flowweave.modules.flows.infrastructure.models import FlowDefinition
-from flowweave.modules.runs.infrastructure.models import FlowRun
-from flowweave.modules.tasks.application import handlers
-from flowweave.modules.users.application.security import tenant_user
-from flowweave.shared.errors import DomainError
-from flowweave.shared.models import BackgroundTask, TaskState
-from flowweave.shared.schemas import CaseControlConversationWrite
+from talos.modules.cases.application import coordination, service
+from talos.modules.cases.infrastructure.models import Case, CaseControlRound, CaseStage
+from talos.modules.flows.infrastructure.models import FlowDefinition
+from talos.modules.runs.infrastructure.models import FlowRun
+from talos.modules.tasks.application import handlers
+from talos.modules.users.application.security import tenant_user
+from talos.shared.errors import DomainError
+from talos.shared.models import BackgroundTask, TaskState
+from talos.shared.schemas import CaseControlConversationWrite
 
 
 def test_worker_bootstraps_case_round_in_its_owner_context(
     coordination_case, db_session_factory, worker_container, monkeypatch
 ):
-    from flowweave.bootstrap.worker import TaskWorker
-    from flowweave.modules.users.application.security import current_user_id
+    from talos.bootstrap.worker import TaskWorker
+    from talos.modules.users.application.security import current_user_id
 
     owner, case_id, config = coordination_case
     with tenant_user(owner), db_session_factory() as db:

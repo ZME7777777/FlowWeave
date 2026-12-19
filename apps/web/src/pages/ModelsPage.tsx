@@ -191,7 +191,9 @@ function ProviderEditor({ provider, onClose }: { provider?: ModelProvider; onClo
     event.preventDefault(); setBusy(true); setError('');
     try {
       const payload = { ...form, models: form.models.map(model => ({ ...model, protocol: model.protocol ?? null })), usage_query: usageQuery() };
-      const saved = provider ? await api.updateProvider(provider.id, payload) : await api.createProvider(payload);
+      const saved = provider
+        ? await api.updateProvider(provider.id, payload)
+        : await api.createProvider(payload);
       qc.setQueryData<ModelProvider[]>(['model-providers'], current => {
         const providers = current ?? [];
         const exists = providers.some(item => item.id === saved.id);
@@ -256,7 +258,7 @@ function ProviderEditor({ provider, onClose }: { provider?: ModelProvider; onClo
     models: auth_type === 'CODEX_OAUTH' ? [] : old.models.length ? old.models : [{ model_name: '', enabled: true, is_default: true }],
   }));
   return <div className="modal-backdrop" onClick={event => { if (event.target === event.currentTarget) onClose(); }}><form className="modal model-editor" onSubmit={save}><header><div><span className="eyebrow">MODEL PROVIDER</span><h2>{provider ? '编辑供应商' : '新增供应商'}</h2><p>API Key 与 Codex OAuth 凭据均加密保存且永不返回浏览器。</p></div><button type="button" className="ghost" onClick={onClose}>关闭</button></header>
-    <div className="form-grid"><label>服务名称<input required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })}/></label><label>认证方式<ProviderAuthSelect value={form.auth_type} onChange={changeAuthType}/></label>{form.auth_type === 'CODEX_OAUTH' ? <p className="startpoint wide">保存后在服务详情点击“登录 Codex”，使用设备码连接 ChatGPT 订阅。OAuth 服务仅用于 Agent 节点，不用于 Prompt Gate。</p> : <><label>Base URL<input required value={form.base_url} placeholder="https://api.example.com" onChange={e => setForm({ ...form, base_url: e.target.value })}/></label><label className="wide">API Key<input type="password" value={form.api_key ?? ''} placeholder={provider?.has_api_key ? `留空保留现有密钥 ${provider.api_key_hint ?? ''}` : '输入 API Key'} onChange={e => setForm({ ...form, api_key: e.target.value })}/></label><small className="wide">只需填写一个地址，FlowWeave 按模型自动选择 Claude / GPT 等协议与端点。</small></>}</div>
+    <div className="form-grid"><label>服务名称<input required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })}/></label><label>认证方式<ProviderAuthSelect value={form.auth_type} onChange={changeAuthType}/></label>{form.auth_type === 'CODEX_OAUTH' ? <p className="startpoint wide">保存后在服务详情点击“登录 Codex”，使用设备码连接 ChatGPT 订阅。OAuth 服务仅用于 Agent 节点，不用于 Prompt Gate。</p> : <><label>Base URL<input required value={form.base_url} placeholder="https://api.example.com" onChange={e => setForm({ ...form, base_url: e.target.value })}/></label><label className="wide">API Key<input type="password" value={form.api_key ?? ''} placeholder={provider?.has_api_key ? `留空保留现有密钥 ${provider.api_key_hint ?? ''}` : '输入 API Key'} onChange={e => setForm({ ...form, api_key: e.target.value })}/></label><small className="wide">只需填写一个地址，Talos 按模型自动选择 Claude / GPT 等协议与端点。</small></>}</div>
     {isApiKeyProvider(form.auth_type) && <section className="model-usage-config" aria-label="余额查询配置">
       <div className="model-usage-config-heading"><label className="model-usage-toggle"><input type="checkbox" checked={Boolean(form.usage_query)} onChange={event => setForm(old => ({ ...old, usage_query: event.target.checked ? { method: 'GET', url: `${old.base_url.replace(/\/v1\/?$/, '').replace(/\/$/, '')}/key/info`, expression: '$info.max_budget - info.spend', headers: {} } : null }))}/>自定义余额查询</label><small>{form.usage_query ? '按接口返回的 JSON 计算余额' : '使用默认上游 Key 预算查询'}</small></div>
       {form.usage_query && <>
@@ -296,6 +298,7 @@ export function ModelsPage() {
   const qc = useQueryClient();
   const { data: providers = [], isLoading, error: loadError, refetch } = useQuery({ queryKey: ['model-providers'], queryFn: api.providers });
   const [editing, setEditing] = useState<ModelProvider | null | undefined>();
+  const [loadingEditor, setLoadingEditor] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -339,6 +342,21 @@ export function ModelsPage() {
   });
   const toggle = (id: string) => setSelectedIds(old => { const next = new Set(old); if (next.has(id)) next.delete(id); else next.add(id); return next; });
   const toggleAll = () => setSelectedIds(allSelected ? new Set() : new Set(providers.map(provider => provider.id)));
+  const editProvider = async (providerId: string) => {
+    setLoadingEditor(true);
+    setError('');
+    try {
+      const latest = await api.provider(providerId);
+      qc.setQueryData<ModelProvider[]>(['model-providers'], current =>
+        (current ?? []).map(item => item.id === latest.id ? latest : item),
+      );
+      setEditing(latest);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : '读取供应商最新版本失败');
+    } finally {
+      setLoadingEditor(false);
+    }
+  };
   const startCodexLogin = async (provider: ModelProvider) => {
     setError('');
     try {
@@ -398,7 +416,7 @@ export function ModelsPage() {
               : <button className="secondary" disabled={deleting || test.isPending} onClick={() => test.mutate(provider.id)}>{testing ? <LoaderCircle className="spin" size={14}/> : <CheckCircle2 size={14}/>} {testing ? '测试中…' : '测试连接'}</button>}
             {oauth && provider.oauth_connected && <button className="ghost" onClick={() => void disconnectCodex(provider)}><LogOut size={14}/>断开 Codex</button>}
             <button className="secondary" aria-pressed={provider.is_primary} aria-label={provider.is_primary ? `取消主要供应商 ${provider.name}` : `设为主要供应商 ${provider.name}`} disabled={deleting || setPrimary.isPending || (!provider.is_primary && !provider.available_for_nodes)} title={!provider.is_primary && !provider.available_for_nodes ? '需先连接成功并设置默认模型' : undefined} onClick={() => setPrimary.mutate({ id: provider.id, primary: !provider.is_primary })}><Star size={14} fill={provider.is_primary ? 'currentColor' : 'none'}/>{provider.is_primary ? '取消主要' : '设为主要'}</button>
-            <button className="secondary" aria-label={`编辑供应商 ${provider.name}`} onClick={() => setEditing(provider)}><Pencil size={14}/>编辑</button>
+            <button className="secondary" aria-label={`编辑供应商 ${provider.name}`} disabled={loadingEditor} onClick={() => void editProvider(provider.id)}><Pencil size={14}/>编辑</button>
             <button className="danger" disabled={deleting} aria-label={`删除供应商 ${provider.name}`} onClick={() => void removeMany([provider.id], `供应商“${provider.name}”`)}><Trash2 size={14}/>删除</button>
           </div>
         </header>

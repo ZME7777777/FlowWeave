@@ -34,16 +34,18 @@ export function workspaceFileApiPath(href: string): string | undefined {
 }
 
 export function workspaceMarkdownLinkPath(href: string, workingDirectory?: string, sourcePath?: string): string | undefined {
-  const root = workingDirectory ? normalizedWorkspacePath(workingDirectory.replace(/\\/g, '/')) : '';
-  if (!root) return undefined;
   try {
     const path = workspaceFileApiPath(href);
     if (path !== undefined) {
-      return workspaceMarkdownLinkPath(path, workingDirectory, sourcePath);
+      // An absolute API link already carries its full workspace path; it does
+      // not need a working-directory root to be resolved.
+      return workingDirectory ? workspaceMarkdownLinkPath(path, workingDirectory, sourcePath) : path;
     }
   } catch {
     return undefined;
   }
+  const root = workingDirectory ? normalizedWorkspacePath(workingDirectory.replace(/\\/g, '/')) : '';
+  if (!root) return undefined;
   if (!workspaceMarkdownFileHref(href)) return undefined;
   const rawPath = href.split(/[?#]/, 1)[0];
   if (!rawPath) return undefined;

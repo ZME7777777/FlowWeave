@@ -8,10 +8,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from flowweave.bootstrap import worker as worker_module
-from flowweave.bootstrap.container import Container
-from flowweave.bootstrap.worker import LeaseHeartbeat, TaskWorker
-from flowweave.modules.tasks.application.service import Lease
+from talos.bootstrap import worker as worker_module
+from talos.bootstrap.container import Container
+from talos.bootstrap.worker import LeaseHeartbeat, TaskWorker
+from talos.modules.tasks.application.service import Lease
 
 
 @pytest.fixture(autouse=True)
@@ -277,6 +277,7 @@ async def test_repeated_shutdown_cancel_waits_for_worker_lane(monkeypatch) -> No
     monkeypatch.setattr(worker, "recover_startup", no_op)
     monkeypatch.setattr(worker, "run_once", blocked_run_once)
     monkeypatch.setattr(worker, "_maintenance_loop", maintenance)
+    monkeypatch.setattr(worker, "_personal_memory_loop", maintenance)
     monkeypatch.setattr(worker, "_lane_specs", lambda: (("delivery", frozenset(), 1),))
     pending = asyncio.create_task(worker.run_until_stopped())
     try:
@@ -291,6 +292,27 @@ async def test_repeated_shutdown_cancel_waits_for_worker_lane(monkeypatch) -> No
             await asyncio.wait_for(pending, 2)
     finally:
         release.set()
+
+
+@pytest.mark.asyncio
+async def test_personal_memory_loop_runs_immediately_and_independently() -> None:
+    worker = TaskWorker(
+        SimpleNamespace(settings=SimpleNamespace(worker_id="worker", hindsight_sync_seconds=60))
+    )
+    reconciled = asyncio.Event()
+
+    async def synchronize() -> int:
+        reconciled.set()
+        return 0
+
+    worker.run_personal_memory_reconciliation = synchronize  # type: ignore[method-assign]
+    worker._contexts = lambda: (nullcontext(),) * 6  # type: ignore[method-assign]
+    loop = asyncio.create_task(worker._personal_memory_loop())
+    try:
+        await asyncio.wait_for(reconciled.wait(), 1)
+    finally:
+        worker.stop()
+        await asyncio.wait_for(loop, 1)
 
 
 @pytest.mark.asyncio
@@ -412,7 +434,7 @@ async def test_container_waits_for_sync_work_before_closing_transport_and_sql() 
         "blocking_control_executor",
     ):
         setattr(container, name, executor)
-    monkeypatch_target = "flowweave.bootstrap.container.unregister_http_transport"
+    monkeypatch_target = "talos.bootstrap.container.unregister_http_transport"
     from unittest.mock import patch
 
     with patch(monkeypatch_target):

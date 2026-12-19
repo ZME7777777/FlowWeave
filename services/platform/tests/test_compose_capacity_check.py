@@ -37,7 +37,7 @@ def _document() -> dict[str, Any]:
             "postgres": {"command": ["postgres", "-c", "max_connections=120"]},
             "api": {
                 "command": ["uvicorn", "app", "--workers", "4"],
-                "environment": _environment(4, 8, 1),
+                "environment": _environment(4, 8, 2),
             },
             "stream-api": {
                 "command": ["uvicorn", "app", "--workers", "4"],
@@ -95,3 +95,11 @@ def test_compose_capacity_check_counts_worker_poll_pool() -> None:
 
     with pytest.raises(SystemExit, match="exceeds budget"):
         check_document(document)
+
+
+def test_compose_capacity_check_accepts_two_api_history_slots() -> None:
+    """A second best-effort history slot fits inside the reserved budget."""
+    document = _document()
+    document["services"]["api"]["environment"]["HISTORY_READ_POOL_SIZE"] = "2"
+
+    check_document(document)

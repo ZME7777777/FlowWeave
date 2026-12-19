@@ -5,9 +5,9 @@ import logging
 
 import pytest
 
-from flowweave.runtime.base import RuntimeHandle
-from flowweave.runtime.openhands import OpenHandsRuntime
-from flowweave.shared.secret_redaction import (
+from talos.runtime.base import RuntimeHandle
+from talos.runtime.openhands import OpenHandsRuntime
+from talos.shared.secret_redaction import (
     SecretRedactionFilter,
     redact_secret_text,
     redact_secret_value,

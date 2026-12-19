@@ -167,8 +167,9 @@ function blockedCapabilityMessage(blocked: BlockedCapabilityDelete[]): string {
     const collections = item.collections?.length ? `Skill 组合 ${item.collections.map(collection => `“${collection.name}”`).join('、')}` : '';
     const workspaces = item.workspaces?.length ? `Agent 工作区 ${item.workspaces.map(workspace => `“${workspace.name}”`).join('、')}` : '';
     const conversations = item.conversations?.length ? `Agent 会话 ${item.conversations.map(conversation => `“${conversation.name}”`).join('、')}` : '';
-    const governance = item.governance?.length ? '治理记录' : '';
-    return `“${item.name}”被${[nodes, collections, workspaces, conversations, governance].filter(Boolean).join('、')}引用`;
+    const automaticRuns = item.automatic_runs?.length ? `连续运行 ${item.automatic_runs.map(run => `“${run.name}”`).join('、')}` : '';
+    const governance = item.governance?.length ? '治理记录（MCP 认证或插件来源）' : '';
+    return `“${item.name}”被${[nodes, collections, workspaces, conversations, automaticRuns, governance].filter(Boolean).join('、')}引用`;
   }).join('；')}。`;
 }
 function groupCapabilities(capabilities: CapabilityAsset[]): CapabilityLineage[] {
@@ -679,7 +680,7 @@ function McpEditorDialog(props: McpEditorDialogProps) {
         <label><span>说明</span><input aria-label="MCP 说明" value={stringValue('description')} placeholder="说明该 Server 提供什么工具" onChange={event => onUpdateServer(event.target.value ? { description: event.target.value } : {}, event.target.value ? [] : ['description'])}/></label>
         <div className="mcp-form-actions full-row"><span>高级字段请切换到 JSON 编辑；字段仍受远程 / 本地连接契约限制。</span></div>
       </></div>
-    </div> : <div className="mcp-json-editor"><textarea aria-label="MCP JSON" value={json} spellCheck={false} onChange={event => onJsonChange(event.target.value)}/><div className="mcp-config-help"><b>FlowWeave JSON 结构</b><span>新建 MCP 一次只接受一个具名 Server。</span><span>远程：<code>url</code> + <code>transport</code>，可使用 headers、auth、keep_alive。</span><span>本地：<code>command</code> + <code>args</code> + <code>transport: stdio</code>，可使用 env、cwd。</span><span>远程与本地字段不可混用。</span></div></div>}
+    </div> : <div className="mcp-json-editor"><textarea aria-label="MCP JSON" value={json} spellCheck={false} onChange={event => onJsonChange(event.target.value)}/><div className="mcp-config-help"><b>Talos JSON 结构</b><span>新建 MCP 一次只接受一个具名 Server。</span><span>远程：<code>url</code> + <code>transport</code>，可使用 headers、auth、keep_alive。</span><span>本地：<code>command</code> + <code>args</code> + <code>transport: stdio</code>，可使用 env、cwd。</span><span>远程与本地字段不可混用。</span></div></div>}
     </fieldset>
     {(jsonError || saveError) && <p className="error" role="alert">{jsonError || saveError}</p>}
     <div className="mcp-editor-note">认证绑定仅对当前账号生效，Token 不写入 JSON；CLI 和依赖使用已发布的终端环境。</div>

@@ -1,4 +1,5 @@
 import { ViewportPopover } from './ViewportPopover';
+import { attachTerminalInteraction } from './terminalInteraction';
 import { FitAddon } from '@xterm/addon-fit';
 import { Terminal as XTerm } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
@@ -23,34 +24,12 @@ interface RuntimeTerminalProps { runId: string; conversationId?: string; standal
 
 type RuntimeTerminalContextMenu = { x: number; y: number; text: string; line: string };
 
-async function copyTerminalText(value: string): Promise<void> {
-  if (!value) return;
-  if (navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(value);
-      return;
-    } catch {
-      // Keep the terminal usable in an embedded browser without Clipboard API
-      // permission, matching the product's other copy affordances.
-    }
-  }
-  const textarea = document.createElement('textarea');
-  textarea.value = value;
-  textarea.setAttribute('readonly', '');
-  textarea.style.position = 'fixed';
-  textarea.style.opacity = '0';
-  document.body.append(textarea);
-  textarea.select();
-  const copied = document.execCommand('copy');
-  textarea.remove();
-  if (!copied) throw new Error('Clipboard is unavailable');
-}
-
 export function RuntimeTerminal({ runId, conversationId, standalone = false }: RuntimeTerminalProps) {
   const host = useRef<HTMLDivElement>(null);
   const sendTerminalInput = useRef<(data: string) => void>(() => undefined);
+  const copyTerminalText = useRef<(value: string) => Promise<void>>(async () => undefined);
   const [state, setState] = useState<'connecting' | 'connected' | 'unavailable'>('connecting');
-  const [detail, setDetail] = useState('正在通过 FlowWeave 授权代理连接 Runtime…');
+  const [detail, setDetail] = useState('正在通过 Talos 授权代理连接 Runtime…');
   const [contextMenu, setContextMenu] = useState<RuntimeTerminalContextMenu>();
 
   useEffect(() => {
@@ -66,7 +45,8 @@ export function RuntimeTerminal({ runId, conversationId, standalone = false }: R
     terminal.loadAddon(fit);
     terminal.open(element);
     const document = element.ownerDocument;
-    let removeForcedSelectionListeners: (() => void) | undefined;
+    const interaction = attachTerminalInteraction(terminal, element);
+    copyTerminalText.current = interaction.copy;
     const terminalCellForMouseEvent = (event: MouseEvent) => {
       const screen = element.querySelector<HTMLElement>('.xterm-screen');
       if (!screen) return undefined;
@@ -76,46 +56,6 @@ export function RuntimeTerminal({ runId, conversationId, standalone = false }: R
       const viewportRow = Math.max(0, Math.min(terminal.rows - 1, Math.floor((event.clientY - bounds.top) * terminal.rows / bounds.height)));
       return { column, row: terminal.buffer.active.viewportY + viewportRow };
     };
-    const forceTextSelection = (event: MouseEvent) => {
-      if (event.button !== 0 || event.shiftKey || terminal.modes.mouseTrackingMode === 'none') return;
-      const start = terminalCellForMouseEvent(event);
-      if (!start) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      let selecting = false;
-      const updateSelection = (current: MouseEvent) => {
-        const end = terminalCellForMouseEvent(current);
-        if (!end) return;
-        const startOffset = start.row * terminal.cols + start.column;
-        const endOffset = end.row * terminal.cols + end.column;
-        const first = startOffset <= endOffset ? start : end;
-        terminal.select(first.column, first.row, Math.abs(endOffset - startOffset));
-      };
-      const removeListeners = () => {
-        document.removeEventListener('mousemove', moveSelection, true);
-        document.removeEventListener('mouseup', finishSelection, true);
-        removeForcedSelectionListeners = undefined;
-      };
-      const moveSelection = (current: MouseEvent) => {
-        current.preventDefault();
-        current.stopImmediatePropagation();
-        if (!selecting && Math.hypot(current.clientX - event.clientX, current.clientY - event.clientY) > 2) selecting = true;
-        if (selecting) updateSelection(current);
-      };
-      const finishSelection = (current: MouseEvent) => {
-        current.preventDefault();
-        current.stopImmediatePropagation();
-        if (selecting) updateSelection(current);
-        else terminal.focus();
-        removeListeners();
-      };
-      removeForcedSelectionListeners?.();
-      removeForcedSelectionListeners = removeListeners;
-      document.addEventListener('mousemove', moveSelection, true);
-      document.addEventListener('mouseup', finishSelection, true);
-    };
-    const terminalScreen = element.querySelector<HTMLElement>('.xterm-screen');
-    terminalScreen?.addEventListener('mousedown', forceTextSelection, { capture: true });
     const terminalTextAt = (event: MouseEvent) => {
       const cell = terminalCellForMouseEvent(event);
       const line = cell ? terminal.buffer.active.getLine(cell.row)?.translateToString(true) ?? '' : '';
@@ -169,7 +109,7 @@ export function RuntimeTerminal({ runId, conversationId, standalone = false }: R
     const connect = () => {
       if (disposed) return;
       setState('connecting');
-      setDetail(attempts ? '连接中断，正在重新解析 active generation…' : '正在通过 FlowWeave 授权代理连接 Runtime…');
+      setDetail(attempts ? '连接中断，正在重新解析 active generation…' : '正在通过 Talos 授权代理连接 Runtime…');
       const current = new WebSocket(conversationId
         ? agentTerminalUrl(runId, conversationId, terminal.rows, terminal.cols)
         : flowRunTerminalUrl(runId, terminal.rows, terminal.cols));
@@ -181,7 +121,7 @@ export function RuntimeTerminal({ runId, conversationId, standalone = false }: R
         if (socket === current) socket = null;
         if (disposed || event.code === 1000) return;
         if (event.code === 4401) {
-          window.dispatchEvent(new Event('flowweave:auth-required'));
+          window.dispatchEvent(new Event('talos:auth-required'));
           return;
         }
         attempts += 1;
@@ -203,8 +143,8 @@ export function RuntimeTerminal({ runId, conversationId, standalone = false }: R
       if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
       observer.disconnect();
       sendTerminalInput.current = () => undefined;
-      removeForcedSelectionListeners?.();
-      terminalScreen?.removeEventListener('mousedown', forceTextSelection, true);
+      interaction.dispose();
+      copyTerminalText.current = async () => undefined;
       document.removeEventListener('mousedown', openTerminalContextMenu, true);
       document.removeEventListener('mousedown', closeTerminalContextMenu, true);
       document.removeEventListener('mouseup', suppressTerminalRightMouseUp, true);
@@ -217,7 +157,7 @@ export function RuntimeTerminal({ runId, conversationId, standalone = false }: R
   }, [conversationId, runId]);
 
   const closeMenu = () => setContextMenu(undefined);
-  const copy = (value: string) => { closeMenu(); void copyTerminalText(value).catch(() => undefined); };
+  const copy = (value: string) => { closeMenu(); void copyTerminalText.current(value).catch(() => undefined); };
   const send = (value: string) => { closeMenu(); sendTerminalInput.current(value); };
   const selectedText = contextMenu?.text || '选中内容';
   return <div className={`agent-runtime-terminal ${standalone ? 'standalone' : ''}`}><div className="agent-terminal-status"><i className={state}/><span>{detail}</span></div><div ref={host} className="agent-terminal-screen" aria-label="Agent 运行终端"/>{contextMenu && <ViewportPopover anchor={contextMenu} gap={0} className="agent-terminal-context-menu" role="menu" aria-label="终端操作菜单" onMouseDown={event => event.stopPropagation()} onContextMenu={event => event.preventDefault()}><button type="button" role="menuitem" disabled={!contextMenu.text} onClick={() => copy(contextMenu.text)}>复制 “{selectedText}”</button><button type="button" role="menuitem" disabled={!contextMenu.line} onClick={() => copy(contextMenu.line)}>复制当前行</button><button type="button" role="menuitem" disabled={!contextMenu.text} onClick={() => send(contextMenu.text)}>输入 “{selectedText}”</button><hr/><button type="button" role="menuitem" onClick={() => send('\u0002%')}>左右分屏</button><button type="button" role="menuitem" onClick={() => send('\u0002"')}>上下分屏</button><button type="button" role="menuitem" onClick={() => send('\u0002m')}>标记窗格</button></ViewportPopover>}</div>;
@@ -234,13 +174,13 @@ function openStandaloneTerminal(runId: string, conversationId: string) {
   url.hash = '';
   url.searchParams.set('terminalRun', runId);
   url.searchParams.set('terminalConversation', conversationId);
-  window.open(url, `flowweave-terminal-${conversationId}`, 'popup=yes,width=1280,height=820');
+  window.open(url, `talos-terminal-${conversationId}`, 'popup=yes,width=1280,height=820');
 }
 
 export function StandaloneAgentTerminal({ runId, runName, conversationId }: { runId: string; runName?: string | null; conversationId?: string | null }) {
   const title = conversationId ? 'Agent 运行终端' : `FlowRun · ${runName || '运行终端'}`;
   useEffect(() => { document.title = title; }, [title]);
-  return <main className="standalone-terminal-page"><header><div><span className="eyebrow">FLOWRUN RUNTIME TERMINAL</span><h1>{title}</h1></div><div><span>连接始终经 FlowWeave 重新解析 active generation</span><button type="button" onClick={() => window.close()}><X size={16}/>关闭窗口</button></div></header><RuntimeTerminal runId={runId} conversationId={conversationId ?? undefined} standalone/></main>;
+  return <main className="standalone-terminal-page"><header><div><span className="eyebrow">FLOWRUN RUNTIME TERMINAL</span><h1>{title}</h1></div><div><span>连接始终经 Talos 重新解析 active generation</span><button type="button" onClick={() => window.close()}><X size={16}/>关闭窗口</button></div></header><RuntimeTerminal runId={runId} conversationId={conversationId ?? undefined} standalone/></main>;
 }
 
 export function AgentRuntimeSidebar({ runId, conversation, runtime, children, governance, collapsed, onCollapsedChange }: Props) {

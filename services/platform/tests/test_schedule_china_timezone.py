@@ -8,10 +8,10 @@ from types import ModuleType
 import pytest
 import sqlalchemy as sa
 
-from flowweave.modules.agent_sessions.application.schedules import (
+from talos.modules.agent_sessions.application.schedules import (
     _next_cron_at as agent_next,
 )
-from flowweave.modules.orchestration.application.service import _next_cron_at as flow_next
+from talos.modules.orchestration.application.service import _next_cron_at as flow_next
 
 
 @pytest.fixture(autouse=True)

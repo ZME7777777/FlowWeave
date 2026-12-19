@@ -11,8 +11,8 @@ import pytest
 import test_child_creation_transport as transport_fixtures
 from pydantic import SecretStr
 
-from flowweave.runtime.child_interaction import NativeCommandRequest, NativeQueryRequest
-from flowweave.shared.errors import DomainError
+from talos.runtime.child_interaction import NativeCommandRequest, NativeQueryRequest
+from talos.shared.errors import DomainError
 
 boundary = transport_fixtures.boundary
 

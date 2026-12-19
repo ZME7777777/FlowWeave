@@ -80,9 +80,9 @@ async function createFlow(request: APIRequestContext, assetId: string, name: str
 async function login(page: Page) {
   await page.goto('/');
   await page.evaluate(() => {
-    localStorage.removeItem('flowweave-workbench');
+    localStorage.removeItem('talos-workbench');
     for (const key of Object.keys(sessionStorage)) {
-      if (key.startsWith('flowweave.agent.') || key.startsWith('flowweave.node-session.')) sessionStorage.removeItem(key);
+      if (key.startsWith('talos.agent.') || key.startsWith('talos.node-session.')) sessionStorage.removeItem(key);
     }
   });
   await page.reload();
@@ -176,13 +176,13 @@ test('environment publishing reopens as progress instead of reconnecting the ter
     versions: [{
       id: 'version-publishing', environment_id: 'environment-publishing', version_no: 1,
       parent_version_id: null, state: 'PUBLISHING', image_reference: '', image_digest: '',
-      base_image_reference: 'flowweave-openhands-runtime:1', base_image_digest: 'sha256:seed',
+      base_image_reference: 'talos-openhands-runtime:1', base_image_digest: 'sha256:seed',
       manifest: {}, error_detail: null, runtime_compatible: false, runtime_incompatibility_reason: null,
       run_reference_count: 0, reference_count: 0, created_at: new Date().toISOString(),
     }],
     active_sessions: [{
       id: 'setup-session-publishing', environment_id: 'environment-publishing', base_version_id: null,
-      state: 'PUBLISHING', base_image_reference: 'flowweave-openhands-runtime:1',
+      state: 'PUBLISHING', base_image_reference: 'talos-openhands-runtime:1',
       expires_at: new Date(Date.now() + 60_000).toISOString(), error_detail: null,
     }],
     created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
@@ -217,7 +217,7 @@ test('environment publishing ignores IME confirmation before a separate Enter su
     id: 'environment-running', name: '持续连接终端环境', description: '', row_version: 1, versions: [],
     active_sessions: [{
       id: 'setup-session-running', environment_id: 'environment-running', base_version_id: null,
-      state: 'RUNNING', base_image_reference: 'flowweave-openhands-runtime:1',
+      state: 'RUNNING', base_image_reference: 'talos-openhands-runtime:1',
       expires_at: new Date(Date.now() + 60_000).toISOString(), error_detail: null,
     }],
     created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
@@ -293,7 +293,7 @@ test('closing an environment terminal only hides its existing connection', async
     id: 'environment-hide-terminal', name: '可隐藏终端环境', description: '', row_version: 1, versions: [],
     active_sessions: [{
       id: 'setup-session-hide-terminal', environment_id: 'environment-hide-terminal', base_version_id: null,
-      state: 'RUNNING', base_image_reference: 'flowweave-openhands-runtime:1',
+      state: 'RUNNING', base_image_reference: 'talos-openhands-runtime:1',
       expires_at: new Date(Date.now() + 60_000).toISOString(), error_detail: null,
     }],
     created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
@@ -333,7 +333,7 @@ test('terminal environment delete stops active setup sessions before retrying cl
       environment_id: 'environment-with-active-setup',
       base_version_id: null,
       state: 'RUNNING',
-      base_image_reference: 'flowweave-openhands-runtime:1',
+      base_image_reference: 'talos-openhands-runtime:1',
       expires_at: new Date(Date.now() + 60_000).toISOString(),
       error_detail: null,
     }],
@@ -397,7 +397,7 @@ test('terminal environment deletion preserves setup sessions when a FlowRun uses
     id: 'environment-in-use-by-run', name: '被流程运行占用的环境', description: '', row_version: 1, versions: [],
     active_sessions: [{
       id: 'setup-session-to-preserve', environment_id: 'environment-in-use-by-run', base_version_id: null, state: 'RUNNING',
-      base_image_reference: 'flowweave-openhands-runtime:1', expires_at: new Date(Date.now() + 60_000).toISOString(), error_detail: null,
+      base_image_reference: 'talos-openhands-runtime:1', expires_at: new Date(Date.now() + 60_000).toISOString(), error_detail: null,
     }],
     created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
   };
@@ -2613,7 +2613,7 @@ test('top-level Agent workspace creates a direct conversation and restores its U
   modelIsResponding = true;
   await page.reload();
   activeConversation.streaming_callback_ready = true;
-  await page.evaluate(() => localStorage.setItem('flowweave.agent.message-queue.v1:agent-workspace-1:agent-conversation-streaming-1', JSON.stringify([{
+  await page.evaluate(() => localStorage.setItem('talos.agent.message-queue.v1:agent-workspace-1:agent-conversation-streaming-1', JSON.stringify([{
     id: 'legacy-dispatched-message', scope: 'agent-conversation-streaming-1', content: '旧版已发送消息', items: [], references: [], annotations: [], deliveryState: 'ambiguous', createdAt: Date.now(),
   }])));
   await page.reload();
@@ -3050,17 +3050,18 @@ test('each user message can be edited and replaced on its active branch', async 
   let rewritten = false;
   let releaseRewrite: (() => void) | undefined;
   let rerunPayload: Record<string, unknown> | undefined;
+  const originalContent = '需要重新思考的问题';
   const attachedReport = { filename: '审计报告.pdf', mime_type: 'application/pdf', byte_size: 128, path: '/runtime/workspace/project/uploads/rethink-report.pdf' };
   const referencedFile = { path: '/runtime/workspace/project/审计报告.md', kind: 'file', display_name: '审计报告.md' };
   const events = (currentRewrite = rewritten) => currentRewrite ? [
     { id: 'earlier-user', event_type: 'MESSAGE', payload: { source: 'user', parent_id: '__root__', content: '更早的问题', timestamp: '2026-08-28T10:00:00Z' } },
     { id: 'earlier-answer', event_type: 'MESSAGE', payload: { source: 'agent', parent_id: 'earlier-user', content: '更早的回答', timestamp: '2026-08-28T10:00:01Z' } },
-    { id: 'rethink-user', event_type: 'MESSAGE', payload: { source: 'user', parent_id: 'earlier-answer', content: '修改后的问题', attachments: [attachedReport], workspace_references: [referencedFile], timestamp: '2026-08-28T10:00:03Z' } },
+    { id: 'rethink-user', event_type: 'MESSAGE', payload: { source: 'user', parent_id: 'earlier-answer', content: originalContent, model_change: { from: '旧模型', to: '新模型' }, attachments: [attachedReport], workspace_references: [referencedFile], timestamp: '2026-08-28T10:00:03Z' } },
     { id: 'rethink-answer', event_type: 'MESSAGE', payload: { source: 'agent', parent_id: 'rethink-user', content: '新的回答', timestamp: '2026-08-28T10:00:04Z' } },
   ] : [
     { id: 'earlier-user', event_type: 'MESSAGE', payload: { source: 'user', parent_id: '__root__', content: '更早的问题', timestamp: '2026-08-28T10:00:00Z' } },
     { id: 'earlier-answer', event_type: 'MESSAGE', payload: { source: 'agent', parent_id: 'earlier-user', content: '更早的回答', timestamp: '2026-08-28T10:00:01Z' } },
-    { id: 'original-user', event_type: 'MESSAGE', payload: { source: 'user', parent_id: 'earlier-answer', content: '需要重新思考的问题', attachments: [attachedReport], workspace_references: [referencedFile], timestamp: '2026-08-28T10:00:02Z' } },
+    { id: 'original-user', event_type: 'MESSAGE', payload: { source: 'user', parent_id: 'earlier-answer', content: originalContent, attachments: [attachedReport], workspace_references: [referencedFile], timestamp: '2026-08-28T10:00:02Z' } },
     { id: 'old-answer', event_type: 'MESSAGE', payload: { source: 'agent', parent_id: 'original-user', content: '不应保留的旧回答', timestamp: '2026-08-28T10:00:03Z' } },
   ];
   let includeLateOldBranchEvent = false;
@@ -3076,7 +3077,11 @@ test('each user message can be edited and replaced on its active branch', async 
     const path = new URL(request.url()).pathname;
     if (path.endsWith('/default')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 'rethink-workspace', display_name: 'Agent 工作区', desired_state: 'RUNNING', updated_at: new Date().toISOString() }) });
     if (path.endsWith('/runtime')) return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ state: 'ACTIVE', write_available: true, message: null, updated_at: new Date().toISOString() }) });
-    if (path.endsWith('/conversations') && request.method() === 'GET') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: [{ id: 'rethink-conversation', display_title: '重新思考', lifecycle: 'ACTIVE', streaming_callback_ready: true, write_available: true, model_provider_id: null, model_name: null, reasoning_effort: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }], next_cursor: null }) });
+    if (path.endsWith('/conversations') && request.method() === 'GET') return route.fulfill({ json: { items: [
+      { id: 'rethink-conversation', display_title: '重新思考' },
+      { id: 'other-conversation', display_title: '另一条会话' },
+    ].map(item => ({ ...item, lifecycle: 'ACTIVE', streaming_callback_ready: true, write_available: true, model_provider_id: null, model_name: null, reasoning_effort: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString() })), next_cursor: null } });
+    if (path.endsWith('/other-conversation/events')) return route.fulfill({ json: { events: [], next_cursor: null } });
     if (path.endsWith('/events')) {
       const staleAfterRewrite = rewritten && !eventsReadAfterRewrite;
       const currentEvents = events(staleAfterRewrite ? false : undefined);
@@ -3158,12 +3163,12 @@ test('each user message can be edited and replaced on its active branch', async 
   await rewriteEditor.type('问题');
   await expect(rewriteEditor).toHaveValue('修改后的\n问题');
   expect(releaseRewrite).toBeUndefined();
-  await rewriteEditor.fill('  修改后的问题  ');
+  await rewriteEditor.fill(`  ${originalContent}  `);
   await rewriteEditor.press('Enter');
   await expect(page.getByText('更早的问题', { exact: true })).toBeVisible();
   await expect(page.getByText('更早的回答', { exact: true })).toBeVisible();
   await expect(page.getByText('不应保留的旧回答', { exact: true })).toHaveCount(0);
-  const rewrittenMessage = page.locator('.conversation-message.user').filter({ hasText: '修改后的问题' });
+  const rewrittenMessage = page.locator('.conversation-message.user').filter({ hasText: originalContent });
   await expect(rewrittenMessage).toBeVisible();
   await rewrittenMessage.evaluate(element => { (element as HTMLElement).dataset.optimisticIdentity = 'stable'; });
   await expect(page.getByRole('button', { name: '正在重新思考' })).toBeDisabled();
@@ -3171,7 +3176,7 @@ test('each user message can be edited and replaced on its active branch', async 
   await expect(page.locator('.conversation-turn-status')).toHaveText('正在重新思考');
   await expect.poll(() => Boolean(releaseRewrite)).toBe(true);
   expect(rerunPayload).toMatchObject({
-    content: '  修改后的问题  ',
+    content: `  ${originalContent}  `,
     attachments: [attachedReport],
     workspace_references: [referencedFile],
   });
@@ -3183,6 +3188,7 @@ test('each user message can be edited and replaced on its active branch', async 
   await expect.poll(() => eventsReadAfterRewrite).toBe(true);
   await expect(rewrittenMessage).toHaveCount(1);
   await expect(rewrittenMessage).toHaveAttribute('data-optimistic-identity', 'stable');
+  await expect(page.locator('.conversation-model-change')).toContainText('模型已从 旧模型 更改为 新模型');
   includeLateOldBranchEvent = true;
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect.poll(() => lateOldBranchEventWasRead).toBe(true);
@@ -3190,6 +3196,15 @@ test('each user message can be edited and replaced on its active branch', async 
   await expect(page.getByText('不应保留的旧回答', { exact: true })).toHaveCount(0);
   await expect(page.locator('[data-user-event-id="rethink-user"]')).toContainText('审计报告.pdf');
   await expect(page.locator('[data-user-event-id="rethink-user"]')).toContainText('审计报告.md');
+
+  await page.getByRole('button', { name: '另一条会话', exact: true }).click();
+  await expect(page).toHaveURL(/\/agent\/conversations\/other-conversation$/);
+  await expect(rewrittenMessage).toHaveCount(0);
+  await page.getByRole('button', { name: '重新思考', exact: true }).click();
+  await expect(page.getByText('新的回答', { exact: true })).toBeVisible();
+  await expect(rewrittenMessage).toHaveCount(1);
+  await expect(page.locator('[data-user-event-id="original-user"]')).toHaveCount(0);
+  await expect(page.getByText('继续', { exact: true })).toHaveCount(0);
 });
 
 test('selected conversation text is sent and rendered as a compact reference card', async ({ page }) => {
@@ -3244,9 +3259,9 @@ test('selected conversation text is sent and rendered as a compact reference car
 
   await page.goto('/');
   await page.evaluate(() => {
-    localStorage.removeItem('flowweave-workbench');
+    localStorage.removeItem('talos-workbench');
     for (const key of Object.keys(sessionStorage)) {
-      if (key.startsWith('flowweave.agent.') || key.startsWith('flowweave.node-session.')) sessionStorage.removeItem(key);
+      if (key.startsWith('talos.agent.') || key.startsWith('talos.node-session.')) sessionStorage.removeItem(key);
     }
   });
   await page.goto('/agent/conversations/reference-conversation');
@@ -4241,25 +4256,25 @@ test('corrupt and legacy browser state recover without a blank page', async ({ p
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.goto('/');
 
-  await page.evaluate(() => localStorage.setItem('flowweave-workbench', '{broken-json'));
+  await page.evaluate(() => localStorage.setItem('talos-workbench', '{broken-json'));
   await page.reload();
   await expect(page.getByRole('heading', { name: '节点中心', exact: true })).toBeVisible();
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('flowweave-workbench'))).toBeNull();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('talos-workbench'))).toBeNull();
 
-  await page.evaluate(() => localStorage.setItem('flowweave-workbench', JSON.stringify({
+  await page.evaluate(() => localStorage.setItem('talos-workbench', JSON.stringify({
     version: 0,
     state: { view: 'legacy-dashboard', selectedRunId: 42, selectedNodeRunId: false },
   })));
   await page.reload();
   await expect(page.getByRole('heading', { name: '节点中心', exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() => {
-    const raw = localStorage.getItem('flowweave-workbench');
+    const raw = localStorage.getItem('talos-workbench');
     return raw ? JSON.parse(raw).version : undefined;
   })).toBe(4);
-  const persisted = await page.evaluate(() => JSON.parse(localStorage.getItem('flowweave-workbench') ?? '{}'));
+  const persisted = await page.evaluate(() => JSON.parse(localStorage.getItem('talos-workbench') ?? '{}'));
   expect(persisted.state).toEqual({ view: 'nodes' });
 
-  await page.evaluate(() => localStorage.setItem('flowweave-workbench', JSON.stringify({
+  await page.evaluate(() => localStorage.setItem('talos-workbench', JSON.stringify({
     version: 2,
     state: {
       view: 'agent-chat',
@@ -4272,7 +4287,7 @@ test('corrupt and legacy browser state recover without a blank page', async ({ p
   await page.reload();
   await expect(page.getByRole('heading', { name: '流程运行', exact: true })).toBeVisible();
   await expect.poll(() => page.evaluate(() => {
-    const raw = localStorage.getItem('flowweave-workbench');
+    const raw = localStorage.getItem('talos-workbench');
     return raw ? JSON.parse(raw).state : undefined;
   })).toEqual({ view: 'runs' });
 

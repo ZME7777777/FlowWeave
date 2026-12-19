@@ -1,10 +1,10 @@
 import pytest
 
-from flowweave.modules.catalog.application.capability_imports import _reject_sensitive
-from flowweave.modules.catalog.application.platform_capabilities import (
+from talos.modules.catalog.application.capability_imports import _reject_sensitive
+from talos.modules.catalog.application.platform_capabilities import (
     PLATFORM_MCP_SECRET_REFERENCES,
 )
-from flowweave.shared.errors import DomainError
+from talos.shared.errors import DomainError
 
 
 def _config(name: str, value: str) -> dict:
@@ -32,7 +32,7 @@ def _payload(name: str):
     import base64
     import json
 
-    from flowweave.shared.schemas import CapabilityValidateWrite
+    from talos.shared.schemas import CapabilityValidateWrite
 
     config = {
         "mcpServers": {
@@ -54,7 +54,7 @@ def _payload(name: str):
 def test_case_mcp_import_requires_the_governed_path(name, monkeypatch):
     from types import SimpleNamespace
 
-    from flowweave.modules.catalog.application import capability_imports
+    from talos.modules.catalog.application import capability_imports
 
     monkeypatch.setattr(
         capability_imports,

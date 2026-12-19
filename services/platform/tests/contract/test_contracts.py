@@ -8,12 +8,12 @@ from typing import Any
 import pytest
 from jsonschema import Draft202012Validator, FormatChecker, ValidationError
 
-from flowweave.bootstrap.api import create_app
-from flowweave.modules.gates.application.executor import execute_gate
-from flowweave.modules.orchestration.application.service import events
-from flowweave.runtime.base import StartAttemptRequest
-from flowweave.runtime.mock import MockRuntime
-from flowweave.shared.models import FlowDefinition, FlowRun, RunEvent
+from talos.bootstrap.api import create_app
+from talos.modules.gates.application.executor import execute_gate
+from talos.modules.orchestration.application.service import events
+from talos.runtime.base import StartAttemptRequest
+from talos.runtime.mock import MockRuntime
+from talos.shared.models import FlowDefinition, FlowRun, RunEvent
 
 ROOT = Path(__file__).resolve().parents[4]
 CONTRACTS = ROOT / "contracts"

@@ -3,6 +3,13 @@ FROM python:3.13.15-slim-trixie@sha256:7c61056e61ac89e852de05f3dc6fa51a6dd218179
 FROM ghcr.io/astral-sh/uv:0.13.5@sha256:32a7bb39b496babbd997b0a39a4d66c126bdaf5661b302bf6f06abda8deca6ff AS uv_runtime
 FROM docker:29.6.1-cli@sha256:862099ada15c669000bef53aa4cb9d821262829f45b0dda2159ccb276443043b AS docker_cli
 
+FROM python_runtime AS baseline_check
+WORKDIR /baseline-check
+COPY infra/openhands/sync_baseline.py infra/openhands/fetch_source.py infra/openhands/source.lock.json infra/openhands/Dockerfile infra/openhands/contract_check.py infra/openhands/openhands-source-provenance.json ./infra/openhands/
+COPY infra/openhands/vendor/ ./infra/openhands/vendor/
+COPY services/platform/src/talos/shared/domain/openhands.py ./services/platform/src/talos/shared/domain/openhands.py
+RUN python infra/openhands/sync_baseline.py && touch /baseline-verified
+
 # Fixed baseline's pip re-vendoring: patched urllib3/msgpack, no pkg_resources.
 # Keep source checksum and vendor edits aligned with the archived SDK Dockerfile.
 FROM python:3.13.17-trixie@sha256:d5a186865324088bd10d1671801b42297a8fe3f8059143fb22b2e2b776ffa6dd AS pip-revendored
@@ -31,6 +38,7 @@ FROM opensandbox/server@sha256:91717d1821ffdc698fb0885aab58173c4100ea137b98650df
 ARG INSTALL_ACP_PROVIDERS=""
 USER root
 WORKDIR /runtime
+COPY --from=baseline_check /baseline-verified /runtime/baseline-verified
 # Dependency downloads are disposable; do not bake them into image layers or
 # copy them into each Environment HOME when the Runtime is first provisioned.
 ENV UV_NO_CACHE=1 PIP_NO_CACHE_DIR=1
@@ -73,7 +81,7 @@ ENV CHROME_BIN=/usr/bin/chromium \
 COPY --from=pip-revendored /dist/ /runtime/pip-dist/
 RUN /usr/local/bin/python3.13 -m pip install --no-deps --no-index --force-reinstall \
       --disable-pip-version-check --root-user-action=ignore /runtime/pip-dist/pip-*.whl \
- && npm install --global npm@11.21.0 @larksuite/cli@1.0.84 \
+ && npm install --global npm@11.21.0 @larksuite/cli@1.0.84 @lark-project/meegle@1.0.28 \
  && npm cache clean --force \
  && ln -sf /usr/local/bin/python3.13 /usr/local/bin/python \
  && ln -sf /usr/local/bin/python3.13 /usr/local/bin/python3 \
@@ -82,7 +90,7 @@ COPY infra/openhands/pyproject.toml infra/openhands/uv.lock ./
 ENV UV_PROJECT_ENVIRONMENT=/runtime/.venv
 RUN uv sync --frozen --no-dev --group source-build
 COPY infra/openhands/source.lock.json /runtime/openhands-source.lock.json
-COPY infra/openhands/vendor/openhands-source-805bb3fe0a57cdc3e383e26019fa216a6892e608.tar.gz /runtime/openhands-source-805bb3fe0a57cdc3e383e26019fa216a6892e608.tar.gz
+COPY infra/openhands/vendor/openhands-source-c281b6b0088fa4c33a4e9707f5b1ac5b8e0a06c5.tar.gz /runtime/openhands-source-c281b6b0088fa4c33a4e9707f5b1ac5b8e0a06c5.tar.gz
 COPY infra/openhands/fetch_source.py /runtime/fetch_openhands_source.py
 RUN /usr/local/bin/python /runtime/fetch_openhands_source.py \
       --lock /runtime/openhands-source.lock.json \
@@ -114,6 +122,17 @@ RUN set -eux; \
     else \
       echo "INSTALL_ACP_PROVIDERS is empty; no ACP providers will be installed"; \
     fi
+# Bundle the reviewed first-party CLI independently of npm registry publication.
+# Existing frozen Runtime images keep their original contents; future builds use Talos.
+COPY packages/cli/package.json packages/cli/README.md /runtime/talos-cli/
+COPY packages/cli/bin/ /runtime/talos-cli/bin/
+RUN npm install --global /runtime/talos-cli --install-links --ignore-scripts \
+ && talos --help >/dev/null \
+ && npm cache clean --force
+# Keep the existing install policy for bundled tools. npm 12 blocks
+# dependency lifecycle scripts by default for subsequent user installs.
+RUN npm install --global npm@12.2.2 \
+ && npm cache clean --force
 RUN /runtime/.venv/bin/python -c \
       "from importlib.metadata import version; expected='1.58.2'; packages=('openhands-agent-server','openhands-sdk','openhands-tools','openhands-workspace'); actual={name: version(name) for name in packages}; assert all(value == expected for value in actual.values()), actual"
 COPY infra/openhands/contract_check.py /runtime/contract_check.py
@@ -121,8 +140,8 @@ COPY infra/openhands/contract_check.py \
      /opt/openhands-source/openhands-agent-server/openhands/agent_server/flowweave_contract_check.py
 COPY infra/openhands/plugin_resolver.py /runtime/plugin_resolver.py
 ENV PATH="/runtime/.venv/bin:/usr/local/bin:$PATH"
-ENV OPENHANDS_BUILD_GIT_SHA="805bb3fe0a57cdc3e383e26019fa216a6892e608" \
-    OPENHANDS_BUILD_GIT_REF="805bb3fe0a57cdc3e383e26019fa216a6892e608"
+ENV OPENHANDS_BUILD_GIT_SHA="c281b6b0088fa4c33a4e9707f5b1ac5b8e0a06c5" \
+    OPENHANDS_BUILD_GIT_REF="c281b6b0088fa4c33a4e9707f5b1ac5b8e0a06c5"
 RUN /runtime/.venv/bin/python /runtime/contract_check.py
 RUN uv pip install --python /runtime/.venv/bin/python --no-deps /runtime/pip-dist/pip-*.whl \
  && ln -sf /runtime/.venv/bin/pip /usr/local/bin/pip \
@@ -130,14 +149,16 @@ RUN uv pip install --python /runtime/.venv/bin/python --no-deps /runtime/pip-dis
 RUN set -eu; \
     for command in bash node npm npx python python3 pip pip3 uv java javac mvn mysql \
       git ssh curl wget jq zip unzip tar gzip make gcc g++ sed awk grep find xargs ps top \
-      ip ping nslookup nc tmux vim chromium agent-server; do \
+      ip ping nslookup nc tmux vim chromium meegle agent-server; do \
       command -v "$command" >/dev/null; \
     done
 RUN apt-get purge -y python3-pip
 COPY infra/openhands/image_security_check.py /runtime/image_security_check.py
 RUN /runtime/.venv/bin/python /runtime/image_security_check.py \
  && test "$(node --version)" = "v24.22.1" \
- && test "$(npm --version)" = "11.21.0"
+ && test "$(npm --version)" = "12.2.2" \
+ && test "$(npx --version)" = "12.2.2" \
+ && test "$(MEEGLE_NO_UPDATE_CHECK=1 MEEGLE_TELEMETRY=disabled meegle --version)" = "1.0.28"
 RUN /runtime/.venv/bin/python -c \
     "from openhands.tools.browser_use import BrowserToolSet; from openhands.tools.browser_use.impl import BrowserToolExecutor; assert BrowserToolSet.name == 'browser_tool_set'; assert BrowserToolExecutor.check_chromium_available() == '/usr/bin/chromium'"
 EXPOSE 8000

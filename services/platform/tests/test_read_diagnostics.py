@@ -10,10 +10,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 
-from flowweave.bootstrap.api import create_app
-from flowweave.bootstrap.settings import Settings
-from flowweave.shared.errors import DomainError
-from flowweave.shared.http import run_blocking
+from talos.bootstrap.api import create_app
+from talos.bootstrap.settings import Settings
+from talos.shared.errors import DomainError
+from talos.shared.http import run_blocking
 
 
 @pytest.fixture(autouse=True)
@@ -26,7 +26,7 @@ def database():
 def diagnostic_app(monkeypatch):
     # Alembic's fileConfig disables existing application loggers when an earlier
     # database fixture migrates. Restore only the loggers asserted by this test.
-    for name in ("flowweave.shared.read_diagnostics", "flowweave.bootstrap.api"):
+    for name in ("talos.shared.read_diagnostics", "talos.bootstrap.api"):
         monkeypatch.setattr(logging.getLogger(name), "disabled", False)
     app = create_app(Settings())
     try:

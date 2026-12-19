@@ -1,12 +1,12 @@
 name: flowweave
 x-network-plan: &network-plan
-  # These CIDRs are FlowWeave-owned only. Each deployment environment must set
+  # These CIDRs are Talos-owned only. Each deployment environment must set
   # them in its private environment file after checking routed networks.
-  # Dynamic Runtime allocation adopts FLOWWEAVE_RUNTIME_NETWORK_POOL in FR-368.
-  FLOWWEAVE_CONTROL_NETWORK_SUBNET: ${FLOWWEAVE_CONTROL_NETWORK_SUBNET:?set a non-overlapping FlowWeave control subnet}
-  FLOWWEAVE_DOCKER_CONTROL_NETWORK_SUBNET: ${FLOWWEAVE_DOCKER_CONTROL_NETWORK_SUBNET:?set a non-overlapping FlowWeave Docker-control subnet}
-  FLOWWEAVE_RUNTIME_NETWORK_POOL: ${FLOWWEAVE_RUNTIME_NETWORK_POOL:?set a non-overlapping FlowWeave Runtime pool}
-  FLOWWEAVE_RUNTIME_NETWORK_PREFIX: ${FLOWWEAVE_RUNTIME_NETWORK_PREFIX:?set a FlowWeave Runtime subnet prefix}
+  # Dynamic Runtime allocation adopts TALOS_RUNTIME_NETWORK_POOL in FR-368.
+  TALOS_CONTROL_NETWORK_SUBNET: ${TALOS_CONTROL_NETWORK_SUBNET:-${FLOWWEAVE_CONTROL_NETWORK_SUBNET:?set a non-overlapping Talos control subnet}}
+  TALOS_DOCKER_CONTROL_NETWORK_SUBNET: ${TALOS_DOCKER_CONTROL_NETWORK_SUBNET:-${FLOWWEAVE_DOCKER_CONTROL_NETWORK_SUBNET:?set a non-overlapping Talos Docker-control subnet}}
+  TALOS_RUNTIME_NETWORK_POOL: ${TALOS_RUNTIME_NETWORK_POOL:-${FLOWWEAVE_RUNTIME_NETWORK_POOL:?set a non-overlapping Talos Runtime pool}}
+  TALOS_RUNTIME_NETWORK_PREFIX: ${TALOS_RUNTIME_NETWORK_PREFIX:-${FLOWWEAVE_RUNTIME_NETWORK_PREFIX:?set a Talos Runtime subnet prefix}}
 x-platform-env: &platform-env
   <<: *network-plan
   DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-flowweave}:${POSTGRES_PASSWORD:-flowweave_dev}@postgres:5432/${POSTGRES_DB:-flowweave}
@@ -24,16 +24,19 @@ x-platform-env: &platform-env
   AGENT_WORKSPACE_RUNTIME_IMAGE: ${AGENT_WORKSPACE_RUNTIME_IMAGE:-flowweave-openhands-runtime:1}
   AGENT_WORKSPACE_RUNTIME_PROTOCOL_PROFILE: ${AGENT_WORKSPACE_RUNTIME_PROTOCOL_PROFILE:-OH_FW_V1}
   AGENT_CHILD_GATEWAY_BASE_URL: ${AGENT_CHILD_GATEWAY_BASE_URL:-}
+  AGENT_HISTORY_MCP_CAPABILITY_VERSION_ID: ${AGENT_HISTORY_MCP_CAPABILITY_VERSION_ID:-}
+  AGENT_HISTORY_MCP_URL: ${AGENT_HISTORY_MCP_URL:-}
+  PLATFORM_MCP_BASE_URL: ${PLATFORM_MCP_BASE_URL:-}
   AGENT_WORKSPACE_RUNTIME_MEMORY: ${AGENT_WORKSPACE_RUNTIME_MEMORY:-4g}
   AGENT_WORKSPACE_RUNTIME_CPUS: ${AGENT_WORKSPACE_RUNTIME_CPUS:-3.0}
   OPENHANDS_WORKSPACE_ROOT: /workspaces
-  RUNTIME_HOST_WORKSPACE_ROOT: ${FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT:?set FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT to an absolute workspace path}
+  RUNTIME_HOST_WORKSPACE_ROOT: ${TALOS_RUNTIME_HOST_WORKSPACE_ROOT:-${FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT:?set FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT to an absolute workspace path}}
   IDE_SSH_HOST: ${IDE_SSH_HOST:-}
   IDE_SSH_USER: ${IDE_SSH_USER:-}
   IDE_SSH_PORT: ${IDE_SSH_PORT:-22}
   CREDENTIALS_MASTER_KEY: ${CREDENTIALS_MASTER_KEY:-}
-  FLOWWEAVE_ADMIN_PASSWORD: ${FLOWWEAVE_ADMIN_PASSWORD:-}
-  FLOWWEAVE_USER_PASSWORD: ${FLOWWEAVE_USER_PASSWORD:-}
+  TALOS_ADMIN_PASSWORD: ${TALOS_ADMIN_PASSWORD:-${FLOWWEAVE_ADMIN_PASSWORD:-}}
+  TALOS_USER_PASSWORD: ${TALOS_USER_PASSWORD:-${FLOWWEAVE_USER_PASSWORD:-}}
   AUTH_PROVIDER: ${AUTH_PROVIDER:-local}
   LDAP_URL: ${LDAP_URL:-}
   LDAP_BASE_DN: ${LDAP_BASE_DN:-}
@@ -104,7 +107,7 @@ services:
     volumes:
       - artifacts:/data/artifacts
       - type: bind
-        source: ${FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT:?set FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT to an absolute workspace path}
+        source: ${TALOS_RUNTIME_HOST_WORKSPACE_ROOT:-${FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT:?set FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT to an absolute workspace path}}
         target: /data/workspaces
     restart: "no"
 
@@ -116,7 +119,7 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-flowweave}
       POSTGRES_USER: ${POSTGRES_USER:-flowweave}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-flowweave_dev}
-    ports: ["${FLOWWEAVE_BIND_ADDRESS:-127.0.0.1}:${POSTGRES_PORT:-55432}:5432"]
+    ports: ["${TALOS_BIND_ADDRESS:-${FLOWWEAVE_BIND_ADDRESS:-127.0.0.1}}:${POSTGRES_PORT:-55432}:5432"]
     volumes: ["postgres-data:/var/lib/postgresql/data"]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
@@ -138,7 +141,7 @@ services:
 
   runtime-provider:
     build: { context: .., dockerfile: services/platform/Dockerfile }
-    command: ["uvicorn", "flowweave.bootstrap.runtime_provider:create_app", "--host", "0.0.0.0", "--port", "8090", "--factory"]
+    command: ["uvicorn", "talos.bootstrap.runtime_provider:create_app", "--host", "0.0.0.0", "--port", "8090", "--factory"]
     user: "10001:10001"
     read_only: true
     cap_drop: ["ALL"]
@@ -154,7 +157,7 @@ services:
       OPENHANDS_SESSION_API_KEY: ${OPENHANDS_SESSION_API_KEY:-flowweave-internal}
       OPENHANDS_WORKSPACE_ROOT: /workspaces
       FLOW_RUN_RUNTIME_VALIDATION_ROOT: /runtime-storage
-      RUNTIME_HOST_WORKSPACE_ROOT: ${FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT:?set FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT to an absolute workspace path}
+      RUNTIME_HOST_WORKSPACE_ROOT: ${TALOS_RUNTIME_HOST_WORKSPACE_ROOT:-${FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT:?set FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT to an absolute workspace path}}
       # Optional host Maven root. When set, it must include Repository and
       # conf/settings.xml and is re-mounted read-only into dynamic Runtimes.
       MAVEN_SHARED_HOST_ROOT: ${MAVEN_SHARED_HOST_ROOT:-}
@@ -168,7 +171,7 @@ services:
       TERMINAL_ENVIRONMENT_BACKEND: docker
       TERMINAL_ENVIRONMENT_SETUP_IMAGE: ${TERMINAL_ENVIRONMENT_SETUP_IMAGE:-flowweave-openhands-runtime:1}
       OPENHANDS_RUNTIME_BUILDER_IMAGE: ${OPENHANDS_RUNTIME_BUILDER_IMAGE:-flowweave-openhands-runtime:1}
-      AGENT_WORKSPACE_RUNTIME_MEMORY: ${AGENT_WORKSPACE_RUNTIME_MEMORY:-4g}
+      AGENT_WORKSPACE_RUNTIME_MEMORY: ${AGENT_WORKSPACE_RUNTIME_MEMORY:-6g}
       AGENT_WORKSPACE_RUNTIME_CPUS: ${AGENT_WORKSPACE_RUNTIME_CPUS:-3.0}
       SANDBOX_MANAGER_SCOPE: ${SANDBOX_MANAGER_SCOPE:-flowweave-local}
       SANDBOX_ORPHAN_GRACE_SECONDS: ${SANDBOX_ORPHAN_GRACE_SECONDS:-300}
@@ -195,7 +198,7 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - type: bind
-        source: ${FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT:?set FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT to an absolute workspace path}
+        source: ${TALOS_RUNTIME_HOST_WORKSPACE_ROOT:-${FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT:?set FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT to an absolute workspace path}}
         target: /runtime-storage
         read_only: true
       # Keep this path identical inside the Provider so it validates the
@@ -221,30 +224,39 @@ services:
     user: "10001:10001"
     init: true
     cpus: "2.0"
-    mem_limit: 2g
+    mem_limit: 2560m
     pids_limit: 256
-    command: ["uvicorn", "flowweave.bootstrap.api:create_app", "--host", "0.0.0.0", "--port", "8080", "--factory", "--workers", "4"]
+    command: ["uvicorn", "talos.bootstrap.api:create_app", "--host", "0.0.0.0", "--port", "8080", "--factory", "--workers", "4"]
     environment:
       <<: [*platform-env, *docker-client-env]
       # 4 workers × (4 async + 2 hydration + 1 message + 5 other interactive +
-      # 1 history + 1 control) = 56. Hydration and message dispatch are carved
+      # 2 history + 1 control) = 60. Hydration and message dispatch are carved
       # from the eight-slot blocking budget, not extra PostgreSQL connections.
       POOL_SIZE: ${API_POOL_SIZE:-4}
       POOL_MAX_OVERFLOW: 0
       DATABASE_POOL_TIMEOUT_SECONDS: 2
       BLOCKING_POOL_SIZE: ${API_BLOCKING_POOL_SIZE:-8}
-      HISTORY_READ_POOL_SIZE: ${API_HISTORY_READ_POOL_SIZE:-1}
+      # Historical pages remain best-effort, but one slot per Uvicorn worker
+      # serializes unrelated browser prefetches behind a slow Agent Runtime
+      # read. Two slots remain within compose_capacity_check's PostgreSQL
+      # reserve and do not share the interactive hydration/message lanes.
+      HISTORY_READ_POOL_SIZE: ${API_HISTORY_READ_POOL_SIZE:-2}
       BLOCKING_POOL_TIMEOUT_SECONDS: 2
+      # The control-plane API is the authenticated gateway for user-initiated
+      # memory inspection. Browsers and OpenHands runtimes never receive this
+      # internal endpoint or credential.
+      HINDSIGHT_API_URL: ${HINDSIGHT_API_URL:-}
+      HINDSIGHT_API_KEY: ${HINDSIGHT_API_KEY:-}
       DOCKER_CONTROLLER_API_KEY: ${DOCKER_CONTROLLER_API_KEY:?set a random API controller key with at least 32 characters}
     labels:
       flowweave.runtime-client: "true"
       flowweave.runtime-client-role: "api"
       flowweave.manager-scope: "${SANDBOX_MANAGER_SCOPE:-flowweave-local}"
-    ports: ["${FLOWWEAVE_BIND_ADDRESS:-127.0.0.1}:8080:8080"]
+    ports: ["${TALOS_BIND_ADDRESS:-${FLOWWEAVE_BIND_ADDRESS:-127.0.0.1}}:8080:8080"]
     volumes:
       - artifacts:/data/artifacts
       - type: bind
-        source: ${FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT:?set FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT to an absolute workspace path}
+        source: ${TALOS_RUNTIME_HOST_WORKSPACE_ROOT:-${FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT:?set FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT to an absolute workspace path}}
         target: /data/workspaces
     depends_on:
       migration: { condition: service_completed_successfully }
@@ -270,7 +282,7 @@ services:
     cpus: "2.0"
     mem_limit: 1536m
     pids_limit: 256
-    command: ["uvicorn", "flowweave.bootstrap.api:create_app", "--host", "0.0.0.0", "--port", "8080", "--factory", "--workers", "4"]
+    command: ["uvicorn", "talos.bootstrap.api:create_app", "--host", "0.0.0.0", "--port", "8080", "--factory", "--workers", "4"]
     environment:
       <<: [*platform-env, *docker-client-env]
       # 4 workers × (2 async + 1 interactive + 1 history + 1 control) = 20.
@@ -289,7 +301,7 @@ services:
     volumes:
       - artifacts:/data/artifacts
       - type: bind
-        source: ${FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT:?set FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT to an absolute workspace path}
+        source: ${TALOS_RUNTIME_HOST_WORKSPACE_ROOT:-${FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT:?set FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT to an absolute workspace path}}
         target: /data/workspaces
     depends_on:
       migration: { condition: service_completed_successfully }
@@ -312,9 +324,16 @@ services:
     cpus: "2.0"
     mem_limit: 2g
     pids_limit: 256
-    command: ["python", "-m", "flowweave.bootstrap.worker"]
+    command: ["python", "-m", "talos.bootstrap.worker"]
     environment:
       <<: [*platform-env, *docker-client-env]
+      # Hindsight is internal to the control plane.  Only the Worker receives
+      # its endpoint and credential; API, stream-api, browsers and OpenHands
+      # runtimes never receive access to the memory service.
+      HINDSIGHT_API_URL: ${HINDSIGHT_API_URL:-}
+      HINDSIGHT_API_KEY: ${HINDSIGHT_API_KEY:-}
+      HINDSIGHT_SYNC_SECONDS: ${HINDSIGHT_SYNC_SECONDS:-60}
+      HINDSIGHT_SYNC_BATCH_SIZE: ${HINDSIGHT_SYNC_BATCH_SIZE:-5}
       # One Worker process: 4 async + 4 control/read + 1 poll + 1 history
       # + 1 recovery control = 12. API + stream-api + worker steady state is
       # 88 connections, leaving the configured 20-connection PostgreSQL
@@ -335,7 +354,7 @@ services:
     volumes:
       - artifacts:/data/artifacts
       - type: bind
-        source: ${FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT:?set FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT to an absolute workspace path}
+        source: ${TALOS_RUNTIME_HOST_WORKSPACE_ROOT:-${FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT:?set FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT to an absolute workspace path}}
         target: /data/workspaces
     depends_on:
       migration: { condition: service_completed_successfully }
@@ -345,6 +364,33 @@ services:
     networks:
       - default
       - docker-control
+
+  # Long-term-memory index. It has no published host port: only the Worker
+  # reaches it through the Compose control network at http://hindsight:8888.
+  # The profile prevents an unconfigured fresh stack from starting it.
+  hindsight:
+    image: ${HINDSIGHT_IMAGE:-images.hindsight.ai/hindsight:latest}
+    profiles: ["hindsight"]
+    init: true
+    cpus: "2.0"
+    mem_limit: 4g
+    environment:
+      HINDSIGHT_API_LLM_PROVIDER: ${HINDSIGHT_API_LLM_PROVIDER:-openai}
+      HINDSIGHT_API_LLM_API_KEY: ${HINDSIGHT_API_LLM_API_KEY:-}
+      HINDSIGHT_API_LLM_MODEL: ${HINDSIGHT_API_LLM_MODEL:-}
+      HINDSIGHT_API_LLM_BASE_URL: ${HINDSIGHT_API_LLM_BASE_URL:-}
+      # Keep embeddings local and multilingual. This is independent from the
+      # LLM used for retain/consolidation and avoids a second provider key.
+      HINDSIGHT_API_EMBEDDINGS_PROVIDER: ${HINDSIGHT_API_EMBEDDINGS_PROVIDER:-local}
+      HINDSIGHT_API_EMBEDDINGS_LOCAL_MODEL: ${HINDSIGHT_API_EMBEDDINGS_LOCAL_MODEL:-hindsight-ai/hs-embed-1}
+      HINDSIGHT_API_EMBEDDINGS_LOCAL_FORCE_CPU: ${HINDSIGHT_API_EMBEDDINGS_LOCAL_FORCE_CPU:-true}
+      HINDSIGHT_API_EMBEDDINGS_LOCAL_MAX_CONCURRENT: ${HINDSIGHT_API_EMBEDDINGS_LOCAL_MAX_CONCURRENT:-1}
+      HINDSIGHT_API_WORKER_ID: ${HINDSIGHT_API_WORKER_ID:-flowweave-hindsight-1}
+    volumes:
+      - hindsight-data:/home/hindsight/.pg0
+    restart: unless-stopped
+    networks:
+      - default
 
   dependency-builder-image:
     image: flowweave-dependency-builder:1
@@ -418,6 +464,11 @@ services:
       ADMIN_METRICS_SAMPLE_INTERVAL_SECONDS: ${ADMIN_METRICS_SAMPLE_INTERVAL_SECONDS:-30}
       ADMIN_METRICS_RETENTION_DAYS: ${ADMIN_METRICS_RETENTION_DAYS:-14}
       ADMIN_METRICS_REQUEST_TIMEOUT_SECONDS: ${ADMIN_METRICS_REQUEST_TIMEOUT_SECONDS:-5}
+      ADMIN_ALERT_FEISHU_WEBHOOK: ${ADMIN_ALERT_FEISHU_WEBHOOK:-}
+      ADMIN_ALERT_CPU_PERCENT_THRESHOLD: ${ADMIN_ALERT_CPU_PERCENT_THRESHOLD:-90}
+      ADMIN_ALERT_MEMORY_PERCENT_THRESHOLD: ${ADMIN_ALERT_MEMORY_PERCENT_THRESHOLD:-90}
+      ADMIN_ALERT_CONSECUTIVE_SAMPLES: ${ADMIN_ALERT_CONSECUTIVE_SAMPLES:-3}
+      AGENT_WORKSPACE_RUNTIME_MEMORY: ${AGENT_WORKSPACE_RUNTIME_MEMORY:-4g}
     depends_on:
       postgres: { condition: service_healthy }
       runtime-provider: { condition: service_healthy }
@@ -438,12 +489,17 @@ services:
       - default
 
   web:
-    build: { context: .., dockerfile: apps/web/Dockerfile }
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+      args:
+        VITE_BASE_PATH: ${VITE_BASE_PATH:-/}
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-}
     init: true
     cpus: "0.5"
     mem_limit: 256m
     pids_limit: 64
-    ports: ["${FLOWWEAVE_BIND_ADDRESS:-127.0.0.1}:5173:80"]
+    ports: ["${TALOS_BIND_ADDRESS:-${FLOWWEAVE_BIND_ADDRESS:-127.0.0.1}}:5173:80"]
     depends_on:
       api: { condition: service_healthy }
       admin-api: { condition: service_healthy }
@@ -452,16 +508,17 @@ services:
 volumes:
   postgres-data:
   artifacts:
+  hindsight-data:
 
 networks:
   default:
     name: flowweave_control
     ipam:
       config:
-        - subnet: ${FLOWWEAVE_CONTROL_NETWORK_SUBNET:?set a non-overlapping FlowWeave control subnet}
+        - subnet: ${TALOS_CONTROL_NETWORK_SUBNET:-${FLOWWEAVE_CONTROL_NETWORK_SUBNET:?set a non-overlapping Talos control subnet}}
   docker-control:
     name: flowweave_docker_control
     internal: true
     ipam:
       config:
-        - subnet: ${FLOWWEAVE_DOCKER_CONTROL_NETWORK_SUBNET:?set a non-overlapping FlowWeave Docker-control subnet}
+        - subnet: ${TALOS_DOCKER_CONTROL_NETWORK_SUBNET:-${FLOWWEAVE_DOCKER_CONTROL_NETWORK_SUBNET:?set a non-overlapping Talos Docker-control subnet}}

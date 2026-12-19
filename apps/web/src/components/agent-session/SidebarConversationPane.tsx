@@ -1,16 +1,17 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Clock3, LoaderCircle, MessageSquarePlus, Play, Plus, Quote, Send, Square } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { api, ApiError, randomId, subscribeToAgentWorkspaceStream } from '../../api/client';
+import { agentWorkspaceFileUrl, api, ApiError, randomId, subscribeToAgentWorkspaceStream } from '../../api/client';
 import { SideConversationSurface } from './SideConversationSurface';
 import { useSideConversationHydration } from './useSideConversationHydration';
 import { useSideConversationSubmission } from './useSideConversationSubmission';
 import { FileTypeIcon } from '../FileTypeIcon';
-import type { AgentAttachment, AgentConversationReference } from '../../types';
+import type { AgentAttachment, AgentConversationAnnotation, AgentConversationReference, AgentWorkspaceReference } from '../../types';
 import { AgentComposerInput, type ComposerSuggestion } from './AgentComposerInput';
 import { transferredFiles, type ComposerHandle } from './agentComposerInputUtils';
 import { ComposerModelMenu } from './ComposerModelMenu';
 import { conversationComposerSuggestions, defaultConversationModel } from './conversation-composer';
+import { workspaceMarkdownImagePath } from './workspace-file-links';
 
 interface SidebarConversationPaneProps {
   workspaceId: string;
@@ -32,7 +33,7 @@ export interface SidebarConversationDraft {
 }
 
 function sidebarDraftStorageKey(workspaceId: string, sourceBindingId: string): string {
-  return `flowweave:agent-sidebar-draft:v1:${workspaceId}:${sourceBindingId}`;
+  return `talos:agent-sidebar-draft:v1:${workspaceId}:${sourceBindingId}`;
 }
 
 function readSidebarDraft(workspaceId: string, sourceBindingId: string): SidebarConversationDraft | undefined {
@@ -92,6 +93,15 @@ interface PendingSidebarAttachment {
   state: 'uploading' | 'failed';
 }
 
+interface PendingRewrite {
+  eventId: string;
+  content: string;
+  attachments: AgentAttachment[];
+  references: AgentConversationReference[];
+  workspaceReferences: AgentWorkspaceReference[];
+  annotations: AgentConversationAnnotation[];
+}
+
 export function SidebarConversationPane({ workspaceId, sourceBindingId, sidebarBindingId, initialReference, draft, onDraftChange, onBindingCreated, onOpenConversationReference, onPreviewAttachment }: SidebarConversationPaneProps) {
   const queryClient = useQueryClient();
   const onDraftChangeRef = useRef(onDraftChange);
@@ -129,6 +139,8 @@ export function SidebarConversationPane({ workspaceId, sourceBindingId, sidebarB
   const pendingSubmission = useRef<{ id: string; bindingId?: string; message: string; attachments: AgentAttachment[]; reference?: AgentConversationReference; cancelled: boolean } | undefined>(undefined);
   const [cancelling, setCancelling] = useState(false);
   const [condensing, setCondensing] = useState(false);
+  const [rewriting, setRewriting] = useState(false);
+  const pendingRewrite = useRef<PendingRewrite | undefined>(undefined);
   const [selectedModelKey, setSelectedModelKey] = useState<string>();
   const persistDraft = useCallback((next: SidebarConversationDraft) => {
     const snapshot: SidebarConversationDraft = {
@@ -147,6 +159,10 @@ export function SidebarConversationPane({ workspaceId, sourceBindingId, sidebarB
   const sourceQuery = useQuery({
     queryKey: ['agent-session', 'sidebar-source', workspaceId, sourceBindingId],
     queryFn: () => api.agentConversation(workspaceId, sourceBindingId),
+  });
+  const workspaceDetailsQuery = useQuery({
+    queryKey: ['agent-session', 'workspace-details', workspaceId],
+    queryFn: () => api.agentWorkspaceDetails(workspaceId),
   });
   const providersQuery = useQuery({ queryKey: ['model-providers'], queryFn: api.providers });
   const capabilitiesQuery = useQuery({ queryKey: ['user-configurable-capabilities'], queryFn: api.userConfigurableCapabilities });
@@ -202,12 +218,26 @@ export function SidebarConversationPane({ workspaceId, sourceBindingId, sidebarB
     composerInput.current?.replace(current.message);
     setAttachments(current.attachments);
     setReference(current.reference);
+    attachmentsRef.current = current.attachments;
+    referenceRef.current = current.reference;
     persistDraft({ content: current.message, attachments: current.attachments, reference: current.reference });
   };
   const send = async () => {
     const message = composerInput.current?.value().trim() ?? content.trim();
     if ((!message && !attachments.length) || sending || pendingAttachments.length > 0 || !selectedModel || expired || Boolean(bindingId && (hydrationQuery.loading || !hydrationQuery.data))) return;
     const submissionId = randomId();
+    const annotations: AgentConversationAnnotation[] = reference?.selection ? [{
+      id: randomId(),
+      anchor_kind: 'CONVERSATION_TEXT',
+      anchor: {
+        source_binding_id: reference.source_binding_id,
+        event_id: reference.event_id,
+        quote: reference.content,
+        compact_start: reference.selection.compact_start,
+      },
+      comment: '',
+    }] : [];
+    const references = reference && !reference.selection ? [reference] : [];
     const currentSubmission = { id: submissionId, bindingId, message, attachments, reference, cancelled: false };
     pendingSubmission.current = currentSubmission;
     setSending(true);
@@ -216,12 +246,16 @@ export function SidebarConversationPane({ workspaceId, sourceBindingId, sidebarB
     composerInput.current?.replace('');
     setAttachments([]);
     setReference(undefined);
+    // Refs update synchronously; the delayed draft persist would otherwise
+    // write the submitted reference back from the stale ref value.
+    attachmentsRef.current = [];
+    referenceRef.current = undefined;
     persistDraft({ content: '', attachments: [] });
-    submission.begin(submissionScope, submissionId, { id: submissionId, event_type: 'MESSAGE', payload: { source: 'user', content: message, attachments, conversation_references: reference ? [reference] : [], _flowweave_submission_id: submissionId, _flowweave_projection_state: 'submitting' } });
+    submission.begin(submissionScope, submissionId, { id: submissionId, event_type: 'MESSAGE', payload: { source: 'user', content: message, attachments, conversation_references: references, collaboration_annotations: annotations, _flowweave_submission_id: submissionId, _flowweave_projection_state: 'submitting' } });
     try {
       if (!bindingId) {
         const result = await api.createAgentSidebarConversation(
-          workspaceId, sourceBindingId, draftConversationId, message, attachments, reference ? [reference] : [],
+          workspaceId, sourceBindingId, draftConversationId, message, attachments, references, annotations,
         );
         if (!mounted.current) return;
         submission.acknowledge(submissionScope, submissionId, result.cursor);
@@ -233,7 +267,7 @@ export function SidebarConversationPane({ workspaceId, sourceBindingId, sidebarB
         });
         await invalidate(result.conversation.id);
       } else {
-        const result = await api.sendAgentMessage(workspaceId, bindingId, message, attachments, reference ? [reference] : [], [], [], submissionId);
+        const result = await api.sendAgentMessage(workspaceId, bindingId, message, attachments, references, [], annotations, submissionId);
         submission.acknowledge(submissionScope, submissionId, result.cursor);
         await invalidate(bindingId);
       }
@@ -298,6 +332,58 @@ export function SidebarConversationPane({ workspaceId, sourceBindingId, sidebarB
       setSending(false);
     }
   };
+  const runRewrite = useCallback(async (request: NonNullable<typeof pendingRewrite.current>) => {
+    if (!bindingId) return;
+    setRewriting(true);
+    setError(undefined);
+    try {
+      await api.rerunAgentMessage(
+        workspaceId, bindingId, request.eventId, request.content,
+        request.attachments, request.references, request.workspaceReferences, request.annotations,
+      );
+      await invalidate(bindingId);
+    } catch (reason) {
+      if (reason instanceof ApiError && reason.code === 'AGENT_SIDEBAR_CONVERSATION_EXPIRED') markExpired();
+      setError(reason instanceof Error ? reason.message : '重新思考失败');
+    } finally {
+      setRewriting(false);
+    }
+  }, [bindingId, workspaceId]);
+  const requestRewrite = useCallback(async (eventId: string, nextContent: string) => {
+    if (!bindingId || expired || rewriting || !nextContent.trim()) return;
+    const original = events.find(event => event.id === eventId);
+    const request = {
+      eventId,
+      content: nextContent,
+      attachments: original?.payload.attachments ?? [],
+      references: original?.payload.conversation_references ?? [],
+      workspaceReferences: original?.payload.workspace_references ?? [],
+      annotations: original?.payload.collaboration_annotations ?? [],
+    };
+    // The rewrite route only accepts an idle or paused conversation. Pause a
+    // running turn first and replay the request once readiness allows input.
+    if (running) {
+      pendingRewrite.current = request;
+      setRewriting(true);
+      try {
+        await api.interruptAgentConversation(workspaceId, bindingId);
+      } catch (reason) {
+        pendingRewrite.current = undefined;
+        setRewriting(false);
+        if (reason instanceof ApiError && reason.code === 'AGENT_SIDEBAR_CONVERSATION_EXPIRED') markExpired();
+        setError(reason instanceof Error ? reason.message : '暂停当前回复失败');
+      }
+      return;
+    }
+    void runRewrite(request);
+  }, [bindingId, events, expired, rewriting, running, runRewrite, workspaceId]);
+  useEffect(() => {
+    const request = pendingRewrite.current;
+    // Replay the suspended rewrite once the interrupted turn accepts input.
+    if (!request || !readiness?.ready || running) return;
+    pendingRewrite.current = undefined;
+    void runRewrite(request);
+  }, [readiness?.ready, running, runRewrite]);
   const upload = async (request: PendingSidebarAttachment) => {
     if (expired || sending) return;
     setError(undefined);
@@ -359,6 +445,16 @@ export function SidebarConversationPane({ workspaceId, sourceBindingId, sidebarB
   const provider = connectedProviders.find(item => item.id === currentModel?.providerId);
   const availableModels = provider?.models.filter(item => item.enabled) ?? [];
   const efforts = availableModels.find(item => item.model_name === currentModel?.modelName)?.supported_reasoning_efforts ?? [];
+  // The sidebar shares the workspace root with its source conversation; its
+  // relative Markdown image paths resolve against the authoritative root.
+  const sidebarWorkingDirectory = sourceQuery.data?.working_directory
+    ?? workspaceDetailsQuery.data?.working_directory
+    ?? undefined;
+  const sidebarFileUrl = useCallback((path: string) => agentWorkspaceFileUrl(workspaceId, path, {
+    ...(bindingId ? { bindingId } : {}),
+    includeHidden: true,
+    download: false,
+  }), [bindingId, workspaceId]);
   const composerSuggestions = useMemo<ComposerSuggestion[]>(() => [
     ...(bindingId ? [{
       id: 'native:condense', kind: 'NATIVE' as const, token: '/condense', label: '压缩上下文',
@@ -368,8 +464,19 @@ export function SidebarConversationPane({ workspaceId, sourceBindingId, sidebarB
     ...conversationComposerSuggestions(sourceQuery.data?.capabilities, capabilitiesQuery.data ?? []),
   ], [bindingId, canCondense, capabilitiesQuery.data, sourceQuery.data?.capabilities]);
   const composerDisabled = expired || sending || condensing || !currentModel || Boolean(bindingId && (hydrationQuery.loading || !hydrationQuery.data));
-  const composerControl = bindingId && (paused || (running && !content.trim() && !attachments.length))
-    ? { label: running ? '暂停侧边聊天 Agent' : '继续侧边聊天 Agent', action: running ? 'interrupt' as const : 'resume' as const }
+  const composerHasContent = content.trim().length > 0 || attachments.length > 0;
+  // A paused or running native turn still accepts a formal user append, so
+  // typed content switches the primary control from pause/resume to send.
+  const composerControl = bindingId
+    ? running
+      ? composerHasContent
+        ? { label: '发送消息', action: 'send' as const }
+        : { label: '暂停侧边聊天 Agent', action: 'interrupt' as const }
+      : paused
+        ? composerHasContent
+          ? { label: '发送消息', action: 'send' as const }
+          : { label: '继续侧边聊天 Agent', action: 'resume' as const }
+        : undefined
     : undefined;
   const updateDraft = useCallback((_scope: string | undefined, value: string) => {
     setContent(value);
@@ -395,7 +502,27 @@ export function SidebarConversationPane({ workspaceId, sourceBindingId, sidebarB
       events, isGenerating: running || sending, isPaused: paused, conversationScope: bindingId ?? draftConversationId,
       requestSubmitting: sending, condensationPending: condensing,
       onOpenAttachment: attachment => onPreviewAttachment(attachment, bindingId),
+      rewritePending: rewriting,
+      onRewrite: bindingId && !expired ? requestRewrite : undefined,
+      // The sidebar renders the same attachment cards and Markdown images as a
+      // full conversation, so it must resolve their paths through the
+      // binding-scoped file route instead of showing "图片地址无效".
+      attachmentImageUrl: attachment => sidebarFileUrl(attachment.path),
+      workspaceImageUrl: href => {
+        const path = workspaceMarkdownImagePath(href, sidebarWorkingDirectory);
+        return path ? sidebarFileUrl(path) : undefined;
+      },
       onOpenConversationReference, taskControl: hydrationQuery.data?.events.task_control,
+      onLocateAnnotation: ({ anchor_kind, anchor }) => {
+        if (anchor_kind !== 'CONVERSATION_TEXT' || typeof anchor.event_id !== 'string' || typeof anchor.quote !== 'string' || anchor.source_binding_id !== sourceBindingId) return;
+        const compactStart = typeof anchor.compact_start === 'number' ? anchor.compact_start : undefined;
+        onOpenConversationReference({
+          source_binding_id: sourceBindingId,
+          event_id: anchor.event_id,
+          content: anchor.quote,
+          ...(compactStart === undefined ? {} : { selection: { compact_start: compactStart, compact_end: compactStart + anchor.quote.replace(/\s+/g, '').length } }),
+        });
+      },
       monitoring: hydrationQuery.data?.events.monitoring,
       connectionState: hydrationQuery.error ? 'unavailable' : 'connected',
     } : undefined}
@@ -415,7 +542,7 @@ export function SidebarConversationPane({ workspaceId, sourceBindingId, sidebarB
           event.preventDefault();
           files.forEach(startAttachmentUpload);
         }} onDropFiles={files => files.forEach(startAttachmentUpload)} onDropConversationReference={transfer => addConversationReference(transfer)} onSubmit={() => void send()} onDirectSubmit={() => void send()} onNativeAction={action => { if (action === 'CONDENSE') void condense(); }}/>
-        <footer><div className="agent-composer-context"><input ref={attachmentInput} aria-label="上传侧边聊天附件" type="file" multiple hidden onChange={event => { Array.from(event.currentTarget.files ?? []).forEach(startAttachmentUpload); event.currentTarget.value = ''; }}/><button type="button" aria-label="添加附件" disabled={composerDisabled} onClick={() => attachmentInput.current?.click()}><Plus size={17}/></button></div><div className="agent-composer-actions"><ComposerModelMenu providers={connectedProviders} providerId={currentModel?.providerId ?? ''} modelName={currentModel?.modelName ?? ''} models={availableModels} efforts={efforts} effort={currentModel?.reasoningEffort ?? ''} disabled={composerDisabled || pendingAttachments.length > 0} onSelect={(providerId, modelName) => { const model = connectedProviders.find(item => item.id === providerId)?.models.find(item => item.enabled && item.model_name === modelName); if (!model) return; if (bindingId) void updateModel(providerId, modelName, model.default_reasoning_effort ?? null); else setSelectedModelKey(`${providerId}:${modelName}`); }} onEffortChange={effort => { if (bindingId && currentModel) void updateModel(currentModel.providerId, currentModel.modelName, effort || null); }}/><button type="button" className={`agent-send${composerControl?.action === 'resume' ? ' resume' : ''}`} aria-label={sending ? (cancelling ? '正在取消发送' : '取消发送') : composerControl?.label ?? '发送侧边聊天消息'} disabled={sending ? cancelling || expired : composerControl ? expired : (!content.trim() && !attachments.length) || composerDisabled || pendingAttachments.length > 0} onClick={() => { if (sending) void cancelSend(); else if (composerControl) void control(); else void send(); }}>{sending || composerControl?.action === 'interrupt' ? <Square size={10} fill="currentColor"/> : composerControl?.action === 'resume' ? <Play size={12} fill="currentColor"/> : <Send size={16}/>}</button></div></footer>
+        <footer><div className="agent-composer-context"><input ref={attachmentInput} aria-label="上传侧边聊天附件" type="file" multiple hidden onChange={event => { Array.from(event.currentTarget.files ?? []).forEach(startAttachmentUpload); event.currentTarget.value = ''; }}/><button type="button" aria-label="添加附件" disabled={composerDisabled} onClick={() => attachmentInput.current?.click()}><Plus size={17}/></button></div><div className="agent-composer-actions"><ComposerModelMenu providers={connectedProviders} providerId={currentModel?.providerId ?? ''} modelName={currentModel?.modelName ?? ''} models={availableModels} efforts={efforts} effort={currentModel?.reasoningEffort ?? ''} disabled={composerDisabled || pendingAttachments.length > 0} onSelect={(providerId, modelName) => { const model = connectedProviders.find(item => item.id === providerId)?.models.find(item => item.enabled && item.model_name === modelName); if (!model) return; if (bindingId) void updateModel(providerId, modelName, model.default_reasoning_effort ?? null); else setSelectedModelKey(`${providerId}:${modelName}`); }} onEffortChange={effort => { if (bindingId && currentModel) void updateModel(currentModel.providerId, currentModel.modelName, effort || null); }}/><button type="button" className={`agent-send${composerControl?.action === 'resume' ? ' resume' : ''}`} aria-label={sending ? (cancelling ? '正在取消发送' : '取消发送') : composerControl?.label ?? '发送侧边聊天消息'} disabled={sending ? cancelling || expired : composerControl?.action === 'send' ? (!content.trim() && !attachments.length) || composerDisabled || pendingAttachments.length > 0 : composerControl ? expired : (!content.trim() && !attachments.length) || composerDisabled || pendingAttachments.length > 0} onClick={() => { if (sending) void cancelSend(); else if (composerControl?.action === 'interrupt' || composerControl?.action === 'resume') void control(); else void send(); }}>{sending || composerControl?.action === 'interrupt' ? <Square size={10} fill="currentColor"/> : composerControl?.action === 'resume' ? <Play size={12} fill="currentColor"/> : <Send size={16}/>}</button></div></footer>
       </div>
       <div className="agent-sidebar-composer-bottom" aria-hidden="true"/>
     </div>}

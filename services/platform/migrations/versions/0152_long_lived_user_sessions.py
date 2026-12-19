@@ -1,4 +1,4 @@
-"""extend active FlowWeave login sessions to the long-lived policy.
+"""extend active Talos login sessions to the long-lived policy.
 
 Revision ID: 0152_long_lived_user_sessions
 Revises: 0151_stepwise_draft_state

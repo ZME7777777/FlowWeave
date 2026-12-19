@@ -1,12 +1,14 @@
 # FlowRun OpenHands Runtime 重构进度
 
 > 创建日期：2026-08-21
-> 状态：`CHILD CONVERSATIONS COMPLETE`
-> 当前执行切片：`NONE`
-> 下一可执行切片：`NONE`
+> 状态：`FORK LOCAL VERIFIED`
+> 当前执行切片：`TALOS-APPLY`（用户授权部署、账户、客户端与仓库迁移）
+> 下一可执行切片：`TALOS-APPLY`（真实运行环境应用与 npm 发行）
 > 架构设计：`docs/flowrun-openhands-runtime-design.md`
 > Agent 工作台设计：`docs/agent-workbench-technical-design.md`
 > 子会话设计：`docs/agent-child-conversations-design.md`
+
+> 部署状态（2026-12-13）：远端生产环境已下线。本文中有关 SSH、远端发布、受管发布上下文和生产服务器的描述均为历史实施记录，不能作为当前操作指令；后续部署只在 Windows 开发主机按 `docs/deployment.md` 执行。
 
 ## 1. 跟踪边界
 
@@ -16,7 +18,7 @@
 此前的重构决策不能作为本任务已经完成、可以跳过验证或必须保留现有实现的依据。现有源码只作为
 “当前行为”的审计对象；是否保留必须重新按照本设计、固定 OpenHands 源码和真实运行证据判断。
 
-OpenHands `baseline` 是持续合并上游 `main` 后承载 FlowWeave Runtime 扩展的基线分支。当前上游锚点为
+OpenHands `baseline` 是持续合并上游 `main` 后承载 Talos Runtime 扩展的基线分支。当前上游锚点为
 `ce5716a3c0a955a85bb0cc4dcfaa94d5fefcda50`，四个发布包版本均为 `1.58.2`；每个切片的实际 Runtime
 源码身份由对应的固定 `baseline` commit、归档 SHA-256 与 source lock 共同决定。
 此前完成记录中的旧版本号继续表示当时实际验收的历史基线，不做追溯改写。
@@ -33,7 +35,7 @@ OpenHands `baseline` 是持续合并上游 `main` 后承载 FlowWeave Runtime �
   Agent Server generation。
 - 同一 FlowRun 的全部 Conversation 由该 Agent Server 原生管理，不因节点执行或用户新建会话重复启动
   容器。
-- FlowWeave 不保存 Conversation 消息、事件树、HEAD、cursor 或运行状态，只保存
+- Talos 不保存 Conversation 消息、事件树、HEAD、cursor 或运行状态，只保存
   `flow_run_id + runtime_session_id + openhands_conversation_id` 等最小 locator、授权和独立审计事实。
 - Sandbox Controller 收缩为 Runtime Provider，只管理镜像、持久目录、容器、网络、配额、generation、
   健康、替换和删除，不实现 Agent 或 Conversation 功能。
@@ -47,9 +49,9 @@ OpenHands `baseline` 是持续合并上游 `main` 后承载 FlowWeave Runtime �
 2. 任意时刻一个 FlowRun 最多一个 generation 可写 OpenHands Conversation 状态。
 3. replacement 必须恢复原 conversation ID 和正式事件身份，不得创建空会话冒充恢复。
 4. Environment 和 Runtime Image 必须按 digest 冻结，禁止浮动 tag 和隐式默认值。
-5. FlowWeave 不得以提示词、文本约定、私有 JSON、私有 HTTP 或平台执行器模拟 OpenHands 已有能力。
+5. Talos 不得以提示词、文本约定、私有 JSON、私有 HTTP 或平台执行器模拟 OpenHands 已有能力。
 6. 历史数据不能安全转换时保持只读归档或要求显式重跑，不猜测迁移。
-7. 一个 FlowRun 的 Runtime 故障不能影响其他 FlowRun 或 FlowWeave 控制面可用性。
+7. 一个 FlowRun 的 Runtime 故障不能影响其他 FlowRun 或 Talos 控制面可用性。
 8. 产品界面不得使用浏览器原生 `<select>` 控件；需要选择列表时必须使用可访问、可测试且样式受产品控制的自定义菜单/列表框。
 
 ## 4. 当前基线
@@ -59,7 +61,7 @@ OpenHands `baseline` 是持续合并上游 `main` 后承载 FlowWeave Runtime �
 - 当前有 Environment 时，自动执行按 Attempt、人工会话按 Conversation 分配受管容器。
 - 当前无 Environment 时会回退到共享 Agent Server。
 - 当前 Sandbox Controller 直接启动包含 Agent Server 的容器，并把 `/runtime/workspace` 放在 tmpfs。
-- 当前 FlowWeave 自行维护 Conversation、Message、状态机、cursor 和 Sandbox 绑定。
+- 当前 Talos 自行维护 Conversation、Message、状态机、cursor 和 Sandbox 绑定。
 - 当前固定 OpenHands 不支持“中央 Agent Server + 多个纯远程执行 DockerWorkspace”；
   `DockerWorkspace` 启动的远端本身也是完整 Agent Server。
 
@@ -93,9 +95,1322 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 
 ## 6. 任务清单
 
+### TALOS-APPLY 实际环境与客户端改名 — CURRENT
+
+2026-12-19。用户明确授权合并推送、部署、原管理员账户／密码应用、已安装平台 Skills
+和两个 Runtime CLI 同步，以及保留旧镜像。依赖 TALOS-FINAL 已 DONE。
+先通过受保护 Windows／WSL 预检，按真实资源盘点更新；不重写冻结 Skill blob 或环境镜像。
+Runtime CLI 作为已授权环境维护更新，既有容器不进行无谓 replacement；后续 Runtime 构建
+从审核的源码包预装 Talos CLI，旧镜像继续保留。npm 认证恢复由用户完成，不伪造发布成功。
+
+
+### TALOS-FINAL 剩余可实施改名与兼容迁移 — DONE
+
+用户于 2026-12-19 明确授权连续完成全部可实施项，覆盖此前逐片提交后停止的工作节奏。
+依赖 TALOS-01／02A 已 DONE；本项合并原 02B／03 的源码与本地验证、04 的迁移准备及
+05 中当前具备权限的仓库操作。保留冻结 Runtime／持久资源的旧身份和不可变内容；
+实际 WSL 部署仍遵守部署前置要求，npm 发行需有效认证。所有临时产物写入 .tmp。
+完成后统一记录实现、验证及剩余阻塞，不将外部未完成项标为 DONE。
+
+已完成：TALOS 配置字段及旧变量 AliasChoices、WSL 新旧控制键、固定管理员 ID 的
+原位改名／密码轮换／重名冲突与会话撤销；浏览器偏好和 scoped 草稿／history 命名迁移，
+旧格式导入与新格式导出；文档／可编辑 Word 文本／原型及文件名引用更新。
+GitHub 仓库已实际改名为 ZME7777777/talos（ID 不变），origin 与 ls-remote 验证通过。
+本机 tarball 安装 talos CLI，卸载旧 npm 客户端；两类客户端 15 个平台 Skills 改为 talos-*。
+旧中央技能目录留作回退；原开发目录有活动 worktree，不进行破坏路径的在线移动。
+
+验证：Web／管理中心完整构建与 typecheck、CLI 22 项测试、702 项筛选单元测试与
+7 项 Chromium 定向用例通过（含新账户迁移测试、历史 native message 兼容和浏览器存储迁移），
+9 项原跳过。源码／配置解析、import 排序、source lock 同步及 git diff --check 通过。
+Alembic head 仍为 0231；固定 source lock／归档／provenance／契约探针未变。
+Windows／WSL 正式只读预检通过，没有执行部署、重启或 replacement。
+
+未完成／阻塞：npm 认证 E401，未发布 @talos-ai/cli，也未确认 scope 发布权；裸 talos
+名称已被占用。真实管理员及指定密码尚未应用到 WSL，需在真实部署时与新初始化逻辑同步。
+数据库／镜像／Runtime／RLS／持久路径和历史不可变内容保留旧身份，避免资源失联或摘要失真。
+Docker 依赖测试、真实 PostgreSQL 迁移与 Runtime replacement 尚未验收。详见 docs/talos-rename.md。
+用户授权本轮持续完成可实施项，旧逐片停顿的后续任务由本项与 TALOS-APPLY 收敛。
+
+
+
+### TALOS-02A 源码包、构建与启动入口 — DONE
+
+2026-12-19。依赖 TALOS-01 已 DONE；将过大的 TALOS-02 拆为包／入口与配置兼容两片。
+本片只改 Python 包目录、import／动态模块路径、distribution、开发入口及 Node workspace 名称，
+同步 Dockerfile、Compose 启动命令、Makefile、测试与 source lock 同步脚本的源码路径。
+既有数据库／RLS／Cookie／Runtime 正式字段、镜像和持久目录身份不变，固定 OpenHands
+source lock／归档与 provenance 不推进。配置变量留给 TALOS-02B；无数据库迁移或部署。
+GitHub／npm 只读核对命名可用性与当前权限，不执行仓库改名、scope 创建或发行。
+
+验证：三个服务 uv sync --frozen、独立环境模块／发行元数据读取和 wheel 构建通过；
+940 个 Python 文件 AST 解析、全量 import 排序、Web／管理中心 typecheck、
+source lock 同步检查、git diff --check 与 CURRENT 唯一性通过。Alembic 唯一 head 仍为
+0231_response_listener_bot。699 项不依赖不可用环境或已知失败夹具的单元测试通过，
+9 项原有跳过；管理服务 10 项测试通过，独立于全局数据库 autouse 夹具执行的 Python CLI
+7 项测试通过。启动与兼容 facade 架构用例 3 项通过。
+
+边界：首轮完整 unit_tests 为 737 passed／9 skipped／7 failed／16 errors。
+其中 4 项迁移测试需要本机不可用的 Docker；Git 测试受全局 commit-msg 钩子阻止，
+仅在临时测试子进程禁用该外部钩子后全部通过，未修改用户 Git 配置。
+子会话交互 1 项失败、模型用量夹具 4 项错误，以及领域层 usage_query 引用 Pydantic 的
+1 项架构失败，均在未修改的 87cc5723 基线独立复现。常规 CLI 测试入口触发仓库级数据库
+夹具而受 Docker 缺失阻塞，已用相同测试内容在 .tmp 隔离执行验证；不声称数据库迁移通过。
+固定 source lock／归档／provenance／契约探针内容未改，未部署或替换 Runtime。
+
+GitHub 原仓库管理员权限可用、ZME7777777/talos 查询 404；npm 裸 talos 已有 1.0.1，
+原 CLI 为 @flowweave-ai/cli@0.9.0，拟用 @talos-ai/cli 查询 404，scope 发布权未确认。
+后续部署必须同步受保护 Compose 中的 Python 启动模块名，回退时与旧镜像一起回退；
+对应关系见 docs/talos-rename.md。没有执行远端仓库改名、npm 发布、账户或持久数据迁移。
+
+
+### TALOS-01 产品展示、CLI 与 Skills 命名 — DONE
+
+2026-12-19。用户要求将平台改名为 Talos，并调整平台登录账户、CLI、Skills 与仓库名称。
+仓库中无其他 CURRENT；以 29da6ee4 为实现基线，Alembic 唯一 head 为 0231_response_listener_bot。
+本片范围为 Web／管理中心品牌、当前产品介绍、Node.js CLI 的 talos 入口和 talos-* Skills，
+并形成后续迁移清单。保留既有协议、数据库标识、持久目录、镜像与部署前缀，避免将品牌替换
+误作现有数据或固定 OpenHands Runtime 迁移。CLI 新配置目录为 talos，旧配置显式迁移后重新登录。
+无数据库迁移，不部署，不改远端仓库或本机其他已安装 Skills。本片完成提交后停止。
+
+验证：Web 与管理中心 typecheck 通过；CLI 22 项测试、Node 语法检查与 npm pack 通过，
+16 个 Skill（含独立 HQ Skill）的名称／目录与相对前置链接核对通过。4 项真实 Chromium
+定向用例通过：Talos 登录／导航／标题／favicon／退出、设置退出后隔离、LDAP 组织树、
+agent-conversation-schedules 的新工作区浏览器入口。8 个受影响 Python 文件 AST 解析通过，
+git diff --check 与 CURRENT 唯一性检查通过，Alembic head 保持 0231。
+
+边界：原有账户切换、无权限入口、临时标签和平台 Git 设置 4 项较宽 E2E 用例因旧导航／
+展开状态假设失败，均已在未修改的 29da6ee4 基线独立复现；未借本片修改相关业务行为。
+Web 定向 ESLint 的 4 项 unused 错误与 5 项警告同样在该基线复现，数量和位置一致；
+管理中心定向 ESLint 通过。未运行真实数据库迁移、服务端行为或 Runtime 门禁；未部署、
+未修改线上账户、远端仓库、npm registry 或全局安装的 Skills。详见 docs/talos-rename.md。
+
+后续拆分（依赖按顺序）：
+
+- TALOS-02 — 拆分为 TALOS-02A／02B：包与入口先迁移，配置兼容单独验收。
+- TALOS-02A — DONE，依赖 TALOS-01：源码包、distribution、imports、构建与启动入口。
+- TALOS-02B — DONE（由 TALOS-FINAL 合并验收）：配置变量与进程内部命名兼容迁移。
+- TALOS-03 — DONE（源码与本地回归由 TALOS-FINAL 完成）；真实账户应用纳入 TALOS-APPLY。
+- TALOS-04 — BLOCKED／待应用：实际 WSL 部署和 Runtime／持久身份迁移纳入 TALOS-APPLY。
+- TALOS-05 — PARTIAL：GitHub／文档／本机 Skills 完成，npm 发行受 E401 阻塞。
+
+
+### TERMINAL-UX-01 终端原生选区与复制反馈 — DONE
+
+用户要求优化环境终端拖选、双击／三击选择，并在复制成功后自动取消选中。本片仅修改 Web
+终端交互，复用 xterm 正式强制选择修饰键和原生选区，不改变 tmux、PTY 或 Runtime 生命周期。
+环境配置、Agent 工作区与 FlowRun 终端共用交互实现；Command／Ctrl+C 有选区时复制，
+无选区 Ctrl+C 仍中断命令。成功复制才清除同一代选区，失败保留，新选区不受迟到复制影响。
+依赖现有三处 xterm 终端与 tmux 选区修复均已落地，无其他未闭环 CURRENT。本片无迁移。
+
+验证：9 项独立定向 Playwright 场景通过，覆盖三处终端的 Mac／Windows 平台路径、
+正反拖选、中文／跨行、双击选词与扩选、三击选行、原生复制、HTTP 剪贴板降级、失败保留、
+迟到成功不清除新选区、Ctrl+C 中断、右键菜单以及原发布／隐藏连接行为。Windows 复制换行
+保持 xterm 原有 CRLF 语义。平台路径由 Chromium 模拟 navigator.platform，不代表真实 Windows
+桌面或 Safari 验收。Web typecheck 与受影响 ESLint 通过；AgentSessionWorkbench 保留 HEAD
+已存在的 workingDirectory／bootstrap 两项 Hook 警告，零新增警告。diff 与 CURRENT 唯一性
+检查通过，Alembic 唯一 head 为 0223_response_tool_grants。未部署，无本片后续实现切片。
+
+### ENV-PUBLISH-01 发布基线一致性与原配置恢复 — DONE
+
+依赖服务器固定提交 05bede98 和已发布 baseline c281b6b00；用户明确要求修复发布且保留原配置容器与认证。
+从服务器提交隔离修复，不合入另一个工作树尚未部署的响应空间实现。source lock 统一驱动平台身份、
+探针、Dockerfile 与 provenance，新增同步／检查入口、CI 与两类镜像构建门禁。发布在导出配置容器前
+核对 Provider 固定资产和实际 builder 四包／源码／归档；确定性版本／契约错误停止自动重试并显示安全错误。
+修复新镜像 provenance source_ref 为实际 source_commit，登记已通过实际镜像探针的 c281b6b00 V5 兼容身份；
+历史 V4／V5 冻结记录继续按自身 manifest 验证，不改写既有 Run 或 replacement Agent Runtime。
+
+验证：34 项版本／发布／历史兼容回归与 10 项 Worker 独立测试通过；受影响 Runtime adapter Pyright
+0 错误，source lock 同步检查通过。本机无 Docker，数据库夹具集成测试未执行；扩大执行时发现既有
+环境／终端用例 mock 与当前实现不同，未将其作为本切片通过证据。固定服务器实际 5.56GB 镜像在
+c281b6b00 身份下完整 contract_check 通过。服务器发布和原会话恢复验收待补记。恢复过程中发现治理镜像无默认 CMD，临时 provenance
+容器必须显式指定 sh 命令；ENV-PUBLISH-01B 补齐此创建契约及回归。
+ENV-PUBLISH-01C 在 commit 时清除临时容器命令和 entrypoint，保留正式 Runtime 的启动协议。
+ENV-PUBLISH-01D 在 Setup／Runtime 正式启动命令中显式清空继承 entrypoint，兼容已冻结历史镜像。
+
+### RESP-01 响应空间核心业务表与用户隔离 — DONE
+
+用户于 2026-12-18 确认 CAP-SNAP-05 已验收关闭，并要求开始响应空间后台实现。本切片只建立响应空间第一阶段的持久化模型与迁移，不实现 API、飞书接入或调度行为。
+
+表范围：`response_spaces`（空间、分诊/处理配置快照和调度基础设置）；`response_triggers`（飞书群 ID、机器人 Webhook Secret 引用、正文正则及启停）；`response_events`（来源事件原文引用/标准化内容、触发器来源、去重键、过滤/分诊状态）；`response_issues`（空间问题、状态、证据/关注版本、唯一处理会话 Binding 投影）；`response_issue_events`（事件到问题的追加关联）；`response_issue_evidence`（不可变版本证据链）；`response_triage_sessions`（按业务日期分组、日期内可有多个正式 Agent Conversation Binding）；`response_triage_batches`（固定事件批次、串行领取状态及租约代次）。所有用户业务表按 owner 与 response_space_id 隔离，并建立复合唯一键/外键阻止跨空间关联；PostgreSQL RLS 与 `_USER_ISOLATED_TABLES` 同步维护。
+
+实现 9 张核心表，追加 response_triage_batch_events 显式固化批次成员和事件领取唯一性；补齐 issue 单主 Binding、triage Binding 唯一性、触发器/事件/证据/批次成员的空间复合外键；Alembic env 显式导入模块 ORM 以纳入迁移元数据，shared.models 保持既有兼容导出边界。
+
+验证：Python `py_compile`、Ruff、格式检查、迁移/model AST 解析、`git diff --check`、唯一 CURRENT 检查通过；项目虚拟环境元数据核对确认 9 张表均注册且进入用户隔离集合。按切片规则未运行迁移实跑、业务测试、完整构建或部署。下一切片 RESP-02：触发器 CRUD、正则规则校验与 Secret 引用。
+
+### RESP-02 触发器管理与规则配置 — DONE
+
+实现响应空间内飞书触发器的新增、编辑、启停、删除/引用约束；字段限定名称、群 ID、Webhook Secret Reference 和消息正文正则。保存前验证正则语法和长度；不接入飞书事件消费。依赖 RESP-01。
+
+实现：新增空间内触发器列表/创建/更新/启停/删除及消息正则样例测试 API。所有查询同时限制当前用户与 space_id；正则长度上限 1000、样例输入上限 10000 并验证语法；空规则表示全量匹配。字段仅名称、飞书群 ID、Webhook Secret Reference、消息规则；不接收/回显 Webhook 明文。已有事件引用的触发器拒绝删除（409），可停用保留历史来源。同名触发器冲突返回 409。
+
+验证：受影响 Python `py_compile`、Ruff 与格式、`git diff --check` 和唯一 CURRENT 检查通过。依照 RESP-02 切片规则未运行业务测试、迁移实跑或部署。下一切片 RESP-03：接入事件持久化与触发器规则过滤。
+
+### RESP-03 内部事件接入持久化与触发器过滤 — DONE
+
+依赖 RESP-01/RESP-02。实现当前用户认证的内部 intake 路由：空间锁串行去重、按来源消息/修订构建哈希唯一键、按启用群触发器过滤，保存原始载荷 Artifact Store 引用与 SHA-256。暂停空间仍收事件，归档空间拒绝；未匹配事件不进入分诊。正则独立进程有界执行，正文超限显式拒绝，保留正则空白语义。当前未实现公开飞书回调验签、challenge 或长连接，因此不表示正式群订阅已完成。
+
+验证：受影响 Python 编译、Ruff、格式与 diff 检查通过；未实跑数据库、业务和 Runtime 测试。下一 RESP-04 完成空间/配置与 Secret 引用管理，再实施正式飞书接入适配、分诊、问题处理及最终端到端验收。
+
+### RESP-04A 空间创建与列表 — DONE
+
+依赖 RESP-01–03。已实现当前用户空间列表与创建接口，新空间默认暂停。仅语法、Ruff 和 diff 验证；数据库并发同名创建与集成测试尚待完整验收。
+
+### RESP-04B1 空间详情与乐观锁更新 — DONE
+
+实现空间详情、名称/状态更新与 expected_row_version 行锁校验；缺少分诊/处理配置时拒绝启用。Python 编译、定向 Ruff 和 diff 检查通过，未实跑数据库或部署。用户已授权使用指定测试群和机器人发测试消息，敏感地址不写入本文。
+
+### RESP-04B2 Agent 配置校验与保存 — DONE
+
+实现分诊/处理配置独立 GET/PUT、空间行锁/expected_row_version、配置版本递增；验证当前用户供应商、启用模型、思考程度与认证归属，能力必须为可解析发布版本且禁止平台内置项，保存 version/digest 引用。空间启用时重新校验两份配置。Python 编译、定向 Ruff、格式和 diff 检查通过；尚未运行业务测试或数据库实跑，不代表完整冻结 Runtime Manifest 验收通过。
+
+### RESP-04B3 Webhook Secret 生命周期 — DONE
+
+已实现 response_webhook_secrets 专属用户/空间隔离表与 0221 迁移，复用 encrypt_secret；新增写入、乐观锁轮换和引用保护删除接口，SecretStr 请求只返回 ID/配置状态/版本。触发器引用执行同用户同空间校验，并以复合外键保护。迁移对旧非空不可信引用拒绝执行，不覆盖历史值；非空 Secret 表拒绝降级丢失凭据。Python 编译、定向 Ruff、格式和 diff 检查通过；数据库迁移/加密往返/并发与授权测试待 RESP-09，未部署，未保存真实验收凭据。
+
+### RESP-05A 飞书事件验签与文本解析适配器 — DONE
+
+实现独立基础设施适配器：原始请求签名比较、五分钟时间窗、AES-CBC 加密信封解码、token/app_id 校验、地址验证 challenge 检查及群文本消息解析。暂不处理富文本/卡片，不注册公网路由，不声称真实群订阅已接通。Python 编译、Ruff 与格式检查通过，尚未用官方签名/加密样本执行契约验证。
+
+### RESP-05B1 飞书连接加密配置 — DONE
+
+实现每空间一份飞书事件连接、0222 迁移及用户隔离注册；应用 ID 校验，Verification Token/Encrypt Key 加密保存，GET 仅返回状态/版本/回调路径，PUT 使用行锁与乐观锁。Python 编译、Ruff、格式及 diff 检查通过；未执行迁移/业务测试/真实配置，回调路径尚未注册。
+
+### RESP-05B2 验签回调与空间路由 — DONE
+
+新增严格 UUID/POST 公共回调白名单、连接范围限流、256KB 请求上限；短事务只按 callback_id 读取连接凭据并验签，之后独立用户事务入池；challenge 与不支持事件有正式响应。合成协议契约测试 6 passed，覆盖签名、Token/App ID、过期、AES 加密信封、challenge 与卡片跳过；Ruff/编译/diff 通过。尚未以官方真实样本、真实应用凭据或网络回调验证，未部署。
+
+### RESP-06A 串行分诊批次领取 — DONE
+
+实现空间行锁下批次准备：30项/5秒综合门槛，最多50项及64KB内容预算，已有待发/运行/重试批次不重领；事件成员固化并标记CLAIMED。北京时间日期切换仅在无活动批次时封存旧分诊段，保留日期内多段可能。Python编译/Ruff/diff通过；尚未接Worker，不证明并发数据库行为或原生会话生命周期验证通过。
+
+### RESP-07A 问题与追加证据 API — DONE
+
+依赖 RESP-01–05。作为分诊执行的前置业务工具基础，实现当前用户空间问题列表/创建、按版本分页证据、来源事件关联、乐观锁追加和原始载荷校验读取；不启动处理会话。已实现分页问题列表、问题创建/详情、同空间来源事件追加、证据版本/关注版本递增与原始载荷哈希校验读取；Python编译/Ruff/diff通过，未做真实数据库验证。
+
+### RESP-06B1 Worker 队列扫描 — DONE
+
+依赖 RESP-06A。接入既有Worker启动恢复及周期扫描；有界候选空间、SKIP LOCKED、每空间savepoint隔离错误。仅准备批次，不创建原生会话。受影响Python编译、Ruff/diff通过；未运行真实Worker或数据库并发测试。
+
+### RESP-06C 分诊记录与批次上下文读取 — DONE
+
+有界分页查询日期分组会话记录与批次固定成员。当前仅用户认证API，不作为Agent授权替代；Agent工具需独立Binding/批次grant。Python编译、Ruff/diff通过，未做真实数据库验证。
+
+### RESP-SCHEMA-01 分诊会话复合外键修复 — DONE
+
+补齐 0220 创建分诊会话时 owner/space/id 复合唯一键，防止创建批次外键时 PostgreSQL 拒绝迁移。迁移与 ORM 模型同步修正；Python/Ruff及响应表复合外键静态检查通过，尚未实跑迁移。
+
+### RESP-06D 原生工具授权存储 — DONE
+
+新增按空间/批次授权表，冻结Binding、Runtime、目录版本、能力版本/digest/manifest、租约代次及有界有效期。注册平台内置响应分诊MCP，禁止普通能力候选选用。仅存储，不表示工具身份校验/运行时装配完成。Python/Ruff/diff与复合外键静态检查通过，未实跑迁移。
+
+### RESP-06E 原生工具令牌校验 — DONE
+
+工具校验所有者/空间/批次/分诊会话/Binding、Runtime和目录身份、冻结能力版本digest、fencing与过期/撤销。暂不发放授权，不注册公网MCP。Python编译/Ruff/diff通过；需要后续真实DB测试验证撤销与竞态。
+
+### RESP-06F 原生分诊只读 MCP — DONE
+
+通过原生 MCP 协议提供 assignment、固定batch、同空间issue/evidence/original事件读取。每次调用使用正式grant重新校验；没有grant不能探测目录或调用工具。尚未实现变更工具、注册装配及派发。Python编译、Ruff/diff通过，未真实MCP握手或DB授权测试。
+
+### RESP-06G 分诊决策 MCP — DONE
+
+当前批次内事件才能提交忽略/创建问题/关联问题；幂等复用已决定事件，平台核对全批成员后才完成业务批次。不改变OpenHands执行状态。批次完成撤销当前grant，原生执行终态检查仍须派发器完成；Python/Ruff/diff通过，未数据库并发测试。
+
+### RESP-06H 批次完成后的原生执行门禁 — DONE
+
+业务批次完成不代表原生会话停止；有ACTIVE分诊会话时拒绝领取下一批，等待派发器依据正式readiness收口，防止连续批次打断仍运行的Agent。定向测试发现ORM两项独立Index未关联表，改为显式table列绑定；12项令牌/索引/飞书协议测试通过，Ruff/diff通过。
+
+### RESP-06I 原生分诊MCP创建装配 — DONE
+
+复用平台MCP注册、能力快照物化和原生system_secrets创建路径，冻结版本/digest/blob/hash与manifest；独立grant只经正式bootstrap参数装配。尚未实现Worker派发与既有会话续批授权轮换。Python编译/Ruff/diff通过；未真实Runtime创建/恢复探针，不能作为运行验收。
+
+### RESP-07B 事件池分页投影 — DONE
+
+空间内来源触发器、规则版本、分诊状态与决策查询，稳定received_at/id游标分页，拒绝跨空间游标，不返回存储地址。Python编译/Ruff/diff通过，未DB集成测试。
+
+### RESP-RUNTIME-01 共享响应 Runtime 受管分配 — DONE
+
+用户明确接受目录级隔离：响应空间功能共用一个专属受管Runtime，按用户/空间/问题目录组织。只新增固定response-spaces宿主白名单，不允许任意scope/path；保留platform-default历史路径，不自动启动容器。本片尚未实现Environment Version选择、目录与会话宿主授权。6项路径白名单测试通过，Python/Ruff/diff通过；未启动实际Runtime。
+
+### RESP-RUNTIME-02 响应工作目录创建 — DONE
+
+共享响应Runtime下按当前用户根目录/space/issues或triage/record构建路径；UUID白名单、逐级目录/符号链接校验，同路径幂等复用，归档目录拒绝；不暴露任意路径输入。Python编译、Ruff/diff通过，尚未真实文件系统/数据库并发测试。
+
+### RESP-CLI-01 飞书CLI输出解析 — DONE
+
+2026-12-19 已核对用户专用终端环境 READY 发布版本与实际 RUNNING setup 容器，CLI 1.0.84 bot 身份验证通过。实际CLI配置应用不同于先前给出的应用；consume返回 failed_precondition：已有1条远端事件bus连接，未停止未知业务连接。读取实际event schema后实现平铺NDJSON文本解析，使用message_id去重而非event_id，不重复JSON解码正文。新增6项解析测试，与协议/授权/Runtime白名单合计24 passed。这里只完成解析器，不代表受管监听进程、事件入池或端到端已通过。未保存或回显Secret。
+
+### RESP-CLI-02 有界CLI监听进程适配器 — DONE
+
+实现不经Shell的受管执行argv、精确ready标记、双管道消费、有界队列背压、超限/格式错误拒绝和SIGTERM优雅退出；不打印事件正文或stderr身份信息，不读取CLI凭据。仅适配器，尚未接Provider容器执行/Worker单实例租约与持久化投递，不能宣称持续监听可用。Python编译/Ruff/diff通过，进程行为测试待补。
+
+### RESP-CLI-03 CLI事件入池适配 — DONE
+
+将已解析CLI事件交给既有受管Artifact Store/数据库入池服务，空间ID只能由调用方可信绑定提供，不接受事件自带空间；按message_id和update_time分别处理重投及消息修订。新增4项适配测试，与解析合计10 passed；仅应用适配器，尚未接入Provider/Worker监听投递，未真实群验收。
+
+### RESP-CLI-04 监听就绪竞态回归 — DONE
+
+以真实本地子进程验证ready/事件输出、退出排空、缺标记拒绝、投递失败优雅退出与启动非零状态。修复stdout/stderr读取线程反序入队误判：仅等待真实ready事件，不以sleep替代就绪。监听/入池/解析14项测试通过；不等于实际Feishu接收或Provider执行验收。
+
+### RESP-CLI-05 输出解码失败显式收口 — DONE
+
+监听子进程管道发生Unicode/OSError时显式向消费端报告，不再将读取线程异常误判为正常退出。增加非法UTF-8/ready后非法JSON回归，监听/适配/解析合计16 passed。尚未接入Provider持久化监听或真实群验证。
+
+### RESP-CLI-06 取消与启动超时回归 — DONE
+
+新增真实子进程取消和无ready启动超时验证，确认停止后不投递、缺ready不假报在线。CLI监听/入池/解析、飞书验签、令牌和Runtime路径白名单合计36 passed。尚未完成Provider/Worker集成、真实群接收、分诊与调度端到端验收，目标继续保持未完成。
+
+### RESP-CLI-07 监听持久化待投递队列 — DONE
+
+新增CLI收集端私有SQLite WAL/FULL持久化队列，先写入后投递、按明确ACK删除；支持重启重放、幂等source键、冲突保留原内容和分页。3项真实文件测试通过。尚未接监听进程、Provider传输及平台确认，不代表持续收集可靠性验收完成。
+
+### RESP-CLI-08 持久队列确认投递 — DONE
+
+新增持久队列逐条投递/确认循环：成功及明确不支持事件才删除，未知结果/网络失败/无启用触发器保留；重试沿用原消息身份。4项新增测试验证部分失败与重启、配置缺口、明确跳过及模糊响应，CLI相关合计25 passed。尚未接Provider与Worker，不能宣称真实群链路已完成。
+
+### RESP-CLI-09 持久收集周期组合 — DONE
+
+组合监听/队列/投递：重连前先恢复全部待确认页，实时事件先落盘再投递，投递未知则停止消费者保留事件；恢复后沿原消息身份重试，传输event_id/timestamp不影响去重。监听/入池/解析/持久队列共29项回归通过。本片仍为收集端组件，尚未接Provider/Worker、未真实群验收，不宣称主链路完成。
+
+### RESP-CLI-10 已认证CLI事件确认入口 — DONE
+
+新增当前用户认证的空间CLI事件入池API，复用可信空间解析和事务run_sync，提交成功后返回确认，不增加公网免鉴权入口。Python编译/Ruff及入池/确认8项测试通过；尚未连接受管收集器身份，不代表Provider/Worker或真实群验收。
+
+### RESP-CLI-11 固定空间HTTP确认投递 — DONE
+
+新增调用方持有认证客户端的固定CLI入池传输，事件不能指定目的空间；禁止重定向，成功确认必须含同空间与事件ID。5项传输测试与队列/收集周期组合13 passed，Ruff通过。认证客户端配置、Provider/Worker监听部署与真实群验收仍未完成。
+
+### RESP-CLI-12 入队前可信群范围过滤 — DONE
+
+收集周期增加调用方可信群白名单，在持久化前跳过无关群，防止其他群的NO_ENABLED_TRIGGER阻断目标空间投递；空白名单拒绝启动。新增两项回归，收集/HTTP/确认15 passed。白名单必须由受管配置提供；专用收集授权、Provider/Worker集成及真实群验收尚未完成。
+
+### RESP-07C 问题关联原始事件分页 — DONE
+
+新增按问题关联的真实事件分页接口，明确区分问题事件关联与证据版本；仅返回当前关联，按接收时间/ID排序，校验用户与空间，原始载荷继续通过既有独立授权入口读取。Python编译、Ruff及diff检查通过，尚未DB集成验证。
+
+### RESP-RUNTIME-03 响应Runtime镜像独立锁定 — DONE
+
+新增response_workspace_runtime_image独立配置，仅接受固定sha256 digest；首次创建未配置则拒绝，不回退普通Agent镜像；既有响应Runtime继续保留原digest，仅允许正式replacement改变。Python编译/Ruff/diff及6项宿主白名单回归通过。尚未实现Environment Version绑定API与删除引用门禁，未配置服务器或创建实际Runtime。
+
+### RESP-RUNTIME-04 恢复路径保留响应镜像 — DONE
+
+修复恢复/替换流程仍从普通agent_workspace_runtime_image解析selected_image的路径；response-spaces宿主保持已锁定digest，不在恢复时隐式升级或回退。新增恢复分支静态回归，宿主路径/恢复检查合计7 passed，Ruff通过；尚未真实Runtime恢复验收。
+
+### RESP-CONFIG-01 派发前冻结能力摘要校验 — DONE
+
+复核原生派发前配置验证发现已有capability_versions被静默重建，无法发现摘要漂移。现在保存过的版本/digest集合必须完整一致；缺项、重复、错引用及摘要改变显式拒绝，不隐式重冻结。6项配置回归通过，Ruff/diff通过；原生派发/Runtime/真实群验收仍未完成。
+
+### RESP-BATCH-01 批次冻结Agent配置 — DONE
+
+批次准备时深拷贝分诊配置与版本到批次，避免等待和重试读取后续修改的空间默认值。0224新增成对可空快照字段；历史批次保留未知，不回填当前配置，含冻结配置时拒绝降级丢失。Python编译/Ruff/diff通过，迁移未实跑；派发仍需验证并使用该快照。
+
+### RESP-BATCH-02 快照成对约束NULL语义修复 — DONE
+
+修复SQL CHECK在snapshot非空/version为NULL时因UNKNOWN被放行的问题，ORM与尚未发布0224迁移均显式要求version IS NOT NULL。使用ORM原始约束执行六组SQLite SQL三值逻辑用例，结合配置快照合计12 passed；Python编译/Ruff通过。此验证不等于PostgreSQL迁移/业务集成/真实群验收。
+
+### RESP-DISPATCH-01 首批原生分诊派发服务 — DONE
+
+新增首批dispatch服务，使用批次冻结配置、固定Binding ID及bootstrap幂等键，先持久化身份再调用正式bootstrap与响应MCP装配。创建后重新读取批次，避免Agent已完成时被旧快照覆盖为RUNNING。已绑定会话的新批次显式要求续批流程，不另建会话。配置解析13项测试及Python编译/Ruff通过；派发服务尚未接Worker，未真实Runtime或恢复验证。
+
+### RESP-DISPATCH-02 Worker首批任务接线 — DONE
+
+扫描在准备批次的同事务中enqueue固定幂等任务，Worker delivery池注册DISPATCH_RESPONSE_TRIAGE并按任务属主运行；Runtime未就绪/空间暂停使用TaskDeferred，不消耗失败预算。18项任务/派发拒绝/配置测试通过，Python/Ruff/diff通过。尚未实现已绑定会话续批、原生终态对账、失败任务回收，未实际部署运行，不表示完整分诊调度验收。
+
+### RESP-DISPATCH-03 原生readiness收口判定 — DONE
+
+新增正式readiness判定：运行/未知/人工暂停保持门禁；finished只封存旧段、不调用run；idle且ready且业务完成才允许续批；错误或业务未完成终态进入复核。13项状态矩阵回归通过，Ruff通过。尚未接入终态轮询及grant轮换，不代表续批链路运行验收。
+
+### RESP-DISPATCH-04 完成批次的原生状态收口 — DONE
+
+新增已完成批次readiness应用服务：同用户/空间/segment/batch/Binding/fence校验，存在其他活动批次时拒绝旧观察释放门禁；idle转WAITING、finished封存、error进入复核，未知/暂停/运行保持。11项竞态/收口测试与readiness合计24 passed，Ruff通过。尚未接后台正式readiness读取，不表示续批调度链路验收完成。
+
+### RESP-DISPATCH-05 后台原生终态轮询接线 — DONE
+
+批次业务完成同事务enqueue POLL_RESPONSE_TRIAGE；Worker按任务属主运行，读取身份后结束原事务，再调用正式input_readiness并按原Binding/fence收口。运行/未知状态TaskDeferred等待，不释放门禁。30项轮询/收口/readiness/任务回归通过；未真实Runtime执行、续批授权和全链验收。
+
+### RESP-DISPATCH-06 原生观察故障延后恢复 — DONE
+
+原生readiness读取遇到5xx时TaskDeferred延后观察，不将网络故障当作执行结束，也不耗尽普通任务失败次数；403等权限错误仍显式失败。新增5项回归，与轮询/收口/readiness共31 passed。仅故障恢复修复，续批授权与整体真实验收仍未完成。
+
+### RESP-DISPATCH-07 已提交派发任务重投 — DONE
+
+修复原生已接受派发而Worker任务ACK丢失后的重投：RUNNING/SUCCEEDED批次返回已派发，不再次bootstrap，也不将成功派发误判失败。11项派发与任务回归通过，Ruff通过；不替代原生创建不明结果对账、真实Worker恢复与全链验收。
+
+### RESP-DISPATCH-08 缺失对账任务恢复 — DONE
+
+Worker启动与周期扫描补查已完成批次/ACTIVE分诊段，即使无新事件也为缺失的POLL_RESPONSE_TRIAGE写入原幂等任务；已有任务含DEAD记录均保留，不抹除失败历史。按批次SKIP LOCKED、有界扫描与属主上下文执行。9项恢复/轮询回归通过，Ruff通过，未真实DB/Worker恢复验收。
+
+### RESP-DISPATCH-09 缺失派发意图恢复 — DONE
+
+启动/周期扫描恢复ACTIVE空间PENDING/DISPATCHING批次缺失的派发任务，沿用原属主和固定幂等键；存在的任务含失败记录不重置。8项恢复/任务测试通过，Ruff通过。尚未真实Worker/数据库恢复与端到端验收。
+
+### RESP-DISPATCH-10 续批授权复用原生冻结MCP版本 — DONE
+
+准备新批次grant时优先解析已有会话登记的MCP版本，禁止重新安装当前版本造成原生配置冲突；新会话仍通过平台治理注册。7项原生版本/令牌回归通过，Ruff通过。此项只修复授权准备，仍未接通续批Secret更新、消息对账及完整运行验收。
+
+### RESP-DISPATCH-11 空闲边界原生授权更新 — DONE
+
+新增使用正式update_conversation_secrets安装批次授权的服务，只允许同属主ACTIVE Binding且原生idle/ready；running/paused/finished/未知不更新，不发送用户消息，重试沿持久grant令牌。7项授权更新/冻结版本测试通过，Ruff通过。尚未接续批派发与消息对账，不代表全链运行验收。
+
+### RESP-DISPATCH-12 续批消息账本结果判定 — DONE
+
+复用既有消息提交账本语义：无记录允许准备，明确FAILED才允许原身份重试，DELIVERED必须有正式event_id才能认领；PREPARING/DISPATCHING/AMBIGUOUS保持等待，取消和未知状态显式复核。11项状态回归通过，Ruff通过。仅结果判定，尚未接续批发送及对账任务，不代表全链验收。
+
+### RESP-DISPATCH-13 续批持久消息发送 — DONE
+
+新增复用AgentMessageSubmission/DispatchFence的续批发送服务：固定submission身份，先提交PREPARING，再通过正式message发送；DELIVERED认领原event_id，结果不明TaskDeferred等待，不重复追加。异常仅清理仍安全的PREPARING。17项发送/结果判定测试通过，Ruff通过。尚未与续批grant更新整体接线，未真实Worker/Runtime验收。
+
+### RESP-DISPATCH-14 保留续批原生发送异常 — DONE
+
+续批发送失败后的PREPARING清理若再次遇数据库错误，不覆盖原始原生消息异常；保留AMBIGUOUS语义供后续对账，不以清理失败改变重试依据。新增回归，与提交结果判定合计18 passed，Ruff通过。尚未接续批总体路由、真实Runtime和端到端验收。
+
+### RESP-DISPATCH-15 续批授权与消息编排 — DONE
+
+新增续批编排服务，检查批次/分诊段/Binding和冻结配置一致性；模糊提交保持等待，不轮换授权或重复发送；空闲授权更新后通过共享持久消息提交栅栏发送，重新读取批次避免覆盖Agent已完成结果。28项续批/消息/授权/结果回归通过，Ruff通过。尚未接Worker续批路由，配置变化接续段、真实DB并发及Runtime验收仍需完成。
+
+### RESP-DISPATCH-16 Worker续批路由接线 — DONE
+
+Worker派发改为按持久分诊段批次序列选择首批bootstrap或既有会话续批，重试保持同一路由；续批使用独立Session工厂与持久消息栅栏，原生未空闲延后重试。17项路由/任务/续批/提交回归通过，Ruff通过。尚未验证真实数据库事务/Runtime，配置变化接续段、模糊消息对账、受管监听及全链验收未完成。
+
+### RESP-DISPATCH-17 配置改变的空闲接续段 — DONE
+
+准备新批次时若当日WAITING段冻结配置版本与当前空间不同，封存旧段并创建同日下一段，不把新配置强塞既有原生会话；ACTIVE执行仍由前置门禁保护不切换。新增配置切换回归，与续批拒绝测试共5 passed，Ruff通过；未真实DB/Runtime和端到端验收。
+
+### RESP-AUTH-01 创建恢复授权身份一致性 — DONE
+
+已有grant恢复时额外核对空间、Runtime Session、原生Conversation、目录版本和fencing代次，拒绝将旧授权移用于新运行身份。新增跨Runtime拒绝回归。前序响应空间整组154项单元回归通过；本次授权相关8项通过。尚无真实DB迁移/Runtime/Provider监听/前端正式数据及群端到端完成证据，不能据此标整体完成。
+
+### RESP-DISPATCH-18 续批冻结思考程度一致性 — DONE
+
+续批额外核对Binding与批次冻结reasoning_effort一致性，拒绝将不同思考程度默默用于旧会话；不一致时不更新授权或发送。5项续批范围回归通过，Ruff通过；仍需真实DB/Runtime及整体端到端验收。
+
+### RESP-DISPATCH-19 已交付续批先认领正式事件 — DONE
+
+DISPATCHING重试先检查持久消息账本，已有DELIVERED/event_id时修复为RUNNING，不因当前供应商配置不可用而阻断不可逆原生事件的认领；未知结果继续等待。13项续批/发送回归通过，Ruff通过。仍未真实DB/Runtime及群端到端验收。
+
+### RESP-RUNTIME-05 发布环境版本解析接线 — DONE
+
+响应Runtime创建通过response_workspace_environment_version_id解析READY版本并验证该版本冻结manifest/协议/能力与固定image digest；可选显式镜像配置必须一致，既有Runtime不一致时要求正式replacement，不隐式切换。12项环境解析/宿主回归通过，Ruff通过。仍需环境删除引用保护、部署配置、实际容器及恢复验收；未声明完整绑定流程完成。
+
+### RESP-RUNTIME-06 所选环境删除保护 — DONE
+
+环境/版本删除入口在清理前检查当前配置选中的响应Environment Version，拒绝删除，防止专用环境绑定在运行中断裂。7项删除保护与环境解析测试通过，Python编译/Ruff通过。配置仍为部署级选择，持久化引用/镜像清理门禁与真实Runtime绑定验收尚待完成。
+
+### RESP-SCHEMA-02 核心迁移PostgreSQL DDL契约 — DONE
+
+执行0220迁移的实际建表/索引定义，使用PostgreSQL方言编译所有DDL，核对复合外键精确引用唯一键、强制RLS策略及原始字段/索引与当前ORM一致。2项结构回归通过，Ruff通过。这是离线DDL验证，未连接PostgreSQL执行upgrade/downgrade，不等于数据库迁移或全链验收。
+
+### RESP-BATCH-03 未知快照SQL NULL绑定 — DONE
+
+配置快照JSON字段启用none_as_null，确保历史未知快照写入SQL NULL而非JSON null，与成对版本CHECK约束一致。新增PostgreSQL方言绑定回归；快照/DDL检查9 passed，Ruff通过。前序整组168项单元测试通过；仍未执行真实迁移、Runtime或真实群全链验收。
+
+### RESP-HANDLER-01 问题处理配置冻结 — DONE
+
+问题创建时深拷贝处理Agent配置及版本，避免排队期间修改空间默认配置改变问题的处理能力。0225新增可空JSON快照，历史问题保持未知，含快照时禁止降级丢失。新增深拷贝回归，与问题事件/DDL共5项通过；未实跑数据库迁移，处理任务与原生处理会话尚未接通，不代表最终验收。
+
+### RESP-HANDLER-02 问题冻结处理配置解析 — DONE
+
+处理配置解析只读取问题冻结快照，不回退当前空间配置；未知/不完整模型与能力引用、缺失能力摘要显式拒绝。深拷贝后复用供应商/模型/能力/认证校验，不修改持久快照。新增6项回归与问题冻结合计7 passed；尚未接处理任务/原生处理会话，不能视为调度已运行或端到端验收。
+
+### RESP-HANDLER-03 持久问题处理意图 — DONE
+
+新增response_issue_work与0226迁移、用户隔离和同问题单活动任务部分唯一索引。问题锁下按未评估关注版本准备任务；已有活动任务复用且不改写原目标，已有失败目标不无限重建。4项准备/配置测试通过，Ruff/编译通过。尚未接扫描、Worker和原生处理会话，迁移未实跑，不代表问题自动处理已可用。
+
+### RESP-HANDLER-04 Worker问题任务准备扫描 — DONE
+
+Worker启动和周期扫描ACTIVE空间未评估问题，排除已有活动/UNKNOWN处理任务，按属主/空间锁和savepoint调用幂等准备，单问题失败不阻塞其他问题。5项扫描/任务回归通过，Ruff通过。尚未enqueue原生处理派发，不能宣称问题处理已执行或真实群验收完成。
+
+### RESP-HANDLER-05 已终止目标的扫描饥饿修复 — DONE
+
+问题扫描在分页前排除当前attention目标已有任务的记录，避免大量失败/终止目标反复占据首屏、使其他问题无法进入处理队列。目标变化后仍可生成新意图；失败目标仍需显式恢复，不删除历史。5项扫描/任务回归通过，Ruff通过。处理派发与完整群端到端验收尚未完成。
+
+### RESP-HANDLER-06 处理任务上下文读取 — DONE
+
+新增同用户/空间/问题范围内的处理任务读取，返回冻结目标关注版本、当前版本与新增证据标记，不凭任务ID绕过问题授权。5项任务读取/准备测试通过，Ruff通过。当前为用户认证API，尚未替代处理Agent专用授权；原生处理派发和真实群端到端验收未完成。
+
+### RESP-HANDLER-07 问题处理记录分页 — DONE
+
+新增同用户/空间/问题范围的处理记录分页，返回真实任务状态、绑定会话、目标关注版本及新增证据标记，为替换Mock处理记录提供数据。6项任务读取/准备回归通过，Ruff通过。尚未接前端、原生处理派发或真实群验收，不代表最终交付。
+
+### RESP-HANDLER-08 处理任务冻结证据边界 — DONE
+
+准备问题处理任务时冻结target_evidence_version，与关注版本分别记录；0227新增可空历史边界，旧任务不从当前问题推断过去上界，有实际边界时拒绝降级丢失。5项任务准备/扫描回归通过，Ruff通过。尚未接任务证据分页和原生处理派发，迁移未实跑，不代表全链验收。
+
+### RESP-HANDLER-09 任务冻结证据分页 — DONE
+
+新增按任务读取冻结证据上界内分页，返回当前问题是否有新增证据；用户/空间/问题/任务共同授权，历史未知上界拒绝推断读取。10项证据/任务读取回归通过，Ruff通过。仍为用户API，原生处理Agent授权/派发及真实群验收未完成。
+
+### RESP-TRIAGE-01 重复证据与关注变化区分 — DONE
+
+分诊LINK_ISSUE决策增加requires_attention，重复观察可仅追加证据、不递增关注版本；新问题始终需要初始处理，避免错误设置false漏掉首次派发。决定记录保留该分类，原事件不覆盖。6项分诊决定/任务准备回归通过，Ruff通过；尚未真实群高频与端到端验收。
+
+### RESP-HANDLER-10 原生处理工具授权边界 — DONE
+
+新增独立response_handler_grants与0228迁移、用户隔离和平台内置处理MCP标识；处理令牌使用独立前缀，校验所属空间/处理任务/问题唯一Binding/Runtime/目录版本及冻结能力摘要、有效期和撤销状态。9项授权回归通过，Ruff通过；尚未装配处理会话、注册处理MCP端点或执行迁移，不能声明原生处理链路或真实群验收通过。
+
+### RESP-HANDLER-11 原生处理上下文MCP端点 — DONE
+
+新增独立处理MCP端点，读取assignment/issue/任务冻结证据与问题内原始事件，使用处理grant而非分诊令牌。中间件仅豁免该固定路径的登录Cookie，端点自身验证令牌、权限与限流；不接受客户端指定问题覆盖授权。上下文/授权12项测试通过，Python/Ruff通过；端点握手与原生创建装配/真实群链路仍待验证。
+
+### RESP-HANDLER-12 原生处理会话MCP创建装配 — DONE
+
+新增handler_native_tools，冻结处理MCP版本/digest/blob/hash/manifest与问题任务grant；正式bootstrap增加response_issue_work_id装配独立处理Secret，原问题/任务唯一Binding、同空间、目录及Runtime身份均校验。13项装配/授权/上下文测试通过，Ruff/编译通过。尚未实现处理派发Worker及完成/证据评估回执，未真实Runtime和群端到端验收。
+
+### RESP-HANDLER-13 首次问题原生会话派发 — DONE
+
+新增首次处理派发服务：锁定任务/空间/问题，校验冻结配置和问题目录，持久化问题唯一Binding后调用正式bootstrap与处理MCP装配。RUNNING/SUCCEEDED重投认领，已有问题Binding的新任务拒绝另建会话；发送后重读避免覆盖已完成结果。4项派发拒绝/装配回归通过，Ruff通过。尚未接Worker处理任务、完成回执或真实Runtime，不能声明真实群链路验收通过。
+
+### RESP-HANDLER-14 Worker首次处理派发接线 — DONE
+
+问题准备扫描同事务enqueue固定幂等DISPATCH_RESPONSE_HANDLER，Worker注册delivery池和任务属主上下文，调用正式首次处理bootstrap；Runtime准备中/空间暂停TaskDeferred等待。5项扫描/派发回归通过，Ruff通过。尚未真实DB/Worker/Runtime验证，后续证据继续处理、完成回执、受管监听和前端去Mock未完成，不能声明最终验收。
+
+### RESP-HANDLER-15 证据交付连续覆盖校验 — DONE
+
+新增服务端交付范围的连续覆盖校验，缺页不能推进评估水位、范围重叠/乱序可归并、不得超过任务冻结上界；参数类型与版本倒退显式拒绝。15项覆盖范围回归通过，Ruff通过。尚未持久化交付回执或接入完成MCP工具，不能据此标处理收口或最终验收完成。
+
+### RESP-HANDLER-16 原生工具证据交付水位 — DONE
+
+处理Agent分页读取证据时，在任务行锁下按实际返回版本推进连续交付水位；跳页不推进，未超过任务冻结上界。MCP证据读取改用mutation事务持久化交付，0229新增水位并拒绝降级丢失已有交付记录。20项上下文/连续范围回归通过，Ruff通过；完成回执、真实DB/Runtime和全链验收仍未完成。
+
+### RESP-HANDLER-17 原生工具评估完成回执 — DONE
+
+处理MCP新增完成工具，校验任务冻结证据已连续交付后只推进该任务目标关注水位；期间新增变化保留待处理。撤销本轮grant但保留任务RUNNING门禁，不能把业务完成冒充原生停止。8项完成/上下文测试通过，Ruff通过。原生终态收口任务尚未接入，后续处理及真实群端到端验收未完成。
+
+### RESP-HANDLER-18 Worker原生处理收口 — DONE
+
+处理完成回执同事务enqueue POLL_RESPONSE_HANDLER；Worker按属主读取正式readiness，运行/暂停/未知保持门禁，idle/finished才完成任务，error进入失败记录。原生读取在行锁外，回写复核原Binding避免迟到观察释放新身份。9项收口/完成回归通过，Ruff通过；尚未真实数据库/Runtime及群端到端验收。
+
+### RESP-06B2 原生分诊会话执行 — READY
+
+前置限制：Agent Workspace service._relative_root/_host_root只接受platform-default，不能安全创建响应空间/问题专属Runtime；需先扩展正式Provider宿主与授权/恢复边界。不得用默认共享Runtime代替空间隔离。解锁后接入正式后台任务、冻结Agent配置/Runtime Manifest、OpenHands Binding创建与派发对账、租约fencing及异常恢复；需核验source lock固定源码契约，禁止通过提示词模拟执行协议。后续：RESP-06 分诊批次与日切、RESP-07 问题证据及处理会话、RESP-08 前端去 Mock、RESP-09 完整数据库/安全/恢复/E2E 验收。当前未实现上述能力，不表示全部切片完成。
+
+
+### CAP-SAVE-01 会话能力保存保留非 MCP 更新 — DONE
+
+2026-12-18。修复会话配置保存时将所有待注册能力按 MCP readiness ID 过滤的问题：
+已有 MCP 检测通过时，待同步 Skill／新增 Plugin 等非 MCP 能力仍正常提交；
+只有 MCP 必须检测通过才进入注册批次，全部不可用时也不能绕过检测。
+筛选后无可注册能力时不调用 batch 接口，避免空 capability_version_ids 被后端拒绝。
+复用所有宿主的 CapabilityManager，不修改 API、OpenHands 或 Runtime 契约。
+
+验证：先以已注册 READY MCP 加 Skill 升级的浏览器用例复现保存失败，再修复通过。
+新增五项 Playwright 场景覆盖 Skill 升级、Skill／Plugin 与 READY 或不可用 MCP 混合、
+仅不可用 MCP、已有 READY MCP 但待注册 MCP 不可用；核对实际请求载荷及重新打开后的
+Skill 版本。加上既有批量 Skill 同步／过滤／行位置用例，共六项通过。
+Web typecheck、受影响 ESLint 与 git diff --check 通过；唯一 Alembic head 保持
+0219_stop_legacy_personal_assistant_runtime，无 CURRENT 切片。未部署，无后续实现切片。
+
+### PERSONAL-ASSISTANT-01 个人助手前端入口与日期会话形态 — DONE
+
+用户于 2026-12-13 明确要求将当前 `CAP-SNAP-05` 视为结束，并开始个人助手。本切片仅实现
+用户级个人助手的前端产品形态：Agent 工作台窄导航入口、独立路由、按日期倒序的会话栏、
+经典会话主区域和配置入口。页面不读取或复用普通 Agent Workspace 会话作为个人助手事实，
+因为服务端尚未提供隔离的个人助手宿主、会话绑定和按日唯一会话契约。
+
+本切片不实现 Hindsight 记忆摄取与召回、主动消息判断或投递、配置持久化、个人助手后端模型和
+消息发送。上述能力必须在用户隔离的服务端宿主落地后，再将页面接入正式数据与 OpenHands 会话。
+
+实现完成：增加 Agent 工作台“主页”下方的个人助手入口与 `/agent/assistant` 独立路由；页面提供
+日期会话栏、今日会话空态、经典会话主区域、禁用的发送框以及包含会话、模型与主动提醒策略的配置
+入口。页面不读取普通 Agent Workspace 会话。Web TypeScript typecheck 与新增个人助手 Playwright
+定向用例通过，diff 检查通过。未实现后端数据、Hindsight 或主动发送。
+
+### CAP-SNAP-05 删除门禁与完整验收 — USER-ACCEPTED-CLOSED
+
+2026-12-18 用户明确确认本任务已经验收并要求直接关闭。历史实现与验证记录原样保留；用户验收决定该任务不再阻塞新工作，也不据此补写未执行的技术验证。
+
+#### CAP-SNAP-05B3 删除后解除工作区默认能力选择 — DONE
+
+用户要求工作区引用不阻止仓库删除。删除门禁移除工作区默认选择引用；仅对通过
+其余门禁的可删除版本，在同一事务删除各属主AgentWorkspaceCapability及普通
+AgentWorkDirectory.session_capability_ids_json中的对应ID，保留其他能力、认证和
+既有会话快照。内置/节点/自动运行/治理与未完整快照保护不变，失败事务不解除选择。
+新增真实数据库测试断言工作区/目录选择自动移除且ACTIVE会话快照保留。
+本轮Ruff与Python语法通过；数据库用例因默认及配置OrbStack socket均不存在，在夹具启动前报错，未执行断言。未部署。后续用户于 2026-12-18 对 CAP-SNAP-05 总体验收并直接关闭。
+
+2026-12-09 用户明确授权部署已提交阶段版本并删除/规范重建问题MCP作实际验证。
+发布 adc7b11617b79ea91952daaff14e1dde98d37f2e，平台受管最小上下文SHA-256
+47a9fd2d97544462d4cfe53ad73361e506fe117fb4883c3f183285dca239eae2；amd64镜像
+sha256:208c9f35e86e498b4424824ba68e35620b120bc3f92faa7e9e06f1dfbf1f8a38。
+0208/0209迁移退出0，定向更新api/stream-api/worker，release-finish健康/版本门禁通过，
+无上下文/镜像清理候选。未replacement独立Runtime，未更新Web。
+通过已登录平台API删除“前端 CodeGraph”旧版本，HTTP204；用相同连接配置及ASCII
+server key frontend_codegraph重新导入，产生新独立版本。新MCP目录探针READY，9工具，
+invalid_tools为空。旧会话仍ACTIVE且保留旧版本ID/digest，正式hydration返回7事件、
+readiness=true，execution_status仍为原错误轮次error；未向旧会话发送测试消息。
+本次验证不等于全量能力首次组合模型调用已通过：另两个中文MCP仍可能生成非法前缀。
+总任务未完成项保持，不能据本次部署将CAP-SNAP-05标DONE。
+
+#### CAP-SNAP-05B2 资产清单闭包与回填验证统一 — DONE
+
+read_snapshot验证每个资产属于当前binding前缀，配置递归storage引用必须完整覆盖
+已校验资产清单，拒绝残留仓库路径及跨binding引用。历史有界回填统一ensure_snapshot
+路径以使用版本锁和相同校验，limit限制1–1000。快照/跨用户删除/子会话22 passed，
+未部署。跨属主批量迁移入口、回收重试和05C仍待闭环，总任务保持CURRENT。
+
+#### CAP-SNAP-05B1 跨用户已冻结快照完整性门禁 — DONE
+
+共享目录删除时受限只读校验其他用户引用的完整快照/资产，不在目录请求中修改其
+私有记录，不输出其会话ID/名称。未回填、损坏或缺失资产仍阻止删除。隔离PostgreSQL
+验证另一属主持有完整快照时目录可删、该属主配置仍可重建，2 passed；快照/目录
+定向8 passed，Ruff/diff通过。此子片不包含跨用户批量回填写入和失败资产回收重试，
+用户于 2026-12-18 明确确认 CAP-SNAP-05 整体已验收并要求直接关闭；其先前记录的验收缺口作为历史记录保留，不再作为后续工作的阻塞项。
+
+#### CAP-SNAP-05A 普通会话删除门禁与认证审计保留 — DONE
+
+当前用户引用在删除前逐项回填并验证快照/资产，版本行锁串行化旧登记回填和显式删除；
+其他用户引用仍保守阻止共享仓库删除（包括已填快照），不泄露私有会话身份。
+0209解除 MCPAuthenticationUse 仓库外键，Fork/子会话复制认证引用；真实数据库验证
+删除 MCP 版本后既有 consumer 仍可恢复相同 Bearer Secret 引用。六类型快照复制/篡改、
+仓库删除后配置恢复、子会话定向21 passed；加锁后快照/删除8 passed；认证独立用例
+1 passed。受影响Ruff/diff通过。分片05A不代表整个05完成，不部署。
+
+后续05B负责跨用户属主回填与完整性验收、资产回收重试及并发注册门禁；05C负责
+OAuth/Plugin治理解耦与真实Runtime/迁移矩阵。原生Marketplace路径保守保留。
+
+已实现当前用户历史登记的删除前回填/验证、其他用户未回填记录的无私有信息保护、
+MCPAuthenticationUse解除仓库级联外键（0209）、Fork/子会话认证引用复制，以及
+binding删除提交后仅释放独立对象前缀。原生Marketplace路径保守保留。
+真实隔离PostgreSQL验证删除仓库Skill后ACTIVE会话配置可重建；快照/子会话/MCP探针
+22 passed，MCP认证及删除配置重建17 passed，Workspace能力/Fork3 passed；
+Context淘汰与会话物理删除2 passed。扩大导入回归46 passed/2 failed，其中Context
+旧保留断言已更新并复跑通过，Hook脚本断言尚未核实基线；此前另两项Hook断言失败。
+旧迁移往返被0208已填快照保护阻止，需新建明确迁移矩阵替代。
+
+历史验收记录：跨用户完整回填及损坏快照门禁、六种能力全链路、OAuth/Plugin 治理引用、孤立对象回收及真实 Runtime 矩阵当时未完成。用户于 2026-12-18 明确确认已验收并要求直接关闭；据此将该总任务记为 USER-ACCEPTED-CLOSED，不再阻塞后续切片。此关闭记录不改写当时实现及验证范围。
+
+### CAP-SNAP-04 配置读取与继承快照 — DONE
+
+config_from_binding 优先独立快照，旧记录只在快照缺失时校验旧仓库并回填；已冻结
+记录不回查仓库。Fork与原生子会话复制配置且为目标binding复制独立资产，Skill升级
+从冻结package/version信息比较。无快照/损坏快照不回退最新版本。
+快照资产与删除仓库后克隆定向测试通过，未部署。原生继承Marketplace实际路径仍须
+05删除门禁前核实；认证治理和目录删除保护尚未解除，不宣称全链路解耦验收完成。
+
+### CAP-SNAP-03 能力登记冻结写入 — DONE
+
+创建、FlowNode冻结、两宿主增量、子会话增量与内置历史/Case登记写入独立快照。
+增量在原生加载前准备快照资产，成功后登记配置，不把认证注入后的明文写入快照。
+现有原生插件稳定身份与部分批次成功语义保留。资产失败仍可能留下保守保留的副本，
+回收及原生成功/平台失败完整矩阵待05，不能视为已验证分布式原子性。
+快照/MCP探针定向7 passed，imports/diff通过；未部署，下一04读取/继承切换。
+
+### CAP-SNAP-02 独立能力包与完整性读取 — DONE
+
+增加规范 JSON SHA-256 快照编码、递归复制声明 storage_key/依赖 storage_key 到
+binding 所有的 session-capabilities 前缀，读取验证身份、配置摘要与资产内容。
+提供有界、行锁保护的历史回填函数，失败记录保留原登记；不自动运行回填。
+资产暂按 binding 保守保留，后续删除集成再回收，避免提前释放 Fork 共享资产。
+目录原包/依赖删除后快照可读与篡改拒绝定向测试 1 passed，语法/diff通过。
+未切换登记/运行读取、未解除仓库删除保护、未部署；下一 CAP-SNAP-03。
+
+### CAP-SNAP-01 会话能力独立快照字段与实施契约 — DONE
+
+用户授权按会话快照与能力仓库解耦方案实施。无未闭环 CURRENT，先按最小边界落地
+`docs/session-capability-snapshot-design.md` 与 0208 迁移：在原用户隔离登记表增加可空
+snapshot JSON/digest 成对字段，NULL 明确表示未回填；已有登记不改写。含快照时拒绝
+降级丢弃恢复资料，空表/旧记录可正常回退。原表 RLS、仓库读取与删除保护保持。
+本片不表示文件资产已独立保留，也不表示会话已与仓库解耦。
+
+基础语法编译、diff 检查与 CURRENT 唯一性通过；Alembic 唯一 head 为
+`0208_session_capability_snapshot`。未实跑迁移、业务测试、构建或部署。
+后续 CAP-SNAP-02–05 依上述契约顺序实施，下一片 02；SEARCH-10 原待完成项保留。
+
+### SEARCH-RING-08 拉动反向滚动抖动隔离 — DONE
+
+后续发布3ce2c5ab7a82f641f64d39e50597ad812017683c：web预检、受管固定上下文、amd64
+构建与仅Web替换通过；revision一致、HTTP200，后端四服务ID及启动时间未变。
+release-finish回收2个旧Web tags，保留当前/最近回滚，无业务数据清理。实机抖动改善待确认。
+
+用户反馈底部上下滚动抖动。React被动wheel/touchmove监听中的preventDefault无法
+可靠阻止原生滚动，与layout底部锚定相互竞争；改为元素级passive:false监听，并在
+拉动/回弹期间取消原生wheel/touchmove，稳定ref取最新手势处理器，卸载移除监听。
+普通文本滚动不拦截，行程/阻尼/触发阈值不变。新增浏览器断言拉动中反向wheel的
+dispatchEvent返回false（默认行为已取消）。typecheck通过，搜索回归1 passed(16.2s)，
+浮层回归1 passed(11.1s)，ESLint零错误保留既有bootstrap告警。未部署。
+
+### SEARCH-RING-07 中等行程与轻量阻尼 — DONE
+
+后续发布989181a8bef51b10abde55af556d9d98ccf7694b：Web预检、固定上下文及amd64构建
+通过，仅Web替换；实际revision一致，HTTP200，API/stream-api/worker/provider身份及
+启动时间不变。release-finish回收2个历史Web tags，保留当前/最近回滚，无业务数据清理。
+
+用户反馈长行程/重阻力，将有效阈值600降至420（总进度630），正常速度<=1.8px/ms
+线性跟随，高速采用轻量平方根阻尼，单输入贡献上限100；保留反向直接撤销与释放确认。
+Web typecheck通过，搜索手势/快速甩动不误触/归档恢复E2E1 passed(15.6s)。
+未部署；实机手感仍需体验确认。
+
+### SEARCH-RING-06 长行程与速度阻尼 — DONE
+
+后续发布bff491883631ccea69a3320481b93de8f8ea192d：web预检、受管固定上下文、
+远端amd64构建及仅Web替换通过；实际revision一致、Web HTTP200，后端四服务
+ID/启动时间不变。release-finish回收两个旧Web tags，保留当前/最近回滚，未清业务数据。
+实际硬件手感仍待用户体验确认。
+
+按用户反馈触发过快，将有效距离阈值从360提高到600，圆周总进度距离从540提高到900。
+独立searchPullMotion统一动画与手势常量；正向输入按distance/time计算速度，超过
+0.6px/ms递增衰减，单次有效距离上限80；首帧按16ms估算，后续时间上限80ms，避免
+首个大脉冲或停顿后的大脉冲跳过反馈。反向直接按距离撤销，无速度阻尼，释放重置时钟。
+Web typecheck通过；连续8次deltaY600不加载、慢拉到阈值、反向撤销/释放加载浏览器
+用例1 passed(16.2s)，搜索浮层回归1 passed(11.1s)，ESLint无错误保留既有warning。
+未部署；不同硬件滚轮单位/惯性仍需实机体验校准。
+
+### SEARCH-RING-05 零高度回弹与按住释放门控 — DONE
+
+后续发布04a2811ca76cb584ab5366537099b7fdc86536ca：web预检、固定上下文、远端amd64
+构建和仅Web替换通过；实际revision一致、Web HTTP200，后端四服务ID/启动时间不变。
+release-finish完成，回收1份过期受管上下文和2个历史Web tags，保留当前/最近回滚，
+未清业务数据；实机回弹手感未作为已验收。
+
+用户反馈释放后完整环常驻、回弹卡顿、阈值未见点且继续滑动误加载。原因：底部区域
+始终48px最小高度，动画帧在React布局前强写scrollTop，wheel idle未识别全局按键保持。
+修复为idle零高度/裁切、按布局阶段新高度锚定，拉动中不因扩展造成触底判定失效；
+全局pointerdown/up识别按住，blur取消清理，wheel idle按住不触发；终态端点使用
+实心circle，与弧间隔24度而非微短路径。未达阈值释放回弹后区域高度断言为0。
+Web typecheck通过；搜索手势/归档E2E1 passed(14.8s)，搜索浮层回归1 passed(11.4s)，
+ESLint零错误保留既有bootstrap告警，diff通过。未部署，实际输入设备手感仍待体验。
+
+### SEARCH-RING-04 拉伸区域与连续粒子循环 — DONE
+
+后续用户授权发布a2e039eb499e25c289ab136c56b172e9003add0e：web预检、受管最小上下文、
+远端amd64构建及仅Web替换通过；镜像revision一致、Web HTTP200、动画bundle存在。
+API/stream-api/worker/provider容器ID与启动时间前后不变，未替换Runtime。
+release-finish完成，回收1份过期受管上下文和2个历史Web tags，保留当前/最近回滚，
+未清业务数据。触控设备真实体验仍未作为已通过验收。
+
+用户要求不展示中间结果读取超时，只保留最终任务反馈；搜索弹窗隐藏传输超时提示，
+任务FAILED文案仍保留。底部空白随平滑进度由48px伸展，动画推进期间保持底部锚定，
+反向恢复期间指示器可见，未触发释放时收回区域。圆环随进度旋转并收短，加载点沿
+不同角速度分散，周期边界短暂汇聚成弧即进入下一轮，去除原停顿区间。
+Web typecheck通过，搜索/恢复/手势区域定向E2E1 passed（13.9s），搜索浮层回归
+1 passed（11.1s）；ESLint零错误，保留既有bootstrap依赖warning，diff通过。
+未部署，触控板惯性/真实触屏手感仍需实机验收。
+
+### SEARCH-RING-03 可逆圆弧点与释放加载 — DONE
+
+后续发布025e6a28c2f310ca9efc850295493942f88bd889：web预检、受管最小上下文、远端
+amd64构建及单Web替换通过，实际revision一致，Web HTTP200，bundle含search-orbit-particles。
+API/stream-api/worker/provider容器ID和启动时间前后完全一致。release-finish通过，
+回收两个过期历史Web tags，保留当前/最近回滚；无业务数据清理。触控实机手感仍待体验。
+
+按用户最新要求替代未提交箭头方案及自动触发：触发行程拉长至360累计单位，单次
+输入限60；达到剩余1/3后不继续擦除，额外距离映射到最多7px指数阻尼位移。按住期间
+不请求，反向先消除超拉再将端点融入圆弧，按距离逐渐恢复圆环。鼠标pointer capture/
+触屏实际释放确认，wheel停止420ms模拟释放；取消清理计时器，loading/ref防重复。
+新增SearchPullIndicator，以RAF插值呈现可逆进度；加载从120度短弧拆为8点，以不同
+幂次速度绕行一圈并汇聚回短弧，1.8秒循环，不形成整圈点环。减少动态模式不循环。
+Web typecheck通过，搜索手势/归档恢复E2E1 passed（33.5s），搜索浮层布局回归
+1 passed（20.4s）；ESLint零错误，保留既有bootstrap依赖warning，diff检查通过。
+未部署；触控板惯性和实机触屏手感保留体验验收边界。
+
+### SEARCH-RING-02 圆周擦除阈值与点弧加载动画 — DONE
+
+后续用户授权发布537cbc3b702d0e97f3e1f365e2f4c406e79755ad：web正式预检、受管
+commit-bound最小上下文和远端amd64构建通过，仅recreate Web。实际镜像revision一致，
+Web容器HTTP200且资源含search-ring-morph；API/stream-api/worker/provider容器ID与启动时间
+前后完全一致，未替换Runtime。release-finish通过，回收一个过期历史Web tag，保留
+当前与最近回滚镜像；未清业务数据。线上触控设备实机手感未作为已通过验收。
+
+2026-12-09 按用户最新交互替换缩放圆环：固定28px SVG、从顶部沿圆周擦除，累计
+180单位的2/3（120）以上立即触发，无需释放。低于阈值释放240ms复原，触屏松手复原，
+反向取消；同步ref锁与loading状态防止重复请求。加载时12个圆点沿固定圆周旋转，
+stroke dash在点与22度短弧间以1.4秒循环变化，减少动态效果时静态点环。
+主题使用既有green，底部48px固定占位，保留键盘入口。
+Web typecheck通过；搜索结果/归档恢复/阈值/12点加载定向E2E 1 passed，
+agent-conversation-schedules搜索浮层回归1 passed；ESLint无错误，保留既有bootstrap
+依赖warning。未部署；触控板惯性与实机触屏手感仍需用户体验验收。
+
+### SEARCH-ARCHIVE-GESTURE 归档搜索查看与底部释放加载 — DONE
+
+2026-12-09 用户确认归档命中直接在主区查看、无需左栏定位，并提供就地恢复入口；
+搜索页改为到底继续滚动、圆环缩至点后释放才加载。服务端命中增加 archived_at；
+归档命中不触发revealSidebar，会话主区只读并显示取消归档继续入口，使用产品确认弹窗
+调用既有restore，恢复所属目录但不恢复其他会话；成功更新会话缓存并刷新列表/目录。
+已归档会话发送与interrupt门控关闭。恢复请求冻结workspace/binding，避免确认期间切换目标。
+搜索结果底部累计wheel/touch距离，达到180阈值再释放加载；未达到不加载、反向取消，
+touchend显式释放、wheel停止240ms视作释放；loading禁重复，键盘焦点保留加载入口。
+新增浏览器覆盖短滚动不加载、达到阈值后续页、归档标记/主区定位、就地恢复确认与完成。
+Web typecheck通过，定向E2E 1 passed（12s），受影响ESLint零错误（既有bootstrap warning），
+服务端Ruff/diff通过。未部署，不改变Runtime/source lock。更广触控设备实机体验待后续验收。
+后续用户授权发布137f25d83518877b789d8d2ab6fc8847e19cac12：platform/web正式预检、
+commit-bound上下文、远端amd64构建、迁移及api/stream-api/worker/web定向替换通过。
+四服务revision均为该提交，API/stream-api health/readiness均200；Provider保持c00769ee，
+独立Workspace Runtime保持ACTIVE可写，未replacement。定向本地夹具E2E复跑1 passed
+（11.8s），不能当作线上真实归档操作验收；未恢复或改动用户线上归档数据。
+两项release-finish完成，回收1份过期受管上下文及2个旧Web tags，保留当前/回滚镜像，
+无volume/Workspace/数据库清理。线上触屏手感与真实归档恢复仍保留实机验收边界。
+
+### SEARCH-PERSISTED-DEPLOY 纯持久事件读取发布验收 — DONE
+
+2026-12-09 发布平台 c00769ee1d615c2a0964da90044d99f4599b80f0。SDK 固定
+9a50b3415bdfef880302bb68ea24eade57fce078，归档SHA
+c02e71723e1718ea444d3b47375d43d83ff354b767365180f3d7a192e33bfb8e。
+批量读取路由使用纯持久reader，EventLog构造后台执行，禁止启动历史Agent/MCP或获取租约；
+平台原生已复验候选不再执行第二轮全量回读，显示页继续授权及可见正文过滤。
+原生路由/会话回归145 passed，Platform协议6 passed，隔离数据库搜索3 passed，双架构
+完整镜像及搜索/隔离探针通过。正式预检、原生空闲门禁、服务器保护备份与回滚tag完成。
+迁移退出0，api/stream-api/worker/provider更新，Web保持原版本；正式replacement升级
+至第68代，ACTIVE可写。原会话77条正式事件ID前后完全一致，finished。
+实际运行image sha256:d183dc2a4a14ce4a33a897ee8925643ed48a636eaea0aba788b48bda24fd06bf，
+server_info源码、四包1.58.2、搜索capability和provenance与lock一致。
+线上搜索启动后三会话hydration分别返回11/87/77条事件，无503；Talos查询成功且
+非partial，首屏10条、第二页12条，全部可见正文含词、重复0，仍保留续页。页容量因
+有界隐藏候选过滤未填满，不宣称全历史性能已验收。API/stream-api health/readiness均200。
+Platform release-finish通过，回收一份过期受管Web上下文，未清业务数据。
+并发阻塞故障本轮未复现；更大并发/长历史压力矩阵仍保留，不将整个SEARCH-10标COMPLETE。
+
+### SEARCH-ISOLATION-01 搜索复验与首屏读取隔离 — DONE
+
+2026-12-09 用户报告搜索后多会话 hydration 503 且部分结果为空。源码确认原生
+batch_get_events 以 gather 将每个事件提交到正式 read executor。SDK e2f3f77 将整批
+作为一个任务在 background executor 内顺序读取，避免占满正式读取线程/排队任务。
+阻塞真实100条batch时，唯一正式线程仍能在1秒内读取另一事件；路由定向4 passed，
+此前搜索/会话回归211 passed。平台b087cdd增加前台优先等待及总预算，不占formal slot，
+全部复验批次失败显式FAILED，partial空结果不再提示没有匹配。适配器6 passed，
+隔离PostgreSQL搜索3 passed，Web typecheck及搜索定位E2E通过。
+两架构固定镜像构建/既有契约/安全/搜索并发探针通过。SDK固定
+e2f3f77a2716eca5d390a22574227016f6a361bd，归档SHA
+f3f2f9f86de03b93c0769226c8a6dce724728fb9ef830f3334ec4a89929a12ad。
+runtime发布预检通过，但活动投影显示2条运行会话，未重启Provider/平台或replacement。
+线上仍为此前版本，待空闲窗口重新检查完整原生门禁后部署；不能声称线上故障已恢复。
+
+### SEARCH-01 原生跨会话搜索契约与依赖冻结 — DONE
+
+2026-12-08。用户授权逐步实施搜索优化。本片冻结
+`docs/agent-session-search-design.md`：保留中文大小写无关包含匹配，明确正式 MessageEvent 文本、
+EventLog 分支范围、索引可重建、持久 append 后补偿、短词与 Unicode 精确核验、
+任务状态/完整性/revision 分离、授权范围、稳定分页和低优先级资源治理。
+SEARCH-02–10 按表内依赖顺序实施，一片一提交；下一可执行 SEARCH-02。
+capability 仅在 SEARCH-05 的真实 API 契约通过后声明，不以类型存在冒充能力完成。
+
+当前 source lock 为 SDK `7f17d4b2f2955ea0545baffd5187c28803820298` / 1.58.2；SDK 工作树
+已前进且存在其他未提交改动，后续从审计后的固定 baseline 隔离实施，不混入本功能。
+本片仅增加契约和任务依赖，不更新 SDK/source lock、数据库或线上服务。
+验收：`git diff --check` 通过，任务 CURRENT 为零；Alembic 唯一 head 为
+`0207_workspace_git_tokens`。本片为契约文档，无代码行为变更，未运行业务或 Runtime 测试。
+
+### SEARCH-02 原生搜索模型与文本匹配语义 — DONE
+
+依赖 SEARCH-01 DONE。新增正式原生模型与共享可见文本提取、casefold 与原文偏移映射，
+覆盖中文短词、Unicode 展开及多文本段；不注册路由、不声明尚不可用 capability。
+后续 SEARCH-03–10 的范围、依赖及验收见搜索实施契约，依赖未满足前保持待执行。
+
+实现于 SDK baseline commit `24d84cbe4942d1ca239df346aa9c061cad7c155f`，父提交
+`98117d551` 已包含锁定源码且工作树干净，因此直接追加独立文件，不需隔离现有修改。
+新增 session_search 模型和文本模块：UUID 范围去重、查询/条数/时间校验、UTC 归一、
+完整性与覆盖计数校验、code-point 高亮范围；仅提取正式 user/agent MessageEvent 的
+user/assistant 文本，排除 reasoning、extended_content 和图片内容。相邻文本拼接，图片
+以换行分隔；casefold 展开映射回原文，重叠原文高亮合并，不使用 NFKC。
+查询及 snippet 不进入模型 repr；尚未注册 API、声明 capability 或推进 source lock。
+
+验收：SDK 定向 pytest **31 passed**，覆盖中文短词、emoji、ß/İ/希腊字母、特殊字符字面
+匹配、多内容段、非法请求、覆盖计数与高亮范围；受影响 Ruff check/format 与 diff 检查通过。
+本片未构建镜像、接入平台或更改线上；下一可执行 SEARCH-03。
+
+### SEARCH-03 原生持久搜索索引与恢复 — DONE
+
+依赖 SEARCH-02 DONE。实现 SQLite 派生索引、短词兼容、事务 checkpoint 与损坏恢复，
+以真实文件测试验证；范围与后续依赖见搜索实施契约。
+
+SDK baseline commit `343a61c8c64259f1b5bbd09ef4a30910863390f8` 新增独立
+SessionSearchIndex：受保护 SQLite 文件、trigram FTS 候选与 instr 精确核验，短词/NUL
+走标准化列包含匹配；按显式 conversation 范围和 UTC 时间过滤，稳定排序及有界首批候选。
+索引文档与 checkpoint 在同一事务内 CAS 推进，记录坏事件缺口；identity 漂移拒绝隐式续写，
+显式 reset 仅清派生索引。tombstone 删除索引并拒绝旧回填复活。存储连接由创建线程持有，
+关闭后可重新打开；版本不符和损坏返回重建错误，恢复保留原文件证据，不触及 EventLog。
+
+验收：新增真实 SQLite 文件测试 **15 passed**，与 SEARCH-02 合计 **46 passed**；覆盖
+重启、中文/短词/Unicode/特殊字符字面语义、范围隔离、时间与条数、事务回滚、identity 冲突、
+缺口、重置、删除防复活、版本不符/实际损坏文件恢复与 symlink 拒绝。Ruff check/format 和
+diff 检查通过。仅完成存储模块：生命周期调度、在线世代替换、预算/取消、正式事件复验及
+完整分页仍分别属于 SEARCH-04/05，不将候选查询作为公开搜索 API 或可发布能力。
+未更新 source lock、镜像、平台和线上；下一可执行 SEARCH-04。
+
+### SEARCH-04 原生索引生命周期与后台补偿 — PENDING
+
+依赖 SEARCH-03 DONE。接线 append/fork/delete/startup/shutdown、低优先级有界调度、
+补偿回填、在线索引世代恢复及取消预算；真实崩溃/重启和资源释放验证见实施契约。
+恢复核对发现该边界包含调度所有权、原生生命周期接线和在线世代恢复，拆为 04A/04B/04C。
+本父条目仅记录拆分，不代表完成；05 依赖 04C 完成。
+
+### SEARCH-04A 有界索引后台任务所有者 — DONE
+
+依赖 SEARCH-03 DONE。SDK commit `9d0576dcadb49f8cf09f22899021c51288e9079e`
+新增 SearchIndexWorker：单线程创建/使用/关闭 SQLite 连接，有限队列、同会话 dirty 合并、
+批次续跑、失败隔离及仅错误类型日志。队列满返回拒绝，由后续目录对账补偿；关闭停止
+接收并设置协作取消信号，等实际批次返回后才关闭连接，调用方取消不提前释放线程。
+批次必须有界并检查 stop；目录扫描、EventLog processor 与生命周期接线留待 04B。
+
+验收新增 4 项真实线程/SQLite 测试，通过队列容量与合并、连续批次、取消关闭等待实际线程、
+单批失败不中断 worker；搜索定向套件合计 **50 passed**，Ruff 和 diff 检查通过。
+测试发现并修正 join 在续跑登记前提前返回的竞态。不声称完成原生崩溃恢复或在线索引替换。
+未推进 source lock、镜像或线上服务；下一可执行 SEARCH-04B。
+
+### SEARCH-04B 原生生命周期接线与补偿回填 — PENDING
+
+依赖 SEARCH-04A DONE。实现原生持久 EventLog 分块 processor、目录定期对账与 append/fork/
+delete/startup/shutdown 接线。04C 在线恢复依赖本片；验收见搜索实施契约。
+拆为 04B1 持久日志 processor 和 04B2 生命周期接线，父任务等待两片完成。
+
+### SEARCH-04B1 持久 EventLog 分块追赶 — DONE
+
+SDK commit `6194e786f65c137a764b355867b190c7085f3d93` 新增 PersistedLogBackfill，
+只从持久 EventLog 读消息，每批默认 100 个事件，检查协作取消且取消不提交部分批次。
+首正式 event ID 为身份锚点，续写校验 checkpoint 正式 ID，漂移后重置派生索引；
+坏事件计入 gaps，已有 tombstone 禁止回填。真实测试发现原生 Event 默认无时区，按
+原生 event_router 的服务器本地时区语义解释再转 UTC；跨服务器时区迁移的历史时间歧义仍存在。
+
+新增真实 EventLog 文件测试 2 项通过，覆盖分批、续写、追加、预先取消与 tombstone；
+搜索定向套件合计 **52 passed**，Ruff 和 diff 检查通过。仅完成 processor，尚未接入
+服务启停、append 通知、删除事务或周期对账，不声称已完成在线追赶和崩溃恢复。
+未推进 source lock/镜像/线上；下一可执行 SEARCH-04B2。
+
+### SEARCH-04B2 原生服务接线与周期对账 — DONE
+
+依赖 SEARCH-04B1 DONE。集成 ConversationService owner、生命周期通知及持久目录对账，
+保证删除先围栏、关闭实际 worker 后再释放所有权；04C 依赖本片。
+
+SDK commit `2bb5fa5988280e79cdef5aa14f05bec62a80f43b` 接入 ConversationService
+启动/关闭和 EventSubscriber 通知；每 30 秒按当前原生 catalog 补偿追赶，新建和 fork 的
+catalog 项由同一对账发现。删除操作在移除原生日志前经同一索引 executor 写 tombstone，
+排在在途 batch 后且拒绝后续旧通知。关闭先停止周期任务，再等待实际 worker/连接关闭。
+索引启动失败仅记录错误类型，不阻断普通会话；自动恢复仍待 04C。
+
+新增真实线程/EventLog 生命周期测试验证启动追赶、漏通知后周期追加、删除持久隔离与关闭；
+搜索定向套件 **53 passed**，ConversationService 与生命周期回归 **141 passed**，
+受影响 Ruff 与 diff 检查通过。旧失败创建测试允许固定 .session-search 元数据目录，仍
+断言未创建会话目录。本片尚无公开搜索 API，未推进 source lock/镜像/线上；
+在线恢复、多 owner 防护和真实崩溃预算门禁留待 SEARCH-04C。
+
+### SEARCH-04C 索引在线恢复与所有权验收 — PENDING
+
+依赖 SEARCH-04B2 DONE。补齐在线索引世代恢复、多 owner 隔离、崩溃重启与资源预算验收；
+不得将当前启动失败降级状态当作已可恢复能力。
+拆分 04C1 独占 owner 和 04C2 恢复验收；SEARCH-05 等待 04C2。
+
+### SEARCH-04C1 索引独占 owner 与关闭释放 — DONE
+
+SDK commit `cd5a626967b6f3b4c7975b030b9be6e561a2dd7d` 为 SearchIndexLifecycle
+增加非阻塞 FileLock，覆盖同一持久目录的整个 worker 生命周期；只有实际线程/SQLite 关闭
+后才释放。索引启动失败释放 owner，worker 清除已关闭 executor 引用；非法周期拒绝。
+新增真实文件锁竞争/关闭交接、版本错误启动失败后重新获得 owner 两项测试。
+搜索及 ConversationService 回归合计 **195 passed**，Ruff/diff 检查通过。
+仍未完成在线恢复、跨进程 kill/restart 和预算压力门禁，留待 04C2；未更改 source lock/线上。
+
+### SEARCH-04C2 索引世代恢复与崩溃门禁 — PENDING
+
+依赖 SEARCH-04C1 DONE。持有独占 owner 后实施损坏/版本不符恢复、旧索引保留和在线世代
+切换，验证实际进程崩溃后的锁回收与重启恢复及资源预算。尚不可宣称索引自动恢复可用。
+拆为启动恢复 04C2A 与运行中世代/预算 04C2B，05 等待后者。
+
+### SEARCH-04C2A 启动索引恢复与进程异常接管 — DONE
+
+SDK commit `c6e05a24b84ec019dffa2a4e9f56df9d0725b2d7` 为 worker 注入受控 opener，
+生命周期在独占 owner 下捕获 IndexNeedsRebuild，保留 invalid 原文件并重新创建派生索引，
+由现有 catalog 对账回填。普通 worker 默认 opener 不自动移动任何文件。
+真实独立 Python 进程启动 lifecycle 后 os._exit(17)，新 owner 成功接管并读取原索引；
+版本不符重建保留旧文件且后续重启不再次归档。搜索与普通会话回归 **196 passed**，
+Ruff/diff 检查通过。该进程退出测试不等价于索引事务中途 kill 或在线读者世代切换。
+运行中损坏处理、全量回填完整性、tombstone 跨重建及资源预算压力留待 04C2B。
+未推进 source lock/镜像/线上，下一可执行 SEARCH-04C2B。
+
+### SEARCH-04C2B 运行中世代恢复与预算门禁 — PENDING
+
+依赖 SEARCH-04C2A DONE。补齐运行中索引损坏/版本切换后的安全世代与完整性，
+保留删除围栏、正式 checkpoint 对账及实际资源预算验收，不得直接开始 SEARCH-05。
+
+### SEARCH-04C2B1 删除围栏跨重建与损坏恢复路径 — DONE
+
+SDK commit `985bb6188bf1421daebe691fecde9617ab7401b3` 在受保护原生目录用现有
+atomic_write_text 持久记录 UUID 删除围栏，先写 marker 再 tombstone；每次索引打开/重建
+重放 marker，残留会话目录不能被重新索引。仅 SQLite CORRUPT/NOTADB 触发同一 writer
+关闭旧连接、保留 invalid 文件、创建新连接，其他数据库错误不触发破坏性重建。
+新连接由周期 catalog 追赶重填，未实现并发读者的无缝 snapshot 切换。
+
+新增删除围栏跨版本重建及注入 SQLite 损坏码后的连接替换两项测试；搜索和普通会话合计
+**198 passed**，Ruff/diff 通过。损坏码注入不是实际事务中途破坏验证，不宣称资源预算
+和在线世代完整性门禁通过；这些保留在 04C2B2。未更改 source lock/镜像/线上。
+
+### SEARCH-04C2B2 恢复完整性与协作批次预算 — DONE
+
+依赖 SEARCH-04C2B1 DONE。SDK commit `8e75873c33c9139c5516d8afb9427d062bc18d00`
+增加默认 250ms 协作批次预算，事件间检查并提交已完成前缀；取消时不提交部分批次。
+真实独立进程在 BEGIN/UPDATE 后 os._exit，重开验证未提交元数据回滚；五会话重建后
+全 catalog 命中恢复，极短预算逐事件让出后 checkpoint 连续且无 gaps。
+新增 3 项，搜索及普通会话回归 **201 passed**，Ruff/diff 通过。
+
+预算仅在事件间协作检查，不强制中断 EventLog 初始化枚举或单次文件 I/O；未进行 576
+会话规模资源压力验收，后续 SEARCH-10 保留。当前只有单 writer，无并发查询读者，
+reader snapshot/世代切换随 SEARCH-05 的正式查询与 revision 一并验证，不在本片虚假验收。
+既有删除 marker 缺失时不能恢复历史删除事实；未来查询必须复验 catalog/lifecycle，
+不能仅凭索引决定可见性。source lock/镜像/线上未变。下一可执行 SEARCH-05。
+
+### SEARCH-05 原生搜索 API 与结果快照 — PENDING
+
+依赖 SEARCH-04C2B2 DONE。实现正式权限、查询快照/revision、稳定 cursor、完整性、
+并发读者世代边界及 TypeScript/OpenAPI；真实 HTTP 验收后才声明 capability。
+拆为 05A 候选键集分页、05B 授权结果快照/cursor/复验、05C HTTP/typed client/能力门禁。
+
+### SEARCH-05A 索引候选键集分页 — DONE
+
+SDK commit `a95e3fb1b27eb93662cd943bf1bf592589ea6784` 为内部 candidates 增加
+after 复合键，按 timestamp/conversation/event 全序续页，拒绝范围外 continuation。
+删除锚点后仍按键值继续，不依赖锚点行存在。没有把内部分页 token 暴露为公开 cursor，
+冻结结果 revision 和查询授权仍由 05B 实施。
+新增 3 项真实 SQLite 分页测试，通过相同时间戳下 153 条命中/17 条每页、中文短词与 FTS
+两路径无重复遗漏、范围注入拒绝与删除锚点续页；搜索定向套件 **64 passed**，
+Ruff/diff 通过。尚无公开路由/capability，source lock/镜像/线上未变。
+
+### SEARCH-05B 授权查询快照与正式事件复验 — DONE
+
+依赖 SEARCH-05A DONE。实现调用主体/范围绑定、完整候选快照、revision、过期/容量、
+认证 cursor、snippet/原文偏移及正式 EventLog 复验；05C 依赖本片。
+
+2026-12-08 连续推进获用户明确授权，覆盖本任务每提交停止规则。SDK 独立提交
+`43a77bf`（owner/scope/revision HMAC cursor 与 TTL/容量），`1322335`（SQLite 事务
+候选快照和 EventLog/hash 复验），`8fa61e8`（查询服务和五秒 SQL progress deadline）。
+候选只保存定位；页面重读正式事件并检查当前显式范围，失效项跳过且完整性降级。
+短期 snapshot 重启失效，不伪装为持久会话事实。查询容量超限显式失败，不静默截断。
+
+### SEARCH-05C 原生 HTTP 与 typed client 初步接入 — DONE
+
+SDK `e910313` 接入现有 Session header 认证、查询 single-flight（实际线程完成才释放）；
+`96262bc`/`8ff4130` 为真实 Uvicorn TCP 认证/范围拒绝及正式事件返回测试；
+`565de20`/`ba678c5` 为 TypeScript 客户端与独立搜索 OpenAPI 生成类型，避免混入整个
+baseline 相对发布 schema 的无关漂移。`6f67550` 登记 F36 路由归属并通过 map check/run
+的范围拒绝配方；正向完整 CLI 配方仍未验收。`13624cb`/`eea5908` 添加显式 refresh：
+新搜索 locator/revision 产生独立快照，旧 cursor 继续读取旧快照。
+
+搜索/普通会话合计 **209 passed**，受影响 Ruff 通过，TypeScript build 通过；真实 TCP
+定向 1 passed。verify-agent-server doctor 首次被本机 SOCKS proxy 阻断，NO_PROXY=* 后
+通过，F36 配方 1 passed，已停止隔离服务且确认端口关闭。不声明 capability：发布前
+仍须完成 05D，不能将上述测试视为完整原生搜索能力完成。
+
+### SEARCH-05D 查询进度、完整性与发布契约收口 — DONE
+
+依赖 05B/05C DONE。补齐首次索引 pending 的任务追赶状态、零消息会话完整性、查询
+总预算（包括 EventLog 复验/覆盖检查）、页读取失效完整性计数、真实正向 CLI 配方及
+认证/资源边界复核；验证后才动态声明 capability。05 的旧表格依赖由本片收口，
+SEARCH-06/07 不得越过此门禁。当前 API 处于未声明能力的开发状态。
+后续 SDK `21ee39e`、`d808536`、`5c70de8`、`6b22fb1` 完成空日志/pending 区分、共享
+查询预算、全部不可用失败、排队读取返回前范围复核及稳定错误码；`4433ea4` 仅在原生
+index owner 成功启动时动态声明 conversation_session_search_v1。F36 正向无模型配方
+验证持久用户消息命中、locator 删除后 410；map run 两项通过。查询/普通会话 146 passed，
+额外工具日志回归 2 passed。大规模性能和单次不可中断 I/O 边界仍由 SEARCH-10 量化。
+
+### SEARCH-06 固定镜像本地验证 — DONE
+
+本机 OrbStack/default/desktop-linux 三个 Docker context 均无法连接 daemon。
+verify-agent-server capabilities 同样报告 docker=false。实际 arm64/amd64 镜像构建与
+contract probe 未执行，不更新 source lock 或线上 Runtime。缺少 DeepSeek key，模型
+依赖的技能配方未运行；只读搜索已有本地正式 EventLog/TCP 验证不替代完整技能验收。
+后续启动 OrbStack 后 Docker 恢复。SDK 固定为 `4433ea47179e297e413da7ce8ac63b70fd490d78`，
+归档 SHA-256 `eaa0cc07f8e7980d5929a94497d16d85f2e6fc55ec54a3f4087c4806de2a32b9`；
+lock/Dockerfile/build identity/provenance/contract expected 同步，四包仍 1.58.2。
+完整 arm64/amd64 镜像构建均通过既有契约、安全与 Chromium 探针，新增 search_check.py
+在两架构镜像内验证正式 EventLog 中文短词、分页与重启，均 PASS（网络隔离，无模型调用）。
+本地镜像身份 arm64 `sha256:8a440178cf5b3a6ab6a880173dc48400ea72c8f216769eef0c46deea6e89d395`，
+amd64 `sha256:0579f7b03f8cdf3e9348581a9760a319dd19b41c5929454d8999b7bee47c232a`。
+仅本地基线完成：线上独立 Workspace generation replacement 及原会话恢复尚未执行，
+不能声称已同步线上。下一可执行 SEARCH-07。
+
+### SEARCH-07 平台原生跨会话 Runtime 适配 — DONE
+
+依赖 SEARCH-06 DONE。正式批量请求/分页/refresh 与能力协商，按 runtime/session 隔离，
+范围外 conversation ID 拒绝；不静默回退旧逐会话扫描。
+平台提交 a04baf1/00d8a74/2160f5d：正式批量搜索、分页与有界 30 秒 refresh 追赶，
+新 revision 重置命中集合；旧 Runtime 无 capability 显式拒绝，范围外结果 fail closed。
+专用适配器 3 项通过。204 cleanup 解析已修复，不再将成功删除视为 JSON 解析异常。
+
+### SEARCH-08 平台批量搜索与部分成功 — DONE
+
+566edaf/8c477bb/7952358：按 Runtime Session 分组，冻结普通 locator 后释放事务再读
+Runtime；各组失败隔离，部分成功持久化最小 event/binding 定位并使用既有 is_partial。
+同会话结果页使用正式 batch-get，未支持能力时保留明确升级提示。未新增数据库字段，
+沿用既有 RLS。隔离 PostgreSQL 搜索范围/串行启动用例通过，修复旧夹具缺 principal 和
+未创建选择目录的前置问题。结果展示 helper 仍在 history lane 的 DB session 内调用外部
+batch API，短 prepare/read/project 边界尚待 SEARCH-10 收口，不能视为该性能要求已完成。
+
+### SEARCH-09 搜索 Web 反馈与事件定位 — DONE
+
+cabd2ca：提交中独立 pending/ref 防重、查询失败在弹窗显示、传输 deadline；搜索目标
+绑定目标 binding，定位等待从一秒提高到有界十秒，以覆盖正式 hydration。
+Web typecheck 通过，独立 Native conversation search 浏览器用例 1 passed。
+旧综合侧栏用例仍在根工作区菜单旧断言失败，未改产品行为绕过断言。
+
+### SEARCH-10 最终验收与未闭环项 — READY
+
+34e279e 镜像内规模探针：576 会话/每会话一条消息，完整 576 唯一命中，arm64 回填
+2.566s/暖候选查询 0.005s，amd64 仿真 5.272s/0.022s；不是线上长历史延迟承诺。
+平台 Runtime 全套 290 passed/3 failed：两项旧视觉能力字段预期、一项 resume 请求序列
+预期，搜索专用通过；基线源码已有视觉能力字段，未更改无关逻辑以使测试通过。
+尚需：结果展示 prepare/read/project 数据库边界、Web 跨宿主迟到提交隔离、更完整长历史/
+取消/并发压力与用户隔离矩阵，三项失败的隔离基线复跑，以及真实原会话恢复验收。
+线上独立 Agent Workspace Runtime replacement 尚未执行，所有部署服务仍未更改。
+不得将 SEARCH-10 或整个优化标记 COMPLETE；用户授权连续推进仍有效。
+
+后续 9213c83 为 Web 迟到创建响应增加用户/宿主/工作区 scope 校验，typecheck 通过。
+24031c1 将结果页改为授权 locator prepare、提交释放 DB 事务、外部批量读取、重新
+复核 lifecycle/RuntimeHandle 后投影，隔离 PostgreSQL 搜索用例通过。ab78cca 新增批量
+事件 identity drift/缺失项拒绝测试，连同批量 capability/scope 定向合计 5 passed。
+上述两项不再作为未实现项，但尚缺跨用户/删除竞态/长历史压力的完整矩阵验证。
+现有 576 会话探针仅覆盖每会话一条消息，不能替代长历史及前台交互压力门禁。
+进一步实跑 576 会话/57,600 条短消息：旧固定源码暖候选收集 4.937s，暴露 100 条内部
+分页反复查询开销。SDK a198a6e 将内部候选批次提高至有界 10,000，公开页仍 <=100；
+22 项索引/查询用例通过。更新 source lock 到 a198a6e81ade1142e0113491ea2c719cf8d73045，
+不可变归档 SHA f3cdd19b72335f2ca8e2b1c7c1a062ad03b7f62cd1406ff2c900d7c565a4e48c。
+新 arm64 完整镜像内同数据集回填（含创建日志）95.832s/暖候选收集 0.213s，57,600
+唯一命中无遗漏；这是候选快照耗时，不包含平台结果复验/浏览器，且不代表真实长工具输出。
+两架构完整构建均通过契约/安全/Chromium，amd64 新镜像基础搜索探针亦 PASS。
+新 image ID arm64 sha256:b44d434afa7cafe399a129636ef9f649d567588c927fe9140ce95aec657f76d2，
+amd64 sha256:493f9977a2418cedb94c14c69cb0ab70a76b9feac2282c8c6f90ef92403dbea1。
+用户隔离额外回归在无关删除响应旧预期（缺 pending_ids）失败，搜索用例通过；未记矩阵通过。
+尚未完成正式线上发布/replacement，SEARCH-10 继续 READY，用户连续推进授权仍有效。
+e1f3638 新增搜索 locator 的跨用户读取 404 断言，隔离 PostgreSQL 搜索测试通过；
+最终 Web 正式搜索命中/跳转/高亮定向复跑 1 passed（9.7s）。本地实现已具备候选版本，
+仍未完成线上 generation replacement/原会话恢复及并发交互压力全矩阵，保持 SEARCH-10
+未完成。发布必须先按部署规范取得当前目标的正式预检和活跃会话门禁，不自动改线上。
+
+### SEARCH-DEPLOY-01 搜索版本发布记录 — DONE
+
+用户授权服务器部署，发布 `6754fad8ecfa792a027498fc7ca186187eef3a77`。正式runtime预检、
+platform/web受管最小上下文与远端amd64构建通过；服务器侧原生状态保护备份及回滚tag完成。
+最终平台active=0，原生587会话中running/starting/executing/stopping=0。迁移退出0，
+api/stream-api/worker/runtime-provider/web同步更新，API/stream-api容器health/readiness均200。
+正式replacement将工作区第65代切为第66代，ACTIVE可写；运行image为
+sha256:8846cc51bbae53a78ce0edeea0940157b93f6cdd4b0636dea57e3a5b37978663，
+server_info源码a198a6e、归档SHA f3cdd19b72335f2ca8e2b1c7c1a062ad03b7f62cd1406ff2c900d7c565a4e48c
+与lock一致，四包1.58.2，原生搜索capability存在。原会话前后77条正式事件ID一致、finished。
+
+真实中文“搜索”查询SUCCEEDED、非partial、20条且有续页；“Talos”首屏0条但有续页。
+取证确认原生命中包含平台传输上下文，剥离后可见正文无关键词，投影过滤造成空页。
+这是准确性未通过项，不将SEARCH-10标记完成；没有向原会话发送模型消息。
+CLI health返回HTML未计通过，健康证据使用容器正式端点。release-finish两项完成，
+回收6份过期受管上下文及1个历史Web tag，保留当前/回滚镜像及状态备份；未删业务数据。
+
+### SEARCH-ACCURACY-01 可见正文过滤与空页补足 — DONE
+
+依赖线上验收发现。统一原生索引可见文本与平台传输封装投影，或有界补足被过滤的命中页；
+不能将隐藏上下文当作正文命中。修复后重新发布并验收中英文查询、续页及真实可见正文。
+2026-12-09 实现平台侧正式事件可见正文过滤：批量取得原生命中后，按既有传输封装投影
+校验关键词，再持久化 event/binding 定位，隐藏上下文不再成为新结果。历史搜索读取最多
+补足十个候选批次，按剩余页容量推进，不越过未返回的可见命中；预算耗尽保留续页游标。
+新增分页补足/耗尽/有界续页测试及数据库隐藏正文候选过滤，定向3 passed，Ruff/diff通过。
+仅Platform修复，不更新SDK、source lock或Workspace generation。线上发布验收待执行。
+后续用户授权提交部署：先发布abb92bd，线上可见正文回读一批EXECUTOR_UNAVAILABLE造成
+整组失败；6f4d57b将失败隔离到回读批次，保留其他命中并标记partial。定向3 passed，
+正式platform预检、受管最小上下文构建、迁移和api/stream-api/worker同步发布通过。
+最终线上版本6f4d57b5a707bb24001607b619d0df18bc563dbc；API/stream-api readiness均200。
+“Talos”新搜索SUCCEEDED、partial=true，首屏和第二页各20条，所有可见正文含关键词，
+两页重复0；原先空首屏问题已验证修复。少数事件批次暂不可读取仍明确报告部分结果，
+不宣称全部历史完整覆盖。Workspace Runtime未replacement，Web/Provider未更新。
+release-finish通过，回收1个历史Platform tag，无业务数据清理；当前/回滚镜像保留。
+
+### FR-738 Fork 按源会话防重与独立会话并发 — DONE
+
+依赖 FR-735 DONE。用户确认 Fork 记录属于左侧原工作区会话列表，不属于受管子会话列表。
+本片将 FR-735 的整个工作台共用锁改为用户／宿主／工作区／源 binding 范围的锁：同一源会话
+从确认窗口打开至后台响应结束只接受一次 Fork，点击其他回复或切走再切回也不重复请求；
+其他源会话可以独立创建 Fork。取消或请求结束仅释放对应源会话的锁，不影响仍在处理的 Fork。
+置灰占位、成功替换、失败提示与原请求回调隔离沿用 FR-735，不改变服务端授权与 Runtime。
+完成本片后下一可执行切片仍为 FR-736；已有未提交改动继续保留。
+
+验收：Web typecheck 与 `git diff --check` 通过；完整 Fork 定向浏览器套件 **8 passed**，含新增的
+不同源会话各自创建、同源不同回复及切换返回时拦截、乱序完成只释放对应锁、成功后再次显式确认、
+失败后再次尝试；既有置灰占位、成功去重、取消及回调隔离回归保持通过。受影响 ESLint 无错误，
+仅保留 FR-735 已核实的 `bootstrap` Hook 依赖告警。Alembic 唯一 head 仍为
+`0205_model_capabilities`，CURRENT 为零。只验证当前工作台的点击防重，不扩大为跨标签页或
+网络结果未知时的服务端互斥保证；服务端正式幂等与授权 Fork 验收继续由 FR-737 覆盖。
+本片未改动 API、SDK、source lock 或线上服务，FR-736 仍为下一可执行切片。
+
+### FR-735 Fork 创建即时反馈与异步来源隔离 — DONE
+
+本次用户要求从指定回复原生 Fork，分叉应具有独立子会话授权，并在后台创建期间立即显示置灰记录。
+按最小独立验收边界拆分：本片先实现 Web 创建反馈，依赖现有 FR-28／FR-86 原生 Fork 入口；
+两项前置均为 DONE。确认后在原工作区左侧会话列表显示不可打开的创建记录；成功以后端 binding
+替换，失败保留可移除的失败提示。请求冻结来源 binding／event／工作区，切换页面后的迟到回调
+不得操作新会话。现有服务端子会话授权检查保持，不能将 UI 反馈完成视为授权 Fork 已可用。
+
+后续 FR-736 负责原生 Fork 新父授权契约，FR-737 再接入平台及 Runtime 基线同步验收。
+原有未提交阶段说明样式、E2E 与浏览器设计文档属于已有工作，本片保留且不纳入提交。
+
+实现：确认窗口通过后立即在源工作区顶部添加置灰行与加载动画，展开源工作区及会话侧栏，滚动
+到新记录；占位不伪造服务端 binding，不支持打开、拖拽或会话菜单。同步锁覆盖确认窗口及请求，
+防止重复点击。成功后用正式结果展示正常行，并在列表未追上时保留该结果，后续按 binding 去重。
+失败显示可移除的失败行及原请求错误，不自动重复提交；切换 binding 后成功不抢路由，失败不污染
+当前会话。占位记录仅为当前页面的交互状态，刷新后的会话事实仍完全来自服务端。
+
+验收：Web typecheck 通过；新增六项真实 Chromium 用例及三项既有定向回归共 **9 passed**。
+覆盖根／目录归属、收起侧栏与分组自动展开、占位置灰且禁用、重复点击、旧列表下成功记录保留、
+正式历史截断、成功去重及刷新、取消、失败记录移除、切换 binding 后成功／失败回调隔离。
+已检查根／目录两张浏览器截图。受影响 ESLint 无新增问题；原有 `startGoalFromComposer` 的
+`bootstrap` Hook 依赖告警在 HEAD 与工作树均存在，本片保留。`git diff --check` 与状态唯一性
+通过，Alembic 唯一 head 为 `0205_model_capabilities`，未变更迁移、SDK、source lock 或线上服务。
+当前切片 NONE，下一可执行 FR-736；本片不表示带子会话授权的 Fork 已解除后端限制。
+
+### FR-736 原生 Fork 独立子会话授权契约 — DONE
+
+依赖 FR-735 完成后执行。扩展固定 SDK baseline 的正式 Fork 类型及生命周期，允许为分叉装配
+新父身份的子会话工具配置，持久化／重启一致，原子拒绝错误目标身份。保留所选回复正式祖先路径，
+不复制已有子会话，不重放历史子会话动作；新配置不能管理原父或兄弟的子会话。覆盖新旧 Fork
+兼容、独立父身份、持久恢复、失败清理与实际 HTTP 契约。不得直接删除平台授权检查。
+
+SDK baseline `7f17d4b2f2955ea0545baffd5187c28803820298` 提供正式 `child_authority` 字段，
+并通过 `/server_info` 声明 `governed_conversation_fork_v1`。对受管父会话，原生服务验证目标
+会话／作用域、Runtime Session、generation、工具配置和历史边界，再将新配置随原生分叉持久化。
+所选路径上未完成的子会话工具调用会在创建前拒绝。普通分叉仍采用既有 API。
+
+定向回归 **26 passed**，含真实 Uvicorn TCP 请求、缺失和错误授权的拒绝、相同 ID 重复冲突、
+原会话与新会话配置隔离、原生持久重载、正式事件边界和未完成动作拒绝。Ruff 与 diff 检查通过。
+另一次较宽的 macOS 测试在既有远程 SDK WebSocket 订阅等待超时，未算入通过数。
+
+### FR-737 平台授权 Fork 集成与固定 Runtime 本地验收 — DONE
+
+依赖 FR-736 DONE。工作台和 FlowRun 节点的正式 Fork 均为新 binding 冻结独立子会话授权，
+保留源目录版本和已冻结的治理能力。平台读取原生 Fork 的来源、事件边界和目标工具参数后才
+激活 binding。同一源会话的请求由 PostgreSQL 事务锁互斥，同一来源、事件和幂等键重试使用
+同一目标身份。原子拒绝旧 Runtime 和不匹配的授权。已发布的 Environment Version 保持原冻结记录。
+
+source lock 和构建身份指向 SDK `7f17d4b2f2955ea0545baffd5187c28803820298`，归档 SHA-256
+为 `531512e03579fd34fb6d75055894a1da6626aaccfe2876131b7814381f8e949c`。已构建本地
+Linux arm64 和 amd64 镜像，核实四包 1.58.2、实际镜像身份、原生能力和归档 provenance。
+两种镜像均通过真实 HTTP 拒绝原授权、按 ID 重试、按边界保留历史、重启与后续输入验证。
+另用隔离状态目录完成旧 V5 镜像到新 arm64 镜像的交接，验证原会话 HEAD 恢复并可创建独立分叉。
+
+定向 PostgreSQL 与宿主测试 **7 passed**，适配器／版本锁定测试 **9 passed**，浏览器 **8 passed**，
+Web 类型检查、SDK TypeScript 构建、新增 Ruff 问题核对和 diff 检查通过。较宽的平台回归
+286 passed / 10 skipped，既有子会话 prepare 超时测试在两次运行的不同参数上未通过；
+定向 Fork 测试和实际镜像验证通过。Alembic 唯一 head 为 `0205_model_capabilities`。
+
+2026-11-18 已发布 Talos `d5df2f054f76ef23f8312ba0fad9e4edc13ccf75`。
+迁移退出码为 0，Web、API、stream-api、Worker 和 Runtime Provider 运行在该提交；
+公开健康检查、会话直达路由和静态资源路径验证通过。已验证 Linux amd64 镜像
+`sha256:47a3caefe863266e48a354bae7c348fa4013e0eff4ae0332991972cbdcf52acf`，
+配置的工作区镜像引用已解析到该镜像。服务器上的契约探针核对了上述 SDK commit、归档 SHA-256
+以及 `governed_conversation_fork_v1`。
+
+2026-11-20 经用户确认，目标 Agent 工作区通过平台正式 replacement 从第 63 代切到第 64 代。
+切换前通过原生活动门禁，校验了受保护的持久状态备份和旧镜像回滚标签。替换任务首次执行成功，
+第 64 代为 `ACTIVE` 且可写。实际运行容器的 digest 与上述镜像一致，四个 OpenHands 包均为
+`1.58.2`，`/server_info` 的 build SHA、build ref、Fork capability 和源码归档 provenance 均通过核对。
+持久状态挂载保持一致。两个原会话的 binding、工作目录版本、原生事件 HEAD 及最新窗口的
+84 条和 75 条正式事件已复读，输入 readiness 均为 `finished` / `ready`。平台公开健康检查通过。
+
+### FIX-WORKSPACE-IMAGE-HANDOFF Agent 工作区手动切换镜像 — DONE
+
+显式替换选用平台配置的 Runtime 镜像，自动恢复继续使用工作区当前镜像。旧容器先停止接收新请求，
+保留至原生父子身份核验，再由 Provider 停止旧 writer。候选 generation 通过恢复核验后才激活；
+确定性错误会围栏候选容器并回退至上一版镜像。父子会话原始冻结记录与旧 generation 工具授权
+不变，已验证的新 generation 可继续承载原用户会话；FlowRun 镜像选择不变。
+
+验收：父子恢复套件和工作区定向测试覆盖跨镜像读取与续聊、旧授权拒绝、失败回退与普通自动恢复。
+实际发布须单独验证固定镜像的原生历史读取、替换前备份及空闲门禁、实际 digest 和原会话恢复。
+
+### FIX-RUNTIME-NPM-MEEGLE 默认配置终端 npm 与 Meegle CLI — DONE
+
+2026-11-12。默认 Runtime 种子在 Node 24.22.1 上固定 npm／npx 12.2.2，预装 Meegle CLI
+1.0.28。保留镜像内原有工具的安装策略；不在构建时运行 Meegle 安装向导或发起 OAuth。
+Setup 和 Agent Runtime 为 npm 分配独立、限额且可执行的临时缓存，普通 `/tmp` 仍为 `noexec`。
+旧环境的已冻结镜像不变；目标终端的设备码登录流程见部署文档。
+
+验收：完整 Linux arm64 Runtime 镜像构建通过，包含 OpenHands 契约、镜像安全和 Chromium 探针。
+Docker 复现旧挂载下的 `npx` 权限错误；新镜像以 root 和 UID 10001 分别验证 npm／npx 12.2.2、
+离线 `npx` 执行、Meegle 1.0.28 和设备码参数。镜像无 Meegle 登录配置，离线认证状态为未登录。
+HOME 缓存定向测试 3 passed，Dockerfile 静态检查、Ruff lint、Alembic head 与
+`git diff --check` 通过。未执行远程发布。
+
+### FIX-RESTORED-IMAGE-SEND 恢复草稿后随消息发送图片 — DONE
+
+2026-11-10。浏览器草稿和待发送消息只保存附件引用；发送前按宿主授权恢复图片内容，
+现有会话、首条消息及重发均可继续提交内联图片。普通文件仍按路径传递。
+
+按用户授权发布 Web 提交 `622b04435157d65d65a55a66e289d49b692714be`，包含模型能力表格和
+已发布的草稿图片预览修复。受管上下文 SHA-256 为
+`4fca48aec834bb884d01d2a452eddd64f044a16511407b0de8e482fcbe05dd71`，
+运行镜像 ID 为 `sha256:58cfbbdd2af1feb3a5d7f8e2b350a1923dfa98f9b5c4c2ef4ad984ecb956f4c2`。
+
+线上 130 个页面及 JS／CSS 资源与运行镜像一致。Web、API 和 stream-api 健康检查、四个
+Talos 入口、根登录页及 API 401 均通过；全新 Chromium 的四项 API 请求均使用部署前缀。
+使用已发布资源和隔离 API 夹具跑通两项浏览器回归，核对恢复的图片进入发送载荷以及模型能力
+表格可搜索、编辑与恢复默认。正式 release-finish 后复核上一版回滚镜像、40 个未更新容器及
+服务器配置指纹均通过。
+
+### MODEL-VISION-CATALOG 全局模型视觉能力 — DONE
+
+2026-11-10。超级管理员可从账户设置的「模型能力」页按精确模型名查看跨供应商去重的模型，
+设置视觉能力或恢复默认。DeepSeek 系列默认关闭，其他模型默认开启；同名模型的覆盖值
+跨供应商和账号生效。目录只投影模型名称和能力，不读取其他用户的供应商配置或认证。
+
+平台在创建或重新绑定模型时将有效配置传给固定 OpenHands 的 `capability_overrides`。
+文本模型的交互消息及 FlowRun 图片输入保留工作区文件路径，不发送内联图片内容；
+工具可访问原文件，文本模型仍不能直接理解图像。运行中的会话沿用其当前原生模型配置。
+
+本地通过 16 项 OpenHands 适配器用例、2 项 PostgreSQL 集成用例和 6 项浏览器用例。
+隔离数据库验证 0205 升级、回退和重升，以及启用 RLS 时普通数据库角色下的管理权限
+和供应商隔离。Web typecheck、受影响代码 lint 与 diff 检查通过；Pyright 相对基线无新增
+诊断。两项日志断言与数据库测试同进程运行时在基线同样失败，独立运行通过。
+Alembic 唯一 head 为 `0205_model_capabilities`。
+
+#### MODEL-VISION-CATALOG 发布验收
+
+2026-11-10。按用户授权发布 `b59c40153af21f5454f4f9b8989e42ac8749ecde`。
+Platform／Web 两个 commit 绑定最小上下文的源码 SHA-256 分别为
+`71beef150bf4b492ce0baa9f8571af2c45343d9118d553f1b9eab9652a3738e4`、
+`0e91c5bc2407b17049b0aa4e46002a566d59fc68591c1dfd4960a13159e55218`；
+实际运行 linux/amd64 镜像 ID 分别为
+`sha256:b60fa2532d373363db825e677b6aa3e94367e60a67498df772f6726144bdcd73`、
+`sha256:52fae397ffeffb3c6333c4854408b0f1963c4909e3395b0a545ba2000b5b63be`。
+
+迁移退出码为 0，数据库 revision 与模型能力表核验通过；API、stream-api、Worker 和 Web
+均运行发布提交。API 与流式 API health／readiness、128 个线上资源哈希、四个 Talos
+登录入口与深层路由、根登录页和新 API 未认证 401 通过。全新 Chromium 核对四项请求均使用
+部署前缀且无页面错误；已发布的模型能力页使用隔离 API 夹具验证，未修改生产模型配置。
+
+两项正式 release-finish 完成，回收两个过期受管上下文及三个历史 tag，保留上一版回滚镜像。
+收尾后复核运行版本、迁移、健康、37 个未更新容器与服务器配置指纹均通过；Runtime Provider
+及会话运行容器保持原镜像和启动时间。
+
+### FIX-WORKSPACE-INTERACTION 工作区标签切换与文件分栏性能 — DONE
+
+2026-11-10。基于已提交的工作区文件预览与分栏实现，无前置待完成切片。
+全屏会话／文件标签切换、轮询与分栏拖动会重复执行整份源码高亮及行号树协调。
+按内容、语言和预览类型缓存源码 DOM，同时缓存 Markdown 渲染，并用 CSS
+containment 隔离文件预览的固有宽度、布局与绘制。
+
+900 行 Java 受控 Chromium 场景中，三次标签往返和一次 30 步分栏拖动，重复高亮
+从 38 次降为 0 次，ScriptDuration 从约 725ms 降至约 194ms。该数字仅表示本机
+受控交互样本。新增回归验证拖动实时跟随、滚动位置保留及切换文件后的内容／高亮
+更新，截图核验通过。13 项定向用例中 11 项通过，两项失败分别为复制路径快捷键
+仍使用旧 Alt 断言、最小宽度折叠仍使用旧阈值断言；以 HEAD 原始 TSX／CSS 在独立
+本地 Vite 服务复跑，两项均出现相同失败。
+
+Web typecheck、新增测试 ESLint、受影响 TSX ESLint 零 error 与 diff 检查通过。
+TSX 的既有 bootstrap Hook 依赖 warning 在 HEAD 源码 stdin 检查中同样存在，严格
+零 warning 检查因此失败。Alembic 唯一 head 为 0204_case_flow_run_ownership。
+本片仅涉及 Web，已完成下述发布验收。当前与下一可执行切片均为 NONE。
+
+#### FIX-WORKSPACE-INTERACTION Web 发布验收
+
+2026-11-10。按用户授权发布 Web 提交
+`55f13e90da59a7a2113d4cc5dd8a1d46d9d3d48b`。正式远端预检、commit 绑定最小
+上下文、linux/amd64 构建和定向 recreate 通过。源码包 SHA-256 为
+`24a6d9febeb5f278475028142c5292c120fa4b90162788b7f6469b0a76518481`，
+镜像 ID 为 `sha256:10d5719cd129b80edc2aa827ebd1b79c9adead5c3c75bf6a941739e31eb09149`。
+
+旧 Web 镜像已保留为回滚版本。实际运行 revision、Web HTTP、API／stream-api
+health 与 readiness 通过，46 个其余容器的镜像／启动时间及服务器配置哈希核对一致。
+127 个外部页面及 JS／CSS 文件 SHA-256 与运行镜像一致，四项 Agent 入口与深层路由、
+根登录页及 API 401 边界通过。全新 Chromium 四个 Talos 登录入口均通过，
+四项 API 请求使用部署前缀，根 API 请求和页面错误均为 0。
+
+以实际发布资源配合隔离 API 夹具，四项浏览器回归通过，覆盖文件标签往返、实时
+分栏宽度、滚动位置、切换文件高亮更新、折叠／展开及全屏／标签样式。
+正式 remote-release-finish 完成，回收两个过期受管上下文和两个精确历史镜像标签，
+沿用最近三份成功上下文、24 小时内上下文、实际路径引用与每仓库一个回滚镜像保留策略。
+发布收尾后复核运行 revision、健康、46 个保护容器和服务器配置通过。
+
 ### CLI-SKILL-SYNC 当前平台 CLI 与 Skills 对齐 — DONE
 
-2026-11-06。按当前公开路由与请求 schema 复核 npm CLI 和全部 FlowWeave
+2026-11-06。按当前公开路由与请求 schema 复核 npm CLI 和全部 Talos
 skills。补齐用户技能／插件市场来源、会话能力批量注册与 Skill 升级、认证同步、
 原生上下文与压缩、归档／恢复／未读、自动化运行会话与失败 occurrence 删除、
 主要供应商、Case 复制／导入导出／提前结论确认、逐步记录配置与运行端口快捷入口。
@@ -137,7 +1452,7 @@ api／stream-api 的 health 和 readiness 通过。六个受影响平台源码�
 
 公网首页、Agent 深层路由、定时任务及根应用返回成功，126 个 JS／CSS 资源
 SHA-256 与实际 Web 镜像一致，认证边界返回 401。全新浏览器验证两个应用
-登录页及 Agent 深层路由通过，FlowWeave 请求使用部署前缀，页面错误为 0。
+登录页及 Agent 深层路由通过，Talos 请求使用部署前缀，页面错误为 0。
 取回实际 Web 镜像静态资源后，以隔离 API 夹具运行技能同步四项浏览器回归，
 覆盖成功、失败重试、旧版不在目录、28 技能滚动与跨筛选全部同步，全部通过。
 此功能验收使用发布资源与受控接口，线上既有会话的真实同步仍由用户操作确认。
@@ -435,9 +1750,9 @@ remote-release-finish 成功，无过期上下文候选；按受管规则回收�
 标签并保留最新回滚镜像。收尾后实际版本、平台健康、服务器配置及其余 37 个容器
 复核通过。本记录仅覆盖 Web 发布，FR-732 后台发布状态仍见其自身记录。
 
-### FR-732 移除 FlowWeave 子会话调用指导注入 — DONE
+### FR-732 移除 Talos 子会话调用指导注入 — DONE
 
-依赖 FR-730 DONE。用户要求删除与 OpenHands 工具描述重复的 FlowWeave 提示词。
+依赖 FR-730 DONE。用户要求删除与 OpenHands 工具描述重复的 Talos 提示词。
 父能力装配不再追加 CHILD_USAGE_GUIDANCE，传入 AgentContext 完整保留；调用指导
 由 OpenHands 工具自身描述提供。历史 V3／V4／V5 Manifest 的 usage_guidance 仅为
 冻结摘要兼容而保留，不再从该入口进入模型系统上下文。已有 OpenHands 会话的
@@ -570,7 +1885,7 @@ CURRENT 唯一性检查通过。历史重复编号 FR-506／528／553 保持原�
 ### FR-703 固定 upstream main 完整合入 SDK baseline — DONE
 
 依赖：FR-702 DONE。以设计固定的 `ce5716a3c0a955a85bb0cc4dcfaa94d5fefcda50`
-完整合入 SDK baseline，保留 FlowWeave 扩展和已撤回浏览器改动的历史，逐项处理冲突。
+完整合入 SDK baseline，保留 Talos 扩展和已撤回浏览器改动的历史，逐项处理冲突。
 不 cherry-pick 子会话提交，不开放 Worktree 产品功能，不部署。
 
 完成（2026-10-26）：SDK baseline 原 HEAD `2c8025ff1` 完整合入固定 upstream
@@ -597,15 +1912,15 @@ Goal reload 对账进入既有生命周期执行器，避免重新引入默认�
 必要标题 trace 测试适配，SDK 工作树干净，两个精确 parent 已核对，未推送。
 
 测试临时目录放在本工作树 `.tmp/fr703`，设置 Git discovery ceiling 防止非 Git 场景误识别
-外层 FlowWeave 仓库；此前因此产生的三项环境失败不计作产品故障或通过。忽略的 SDK
+外层 Talos 仓库；此前因此产生的三项环境失败不计作产品故障或通过。忽略的 SDK
 build 副本影响全局动态属性扫描，验证时只临时移至 `.tmp`，完成后原样恢复，未提交生成物。
-FlowWeave source lock／归档／依赖锁仍为原 1.54.0，本片不构建镜像、不运行迁移／Web E2E、
+Talos source lock／归档／依赖锁仍为原 1.54.0，本片不构建镜像、不运行迁移／Web E2E、
 不开放子工具或 Worktree、不部署。Alembic 唯一 head 仍为 0174；后续 FR-704 负责完整
 扩展／实际契约回归和来源依赖冻结，不能把本次源码合并当作 Runtime 已升级。
 
 ### FR-704 上游合并回归与 Runtime 来源依赖身份 — DONE
 
-依赖：FR-703 DONE。验证全部 FlowWeave 扩展、受影响原生回归和实际可执行契约，
+依赖：FR-703 DONE。验证全部 Talos 扩展、受影响原生回归和实际可执行契约，
 核对 Profile／Settings schema、四包、来源归档及自有 Docker／依赖链；正式冻结身份。
 
 完成（2026-10-26）：固定来源为 `ecf0aec091463fb242b0c5ab59d155c65d96ded8`，
@@ -695,7 +2010,7 @@ startup 参数并以 180 秒通过；默认仍为 30 秒，HTTP／运行和读�
 REST 或 WebSocket，不能把本次存储测试当作新 API、实际 Runtime 镜像或模型验收。
 
 本片未实例化 store 到 ConversationService，未修改原 children 路由／请求／事件，
-未启用任何工具或浏览器入口；跨用户／父 Tool 权限继续由 FR-706 负责。FlowWeave source
+未启用任何工具或浏览器入口；跨用户／父 Tool 权限继续由 FR-706 负责。Talos source
 lock、归档和验收镜像仍固定 FR-704 的 `ecf0aec09`，新扩展须在 FR-709 与其余扩展一起
 锁定；本片不构建／部署、不推送，不更改旧 V1／V2 或现有 Runtime。当前 NONE，下一可执行
 FR-718；原计划 FR-705 的 429、子准备、首轮治理／投递及 native 创建中崩溃恢复明确保留
@@ -730,7 +2045,7 @@ F35.release 因无 DEEPSEEK_API_KEY 记录 blocked，不能将受控 LLM 回归�
 验收，后续 FR-717 仍须补齐。feature-map check 通过，三个新路由均已归属并有驱动；
 全局 coverage 仍有既存 activity／context 两条未归属路由，不宣称全图通过。
 
-FlowWeave 本片只更新设计和进度，无迁移；唯一 Alembic head 仍为
+Talos 本片只更新设计和进度，无迁移；唯一 Alembic head 仍为
 0174_agent_workspace_user_defaults。source lock／归档／镜像仍固定 `ecf0aec09`，最终
 扩展归档与 V3 消费由 FR-709 冻结；未更新包版本、TypeScript 发布客户端 schema 或旧
 V1／V2，未接入平台／Web 产品入口，未部署、推送或替换已有 Runtime。当前 NONE，
@@ -773,7 +2088,7 @@ verify-agent-server 独立进程 F35.launcher recipe 通过，实际认证、pre
 仍留 FR-717。feature-map check 通过，新增路由已归属且有驱动；全局 coverage 仍有既存
 activity／context 两条未归属路由，无重复归属或未驱动新路由。
 
-FlowWeave 仅更新设计与进度，无迁移，Alembic 唯一 head 仍为
+Talos 仅更新设计与进度，无迁移，Alembic 唯一 head 仍为
 0174_agent_workspace_user_defaults。source lock／包／镜像维持 FR-704 的 `ecf0aec09`，
 最终扩展冻结与静态 V3 消费由 FR-709 完成。未开放产品入口、未推送、部署或替换现有
 Runtime；当前 NONE，下一可执行 FR-707，提交后停止。
@@ -819,7 +2134,7 @@ verify-agent-server 独立进程 F35.queries recipe 通过，覆盖两个新路�
 FR-717 补齐。feature-map check 通过，两个新路由均有归属和驱动；全局 coverage 仍有
 既存 activity／context 两条未归属路由，无重复归属或未驱动新路由。
 
-FlowWeave 仅更新设计和进度，无迁移；Alembic 唯一 head 仍为
+Talos 仅更新设计和进度，无迁移；Alembic 唯一 head 仍为
 0174_agent_workspace_user_defaults。source lock／包版本／镜像保持 FR-704 的 `ecf0aec09`，
 最终扩展归档及 V3 消费由 FR-709 冻结。未开放平台／Web 入口、未推送、部署或替换
 已有 Runtime；当前 NONE，下一可执行 FR-708，提交后停止。
@@ -870,7 +2185,7 @@ verify-agent-server 的 F35.commands 独立进程 recipe 通过，两个新路�
 通过，两个新路由均有归属和驱动；全局 coverage 仍有既存 activity／context 两条未归属
 路由，无重复归属或未驱动新路由。
 
-FlowWeave 只更新设计和进度，无数据库迁移，唯一 Alembic head 仍为
+Talos 只更新设计和进度，无数据库迁移，唯一 Alembic head 仍为
 0174_agent_workspace_user_defaults。source lock／包版本／镜像仍固定 FR-704 的 `ecf0aec09`，
 本片不改 V1／V2、发布客户端 schema 或既有 Runtime；最终扩展归档与 V3 消费由 FR-709
 冻结。未开放平台／Web 入口、未部署、推送或替换运行时。当前 NONE，下一可执行 FR-709，
@@ -918,7 +2233,7 @@ provider／workspace／Settings 夹具、显式身份缺失和列表排序预期
 
 独立 frozen 依赖环境通过 pip check、正式 fetch_source 归档校验、四包安装及完整可执行
 contract（含六个原生 child 工厂、八条路由、shared-only、稳定提交／来源字段），未调用模型。
-实际 FlowWeave Tool.params 编译结果经归档的 native resolve_tool 解析，未产生事件／run。
+实际 Talos Tool.params 编译结果经归档的 native resolve_tool 解析，未产生事件／run。
 本片没有构建新镜像；完整 Runtime／真实模型／双宿主业务门禁继续由 FR-717 完成。
 新增模块 Pyright 零错误，受影响旧模块七项诊断与 HEAD 逐项相同；新增及受影响 Ruff
 检查除六条原有长提示词 E501 外通过，源码 AST、diff、来源一致性与状态／依赖核对通过。
@@ -1081,7 +2396,7 @@ secret 种子、调整 StoredConversation secrets 与 Agent MCP 配置，再创�
 
 验收：定向原生套件 **366 passed**，其中 14 项新治理测试和正式身份／旧形状回归；另有
 **2 passed** 的真实 Uvicorn HTTP／受控 LLM 回归，核对 resolve、旧 verify 相等、governed
-prepare、首轮 release、后续发送与 interrupt。最初三项 Git 目录失败由 `.tmp` 位于 FlowWeave
+prepare、首轮 release、后续发送与 interrupt。最初三项 Git 目录失败由 `.tmp` 位于 Talos
 仓库内触发；设置本轮临时根的 GIT_CEILING_DIRECTORIES 后三项独立复测及全套通过，未改生产
 Git 行为。受影响九个 Python 文件的 Ruff／PEP8／Pyright、动态属性／依赖／注册检查通过。
 
@@ -1096,7 +2411,7 @@ resolve proof 为 403。全部 run 均 doctor 后驱动并停止，只操作本�
 全局 coverage 仍有既存 activity／context 两条未归属，不能宣称全图覆盖通过。
 
 证据位于 `.tmp/fr720/`；SDK 忽略的 generated build 已原样恢复。Alembic 唯一 head 保持
-`0177_agent_child_parent_manifest`，本片无迁移。FlowWeave source lock 仍固定
+`0177_agent_child_parent_manifest`，本片无迁移。Talos source lock 仍固定
 `3a4f5f1f61082430e8a2ccf8d59e52c9f4eab5dc`，没有重解释 V3／旧 Manifest、修改镜像、
 平台／Web 产品入口或任何远端。FR-721 冻结新增能力版本和静态契约，FR-722 接两宿主预留／
 凭据重签／恢复并解决首轮 PROVISIONING 授权时序；FR-712 依赖 FR-722。当前 NONE，
@@ -1997,7 +3312,7 @@ SDK 定向 pre-commit 通过；baseline 原有 build/lib 副本干扰动态属�
 42 条既有诊断，与改动前逐条消息一致，无新增诊断；四条既有行长问题
 保持原范围，受影响文件其余 Ruff、Python 语法及 diff 检查通过。
 
-发布输入绑定 FlowWeave 提交 `c9d9627ddbd65df2ad4c042c06bad8f34b1f7cbd`。
+发布输入绑定 Talos 提交 `c9d9627ddbd65df2ad4c042c06bad8f34b1f7cbd`。
 正式 runtime 预检、受管 platform 最小上下文、linux/amd64 镜像构建、构建内
 及独立无网络完整镜像契约均通过。Runtime 实际 image ID 为
 `sha256:130a14ec283d8faf704b8d1a155f82afa659f2218a4a36cedbc9cad99e6dc33c`，
@@ -2050,7 +3365,7 @@ AGENTS 与部署文档已加入 baseline 发布必须同步独立 Agent Runtime 
 仍有运行会话时明确保留未完成状态。同步纠正 AGENTS 中过期的上游锚点与四包版本。
 已有 FlowRun 的冻结镜像与 Environment Version 不因此改写。
 
-实际升级完成于 2026-10-27。发布输入绑定已提交 FlowWeave
+实际升级完成于 2026-10-27。发布输入绑定已提交 Talos
 `40dad3e9f120b3fbb07fe77f9eca1a9a575a9dd5`，正式 runtime 远端预检通过。
 服务器已备有与当前 source lock 一致的 linux/amd64 镜像，本片复用该不可变镜像，
 未声称重新构建。实际 image ID 为
@@ -2209,7 +3524,7 @@ stream-api health/readiness 均通过，服务器配置和其余 47 个容器 im
 关键 Chromium 用例，全部通过；浏览器实际加载的 46 个 JS／CSS 文件 SHA-256
 与运行容器一致。这些用例与本地 27 项重叠，不累加为不同用例，也不代表真实
 模型业务执行。服务器侧全新 Chromium 验证实际公开登录页、Agent 深层路由和根
-登录页，两个 FlowWeave 页面均观察到 `/flowweave/api/v1/` 请求且无根路径 API；
+登录页，两个 Talos 页面均观察到 `/flowweave/api/v1/` 请求且无根路径 API；
 两项公开认证 API 均为 401，未向业务会话发送、暂停或重放消息。
 
 正式 remote-release-finish 通过版本、健康和容量收尾，回收一份过期受管 Web
@@ -2965,7 +4280,7 @@ HTTP、Case 新列以及强制 RLS／用户隔离策略检查正常。平台发�
 容器不变，最终 Web 切换阶段其余 37 个容器不变；含 Runtime Provider 与既有
 Runtime，服务器 Compose／env 摘要保持一致。
 
-最终版本的服务器真实 Chromium 验证 FlowWeave 登录、Case 路由、Agent 深层路由
+最终版本的服务器真实 Chromium 验证 Talos 登录、Case 路由、Agent 深层路由
 和根登录页均通过，公网未登录 API 正确返回 401。全新浏览器确认认证请求带正式
 部署前缀，无根 `/api/v1/` 请求；线上实际加载的 43 个 JS／CSS 文件 SHA-256 与
 联合 Web 回归产物一致。没有向生产写入测试 Case 或业务节点。
@@ -3433,7 +4748,7 @@ FR-670 发布补记（2026-10-23）：代码提交 `c5930598016a6cf883e9f454b709
 控制面无重启／OOM，健康正常，四核负载约 1、可用内存约 12 GiB、磁盘约 46 GiB。
 这些状态仅排除检查时的资源耗尽，不能替代消息端到端验证。
 
-修复仅涉及 FlowWeave：查询使用原生 EventService 要求的完整类身份，响应仍验证
+修复仅涉及 Talos：查询使用原生 EventService 要求的完整类身份，响应仍验证
 短 JSON discriminator；首发丢响应核对沿正式 parent_id 允许唯一的 SystemPromptEvent
 祖先链，拒绝任意其他事件、缺失祖先、循环与多个候选，不扫描正文／猜测时间或重发。
 既有 reservation 可由相同幂等键重试完成激活，不自动重放用户操作或手工改业务数据库。
@@ -3508,7 +4823,7 @@ readiness、Web HTTP 及上线后日志检查通过，错误标记为零。线�
 已有会话 binding 身份摘要保持一致；服务器 Compose／env 内容未变，其他 34 个容器的
 镜像与启动时间未变。未更新或替换 Runtime Provider／OpenHands Runtime。
 
-公网 FlowWeave 登录页、Agent 深层路由及根登录页在服务器侧实际 Chromium 通过；
+公网 Talos 登录页、Agent 深层路由及根登录页在服务器侧实际 Chromium 通过；
 公网无凭据 API 返回 401。浏览器经已验证 Web 入口的 SSH 转发核对 API 部署前缀、
 授权边界与零页面错误；不将其描述为本机公网直连。按需转发大型 JS 曾导致测试加载
 超时，后改为提取运行 Web 容器的实际 JS／CSS，缓存同锁定版本字体，并逐项与该容器
@@ -3523,7 +4838,7 @@ platform／web remote-release-finish 均通过版本和健康门禁；按既定�
 ### FR-667 撤回 Runtime 扩展并收敛工作区文件交付 — DONE
 
 依赖：FR-666 DONE。用户明确要求不修改 OpenHands 后，撤回 FR-666 的原生工具扩展，
-恢复先前 source lock、归档／provenance、Dockerfile 和平台契约。保留 FlowWeave 的
+恢复先前 source lock、归档／provenance、Dockerfile 和平台契约。保留 Talos 的
 当前工作区相对图片解析、binding 授权及预览修复；将工具自动输出的真实复制／存在核验
 纳入平台交付上下文。工作目录只决定默认相对路径，交付指令不声称能强制模型或工具的
 任意写入位置；不把模型生成的错误路径改写成不存在的文件，也不开放内部状态目录。
@@ -3531,7 +4846,7 @@ platform／web remote-release-finish 均通过版本和健康门禁；按既定�
 新发布仅使用修正后的 platform／web commit，旧 Runtime 上下文不会用于构建或发布。
 
 验收：OpenHands 撤回提交 `2c8025f` 的整棵源码树与原锁定 `73e3cd8e` 无差异，
-FlowWeave 的六个 Runtime 输入／契约文件均逐字节恢复到本任务前版本，删除未发布的新 SDK
+Talos 的六个 Runtime 输入／契约文件均逐字节恢复到本任务前版本，删除未发布的新 SDK
 归档。工作区文件路径／符号链接边界及 Runtime 工作目录适配 14 项、图片投影 36 项、
 源码供应链与固定归档 5 项通过；交付上下文 AST 通过，Ruff 与提交前基线相同
 （六项既存 E501、零新增）。FR-666 的两项浏览器 E2E 和 Web 静态检查仍覆盖保留的
@@ -3559,7 +4874,7 @@ web 镜像为 `sha256:caa76a973d56e59825af3405476b38af32a535b8c1817e993264eca16a
 运行同一代码 revision。API／stream-api health 与 readiness、Worker 状态及 Web HTTP
 均通过，容器内工作区交付配置源码 SHA-256 与冻结构建上下文一致。
 
-实际服务器 Chromium 验证公网 FlowWeave 登录、Agent 深层路由及根登录页均成功，两个
+实际服务器 Chromium 验证公网 Talos 登录、Agent 深层路由及根登录页均成功，两个
 未认证 API 入口返回 401。经 SSH 转发已声明的 Web 入口，在全新浏览器上下文核对实际
 API 请求使用 /flowweave/api/v1，根 /api/v1 无请求，页面无 JavaScript 错误；该转发
 验证不记作本机公网直连。使用部署后的实际静态资源与受控 API 完成工作区图片 E2E，
@@ -3649,21 +4964,21 @@ Observation 和 ToolSet 的上述 36 项全部完成。未执行模型、重建�
 
 | 切片 | 风险 | 状态 | 范围 |
 | --- | --- | --- | --- |
-| FR-514 | 模型调用内部重试没有真实进度投影，最终错误以高干扰错误卡片展示 | DONE | OpenHands baseline commit `4e130c408745934743bc9be5c4b18c830020957b` 新增非持久化结构化 retry frame，真实投影 `1/5` 至 `5/5`，保留正式终态错误与脱敏分类；FlowWeave 按 binding/session 隔离状态，区分模型重试与 WebSocket 恢复，不重发用户消息、不删除会话、不显示红色错误卡片。源码归档固定为仓库内不可变包，SHA-256 `13a1812371687a4f57a4874cbb6b8cabe91fce041b1ba758affd5140ea4ee770`；未推送远端、未创建 PR。 |
+| FR-514 | 模型调用内部重试没有真实进度投影，最终错误以高干扰错误卡片展示 | DONE | OpenHands baseline commit `4e130c408745934743bc9be5c4b18c830020957b` 新增非持久化结构化 retry frame，真实投影 `1/5` 至 `5/5`，保留正式终态错误与脱敏分类；Talos 按 binding/session 隔离状态，区分模型重试与 WebSocket 恢复，不重发用户消息、不删除会话、不显示红色错误卡片。源码归档固定为仓库内不可变包，SHA-256 `13a1812371687a4f57a4874cbb6b8cabe91fce041b1ba758affd5140ea4ee770`；未推送远端、未创建 PR。 |
 
 ### OpenHands 1.47 最小 Backport（2026-09-24）
 
 | 切片 | 风险 | 状态 | 范围 |
 | --- | --- | --- | --- |
-| FR-515 | 1.47 Runtime 丢弃孤立 Observation、跨 Responses 输出项混合 delta，或在 Secret masking 时损坏 opaque Base64 Tool payload | DONE | 在隔离 worktree 的 `codex/openhands-1.47-backports` 分支，从已冻结 `5efe25b00698d39bc615b9dbe759c793e0617a13` 依次以 `-x` 移植 `dd8d9f6f3a280ab01a00fb7a3dc9ca791a372674`、`bf0c72c4164464e70347147afe7ea9476131080a` 和 `e8b1b26fdd828dc8421993fac1241999d14d1d93`，对应 fork commits 为 `f725a46a20abe65aee44e484b37c383f1d9a2d0d`、`a3b33a3863ebdc116556b5ba4efbe2d164d04e9c` 与 `d4b16bc434a42315f8f9ce1b56d550e92f716f38`。上游定向回归 `46 passed`；四个包仍均为 `1.47.0`，工作树及 whitespace 检查通过。尚未构建或发布该源码对应镜像，现有 FlowWeave contract probe 严格锁定已发布的 `4e130c…` provenance，故本切片不将 Runtime contract probe 记为已通过；它必须在 provenance／镜像切片中针对新 digest 执行。 |
-| FR-516 | 最新 OpenHands 功能已合并到 `baseline`，但 FlowWeave Runtime 构建输入仍指向旧 fork 来源，导致构建身份不可追溯 | DONE | 已以不可变 `baseline` merge commit `a5ae33a9477f657d7d32cb348190c77a326f25e7` 创建本地归档，SHA-256 为 `fb98f3e408236817df3b20dc7a012101ebc7cd3b0813554de4c5a57fb6ed2d8b`；source lock、provenance、Runtime image build identity、共享身份与架构断言均指向该来源，上游合并父提交为 `5b36cacccc2bbe6f8fbce9e1d3ff4b0a3dcddadb`。归档内四个包元数据仍均为 `1.47.0`。完成归档/锁定一致性、Python 编译、Ruff、无数据库 fixture 的静态架构断言与 whitespace 检查；pytest 目标受本机无 Docker socket 的全局 Testcontainers fixture 阻断，未记为通过。未构建镜像、未运行容器 contract probe、未修改 Runtime Provider 或 Conversation 路由，故未伪造新的 image digest 或 Runtime Manifest 验证结论。 |
-| FR-517 | FlowWeave 尚未将 OpenHands 原生 Conversation Runtime 状态路由纳入受治理恢复决策 | DONE | 在已冻结的 `baseline` source/input 之上，接入 `conversation_runtime_routes_v1`、`GET /api/conversations/{id}/runtime` 与 `POST /api/conversations/{id}/runtime/reprovision` 的正式状态契约；优先读取原生状态，并将非 `available`（含 `missing`、`ownership_lost`、`error`）映射为既有只读门禁。适配器仅暴露 reprovision 正式路由，不在生产恢复路径调用它；FlowWeave Runtime Provider 继续独占 generation replacement，不采用上游 per-conversation Docker 生命周期，也不自行推断可恢复性。 |
+| FR-515 | 1.47 Runtime 丢弃孤立 Observation、跨 Responses 输出项混合 delta，或在 Secret masking 时损坏 opaque Base64 Tool payload | DONE | 在隔离 worktree 的 `codex/openhands-1.47-backports` 分支，从已冻结 `5efe25b00698d39bc615b9dbe759c793e0617a13` 依次以 `-x` 移植 `dd8d9f6f3a280ab01a00fb7a3dc9ca791a372674`、`bf0c72c4164464e70347147afe7ea9476131080a` 和 `e8b1b26fdd828dc8421993fac1241999d14d1d93`，对应 fork commits 为 `f725a46a20abe65aee44e484b37c383f1d9a2d0d`、`a3b33a3863ebdc116556b5ba4efbe2d164d04e9c` 与 `d4b16bc434a42315f8f9ce1b56d550e92f716f38`。上游定向回归 `46 passed`；四个包仍均为 `1.47.0`，工作树及 whitespace 检查通过。尚未构建或发布该源码对应镜像，现有 Talos contract probe 严格锁定已发布的 `4e130c…` provenance，故本切片不将 Runtime contract probe 记为已通过；它必须在 provenance／镜像切片中针对新 digest 执行。 |
+| FR-516 | 最新 OpenHands 功能已合并到 `baseline`，但 Talos Runtime 构建输入仍指向旧 fork 来源，导致构建身份不可追溯 | DONE | 已以不可变 `baseline` merge commit `a5ae33a9477f657d7d32cb348190c77a326f25e7` 创建本地归档，SHA-256 为 `fb98f3e408236817df3b20dc7a012101ebc7cd3b0813554de4c5a57fb6ed2d8b`；source lock、provenance、Runtime image build identity、共享身份与架构断言均指向该来源，上游合并父提交为 `5b36cacccc2bbe6f8fbce9e1d3ff4b0a3dcddadb`。归档内四个包元数据仍均为 `1.47.0`。完成归档/锁定一致性、Python 编译、Ruff、无数据库 fixture 的静态架构断言与 whitespace 检查；pytest 目标受本机无 Docker socket 的全局 Testcontainers fixture 阻断，未记为通过。未构建镜像、未运行容器 contract probe、未修改 Runtime Provider 或 Conversation 路由，故未伪造新的 image digest 或 Runtime Manifest 验证结论。 |
+| FR-517 | Talos 尚未将 OpenHands 原生 Conversation Runtime 状态路由纳入受治理恢复决策 | DONE | 在已冻结的 `baseline` source/input 之上，接入 `conversation_runtime_routes_v1`、`GET /api/conversations/{id}/runtime` 与 `POST /api/conversations/{id}/runtime/reprovision` 的正式状态契约；优先读取原生状态，并将非 `available`（含 `missing`、`ownership_lost`、`error`）映射为既有只读门禁。适配器仅暴露 reprovision 正式路由，不在生产恢复路径调用它；Talos Runtime Provider 继续独占 generation replacement，不采用上游 per-conversation Docker 生命周期，也不自行推断可恢复性。 |
 | FR-518 | 原生上下文压缩在 512k 边界才触发，压缩失败缺少安全、可行动的原因 | DONE | 新会话和新 Fork 将 OpenHands 原生 `LLMSummarizingCondenser.max_tokens` 冻结为 384,000（512,000 的 75%），保留原生 condense 生命周期；仅对正式 `NoCondensationAvailableException` 投影脱敏结构化压缩失败原因，并在会话工作过程呈现可展开终态，不重试或伪装成模型重连。既有会话保持其已持久化的原生阈值。 |
 | FR-519 | 新建会话、Fork 与恢复路径冻结了不同的事件压缩阈值，Fork 可退回 10,000 | DONE | 将原生 `LLMSummarizingCondenser.max_size` 收敛为共享的 500，覆盖 Agent Workspace 新建、Fork、摘要器凭据恢复及 FlowNode Fork；不在线改写既有 Conversation 的持久化 condenser。 |
 | FR-524 | 用户无法按需触发原生上下文压缩 | DONE | Agent Workspace 与 FlowRun node-session 的 `/` 菜单恢复“压缩上下文”；选择后只调用受授权的 OpenHands 原生 condense 控制接口，不追加用户 MESSAGE，压缩进度与结果继续仅由正式 `CONDENSATION_REQUESTED` / `CONDENSATION_COMPLETED` 事件渲染。 |
-| FR-520 | 最新 baseline 的 ACP 代码引用了 1.47 固定 schema 中不存在的 `AcpMcpServer`，导致 Runtime image contract build 失败 | DONE | 在隔离 baseline 中移除不可用的 ACP-only 类型分支，保留固定 schema 已支持的 HTTP、SSE 与 stdio MCP transports；不更新依赖、lockfile、镜像基础 tag 或四个 OpenHands 包版本。FlowWeave source lock、provenance、Runtime Docker build identity 与 contract identity 已原子切换到新 compatibility commit。 |
-| FR-521 | 旧 1.47 ACP schema 兼容补丁与新上游依赖图不兼容，且 FlowWeave Runtime provenance 仍指向过时来源 | DONE | `baseline` 已直接对齐 upstream `e21d77673b738f056676044600c4ad81c5a575c8`；FlowWeave Runtime source archive、依赖锁、contract/provenance、Fork 请求和受控 Codex catalog 已迁移至 1.49.5，移除私有 fork-condenser overlay，并以真实固定源码 contract probe 校验。 |
-| FR-527 | 上游 1.49.5 基线不含当前 View 的精确 Token／事件指标路由，导致所有会话降级为未知 | DONE | 在合并上游后的 FlowWeave `baseline` 追加 `1d9e232635059f89c3015205f98e588894b9277c` 与 `7c432d8188ffe026ed15598683aba05bd72881f3`，恢复 `/api/conversations/{id}/context` 的 `total_tokens`、`event_count` 契约；FlowWeave Runtime source lock、归档、镜像 identity、domain identity 与 contract probe 都锁定新 commit，前端既有精确投影和未知态保护继续生效。 |
+| FR-520 | 最新 baseline 的 ACP 代码引用了 1.47 固定 schema 中不存在的 `AcpMcpServer`，导致 Runtime image contract build 失败 | DONE | 在隔离 baseline 中移除不可用的 ACP-only 类型分支，保留固定 schema 已支持的 HTTP、SSE 与 stdio MCP transports；不更新依赖、lockfile、镜像基础 tag 或四个 OpenHands 包版本。Talos source lock、provenance、Runtime Docker build identity 与 contract identity 已原子切换到新 compatibility commit。 |
+| FR-521 | 旧 1.47 ACP schema 兼容补丁与新上游依赖图不兼容，且 Talos Runtime provenance 仍指向过时来源 | DONE | `baseline` 已直接对齐 upstream `e21d77673b738f056676044600c4ad81c5a575c8`；Talos Runtime source archive、依赖锁、contract/provenance、Fork 请求和受控 Codex catalog 已迁移至 1.49.5，移除私有 fork-condenser overlay，并以真实固定源码 contract probe 校验。 |
+| FR-527 | 上游 1.49.5 基线不含当前 View 的精确 Token／事件指标路由，导致所有会话降级为未知 | DONE | 在合并上游后的 Talos `baseline` 追加 `1d9e232635059f89c3015205f98e588894b9277c` 与 `7c432d8188ffe026ed15598683aba05bd72881f3`，恢复 `/api/conversations/{id}/context` 的 `total_tokens`、`event_count` 契约；Talos Runtime source lock、归档、镜像 identity、domain identity 与 contract probe 都锁定新 commit，前端既有精确投影和未知态保护继续生效。 |
 | FR-525 | 已发布的新 Runtime 镜像不会替换仍健康的 Agent Workspace generation，用户无法将旧 `/context` 契约升级为新镜像 | DONE | 新增受认证的 `POST /agent-workspaces/{workspace_id}/runtime/replacements`。它仅 fence 当前 active generation 并投递既有 Provider provisioning 任务；持久 Workspace、OpenHands Conversation/Event 与 Secret reference 不变，替换成功后由 Provider 绑定 N+1。 |
 | FR-526 | 底栏把原生压缩触发值误展示为上下文窗口，且新会话仍在 75% 提前压缩 | DONE | 产品窗口固定为 512,000 Token；新会话与 Fork 把 OpenHands 原生压缩触发值冻结为该窗口的 80%（409,600）。底栏展示窗口而非触发值，并明确 80% 压缩策略。 |
 | FR-522 | Agent 首屏 hydration 读取池暂时饱和时，浏览器在 503 后扇出 events、readiness、context 与 confirmation 回退读取，导致所有会话持续不可读 | DONE | `AGENT_RUNTIME_UNAVAILABLE` 503 保持单一 hydration 协调器并以 5 秒退避重试；不再启用四条独立 Runtime 读取。404 等非容量兼容错误仍保留既有回退，避免旧 Runtime 缺少 hydration 时无法打开会话。 |
@@ -3681,11 +4996,11 @@ Observation 和 ToolSet 的上述 36 项全部完成。未执行模型、重建�
 | FIX-06 | 用户手动标记未读被异常投影误显示为红色感叹号，且删除按钮与红标重叠 | DONE | `AgentConversationBinding.unread_origin` 区分 `MANUAL` 与 `SYSTEM`：手动未读始终为蓝点并可覆盖既有系统异常来源；只有系统来源的未读异常显示红色感叹号。历史未读保持普通蓝点。侧栏悬停显示删除按钮时同时隐藏红标；不改变 OpenHands、Runtime 或会话控制。 |
 | FIX-07 | 已打开会话的“后台长时间无响应”提示只有文字，没有运行中心跳感叹号 | DONE | 会话内正式 `possibly_stuck` 投影现在显示红色心跳感叹号；它仅在原生会话仍运行且实时连接正常时出现，后续正式事件、连接恢复提示或终态会自动移除。不改变未读、OpenHands 或 Runtime 控制。 |
 
-### FlowWeave Docker 网络收敛（2026-09-12）
+### Talos Docker 网络收敛（2026-09-12）
 
 | 切片 | 风险 | 状态 | 范围 |
 | --- | --- | --- | --- |
-| FR-366 | FlowWeave 固定控制面与动态 Runtime 共用 Docker 默认地址池 | DONE | 已为 control、docker-control 与 Runtime 动态地址池建立强制、显式且互不重叠的配置契约；未改变现有 Runtime 所有权或远端网络。 |
+| FR-366 | Talos 固定控制面与动态 Runtime 共用 Docker 默认地址池 | DONE | 已为 control、docker-control 与 Runtime 动态地址池建立强制、显式且互不重叠的配置契约；未改变现有 Runtime 所有权或远端网络。 |
 | FR-367 | Node Attempt 独占 Runtime/网络，偏离每个 FlowRun 单 Runtime 模型 | DONE | 新节点 Attempt 只解析并复用 FlowRun Runtime Session、容器、持久目录和专属网络；历史 Attempt Runtime 只读兼容与回收策略另行明确。 |
 | FR-368 | FlowRun Runtime 网络仍由 Docker 默认池按大网段分配 | DONE | Runtime Provider 从 FR-366 冻结地址池为每个 FlowRun 分配小型、可审计、可回收的专属子网；临时构建网络也不得回退 Docker 默认池。 |
 | FR-369 | 远程控制面删除 FlowRun 时仍可能在 API 内直连 Docker | DONE | 远程删除委托 Runtime Provider 回收历史 generation 网络候选，再回收当前 FlowRun 共享网络；API 保持无 Docker socket。 |
@@ -3703,7 +5018,7 @@ Observation 和 ToolSet 的上述 36 项全部完成。未执行模型、重建�
 | FR-383 | 发送区协作注释管理与评论编辑 | DONE | 发送区可查看、定位及编辑会话／文件注释；回复卡片复用定位并支持直接编辑评论。 |
 | FR-384 | 引用与注释的统一上下文呈现 | DONE | 选区“添加到会话”直接建立可评论的锚点；发送区沿用会话／文件引用 chip 与定位交互，不再要求用户选择两套概念。 |
 | FR-385 | 引用锚点的可见创建反馈与选区操作样式 | DONE | 会话／文件选区使用产品化按钮；创建成功立即显示引用 chip，失败可见；定位会话原文会高亮。 |
-| FR-386 | 协作注释归属 OpenHands 消息元信息 | DONE | 注释随当前用户消息原生持久化并从消息回显；移除 FlowWeave 注释表 CRUD，不校验模型 marker。 |
+| FR-386 | 协作注释归属 OpenHands 消息元信息 | DONE | 注释随当前用户消息原生持久化并从消息回显；移除 Talos 注释表 CRUD，不校验模型 marker。 |
 | FR-387 | 协作注释草稿交互修正 | DONE | 精确定位引文、发送区详情浮层、可选评论和文件选区添加可用；不改变消息封套或服务端校验。 |
 | FR-388 | 协作引用草稿删除 | DONE | 会话／文件引用 chip 可在发送前移除，且不会修改已发送消息或服务端数据。 |
 | FR-389 | Web 镜像离线运行层修复 | DONE | 移除非运行必需的 Alpine 镜像源／vim 安装，避免无缓存 Web 发布受镜像源权限影响。 |
@@ -3740,7 +5055,7 @@ Observation 和 ToolSet 的上述 36 项全部完成。未执行模型、重建�
 | FR-424 | Agent Workspace 运行中消息三阶段原生投递 | DONE | 运行中追加消息在独立 Runtime 段调用 OpenHands，前后仅保留短事务授权和投影。 |
 | FR-425 | Agent 会话原生终态与收尾状态统一 | DONE | 所有会话运行／结束提示以 OpenHands `input-readiness` 为唯一终态事实；回复先到时明确显示原生收尾状态。 |
 | FR-426 | 瞬态 native idle 不得收起运行过程 | DONE | 仅当同一轮已有正式回复／错误且 native 状态确认终态时自动收起；短暂 idle 后恢复 running 保留展开详情。 |
-| FR-427 | FlowNode 运行中消息三阶段原生投递 | DONE | 运行中节点会话的授权和投影与 OpenHands user-event append 分离，Runtime 段不得访问或锁定 FlowWeave 数据库。 |
+| FR-427 | FlowNode 运行中消息三阶段原生投递 | DONE | 运行中节点会话的授权和投影与 OpenHands user-event append 分离，Runtime 段不得访问或锁定 Talos 数据库。 |
 | FR-428 | FlowNode 空闲边界无数据库原生投递 | DONE | 节点会话直接发送也在独立 Runtime 段完成模型重绑和原生事件追加，短事务只负责授权、冻结与投影。 |
 | FR-429 | 浏览器队列可靠性交付 | DONE | 浏览器本地队列持久、可恢复；只在正式 OpenHands cursor 返回后移除，歧义投递绝不自动重发。 |
 | FR-430 | 已认证端到端可靠性交付验收 | DONE | 为现有 Agent 工作台产品流补足测试范围内的认证前置，使 FR-429 歧义投递持久化与不自动重发断言能实际执行；不改变生产认证或投递逻辑。 |
@@ -3761,13 +5076,13 @@ Observation 和 ToolSet 的上述 36 项全部完成。未执行模型、重建�
 | FR-489 | 既有会话认证同步可用性与会话配置层级 | DONE | 缺失认证同步迁移时返回可行动的稳定错误；会话配置以能力／认证顶层导航和能力类别二级导航呈现。 |
 | FR-490 | 逐步／连续工作台选中与初始配置复制一致性 | DONE | 逐步记录创建、重新选中和复制均立即聚焦记录当前或起始节点并打开共享侧栏；复制首节点初始配置，保留启动门禁差异。 |
 | FR-491 | 终态补读超时的误导提示移除 | DONE | 补读窗口到期仍解除同步、保护未提交队列项，但不再将本地兜底判断展示为页面级错误。 |
-| FR-493 | OpenHands 当前 View Token 精确投影 | DONE | 固定用户授权的 OpenHands `1.47.0` fork 源码与不可变归档；FlowWeave 读取正式 `/context` 端点并将 `total_tokens` 投影为当前 View 用量，不累加或回退 `per_turn_token`。 |
+| FR-493 | OpenHands 当前 View Token 精确投影 | DONE | 固定用户授权的 OpenHands `1.47.0` fork 源码与不可变归档；Talos 读取正式 `/context` 端点并将 `total_tokens` 投影为当前 View 用量，不累加或回退 `per_turn_token`。 |
 | FR-496 | 会话侧栏置顶、活动聚合与命中定位 | DONE | 浏览器本地置顶仅改变侧栏展示位置；运行中或未读会话按更新时间聚合，并在活动或搜索选择后定位到对应会话和事件。 |
 | FR-497 | 会话配置组合收拢与认证同步异常兼容 | DONE | Skill 组合收拢至能力工具栏菜单；既有会话认证同步兼容包装后的 PostgreSQL 缺失 schema 错误，并保留会话配置入口命名。 |
 | FR-498 | 会话直接发送、暂停续答与队列原地编辑 | DONE | 普通发送同步显示用户消息并异步投递；暂停会话直接续答；浏览器投递队列保留原项原地编辑。 |
 | FR-500 | 会话投递契约兼容与工作台连续定位交互 | DONE | 将缺失可选 `/context` 路由从会话启动硬失败中剥离；Skill 组合菜单支持外部点击关闭；用户消息定位条按指针连续产生波纹式刻度反馈。 |
 | FR-503 | 逐步运行导入、拷贝与连续运行前端交互对齐 | DONE | 逐步运行新增、导入、记录选中、起始节点聚焦、右侧栏展示、配置下载/复制及首节点配置拷贝均复用连续运行的交互投影；后端导入重新生成 URL artifact 与 Gate ID，并保持待启动状态。 |
-| FR-504 | OpenHands 当前 View 事件数精确投影 | DONE | OpenHands `/context` 在同一活动 View 快照中返回正式 `event_count`；FlowWeave 底栏只展示该值，旧 Runtime 缺字段时保持未知，不再使用完整历史事件数。 |
+| FR-504 | OpenHands 当前 View 事件数精确投影 | DONE | OpenHands `/context` 在同一活动 View 快照中返回正式 `event_count`；Talos 底栏只展示该值，旧 Runtime 缺字段时保持未知，不再使用完整历史事件数。 |
 | FR-505 | 会话认证增量勾选收敛 | DONE | 移除认证页的撤销提示；已选择认证锁定且不能取消，只允许将未选择认证新增到本次同步。 |
 | FR-506 | 会话后台刷新滚动稳定性 | DONE | 运行中会话的定时事件对账仅在可见事件身份或真实内容高度变化时对齐最新内容，避免无可见变化的刷新重复写入底部滚动位置。 |
 | FR-507 | 会话前台恢复终态即时同步 | DONE | 浏览器从后台恢复或窗口重新聚焦时，立即从最新 OpenHands 事件窗口对账并刷新会话 readiness；合并连续恢复事件，避免完成结果必须刷新页面才显示。 |
@@ -3778,7 +5093,7 @@ Observation 和 ToolSet 的上述 36 项全部完成。未执行模型、重建�
 | FR-458 | 空响应恢复提示瞬时化与会话状态统一 | DONE | corrective nudge 只在它是当前最新事件且原生会话仍运行时复用实时状态行显示；后续事件或终态立即隐藏，历史工作过程不保留该提示。工作台所有运行控件复用同一原生状态投影。 |
 | FR-459 | 原生错误事件的终态／可恢复呈现分流 | DONE | 仅 OpenHands ConversationErrorEvent 呈现为“本轮未能完成”的会话级终态卡片；AgentErrorEvent 与未知历史 ERROR 保持原生审计事实，按其正式父事件留在工作过程中呈现为可恢复异常，后续正式回复会明确标注 Agent 已继续完成，避免暂停／继续后的正常回复被历史错误卡片误覆盖。 |
 | FR-460 | 会话发送框草稿持久化与工作区隔离 | DONE | 新会话草稿按宿主、工作区及工作目录隔离；已创建会话按工作区与会话隔离。文本、服务端已授权附件元数据、会话／工作区引用和协作注释在切换、Tab 切换及刷新后静默恢复；账号切换会清除这些本地记录。 |
-| FR-462 | 过程解释文本会话引用 | DONE | 已持久化的 `ThinkAction` 与 Tool Action 可见 `thought` 可作为 FlowWeave 会话引用／协作锚点；工具参数、命令、Observation 与工具输出继续禁止作为隐式引用上下文。 |
+| FR-462 | 过程解释文本会话引用 | DONE | 已持久化的 `ThinkAction` 与 Tool Action 可见 `thought` 可作为 Talos 会话引用／协作锚点；工具参数、命令、Observation 与工具输出继续禁止作为隐式引用上下文。 |
 | FR-464 | 新会话首条消息页面闪烁 | DONE | 创建响应返回后先写入本地会话与列表投影，再切换稳定 URL，避免草稿清除与路由会话水合之间短暂渲染空状态。 |
 | FR-432 | 最终回复的临时 delta 呈现回退 | DONE | 停止将 WebSocket `delta` 累积或渲染为最终回复；最终 Markdown 只在 OpenHands 正式 assistant／完成事件持久化并投影后一次显示，过程状态与正式工具事件保持可见。 |
 | FR-433 | OpenHands 错误终态工作台收束 | DONE | 将 OpenHands 原生 `ready=true, execution_status=error/stuck` 识别为可安全结束的终态，停止错误卡后的运行标记、停止按钮与“正在处理”，不以浏览器事件自行伪造状态。 |
@@ -3790,27 +5105,27 @@ Observation 和 ToolSet 的上述 36 项全部完成。未执行模型、重建�
 | FR-443 | Git 统一 Diff 字号层叠修正 | DONE | Git 专用统一 Diff 的 `font` 简写不再覆盖共享 13px 基线，统一／并排模式保持同等正文尺寸与行高。 |
 | FR-444 | 暂停后附件重思考归属校验 | DONE | 重思考首条含附件消息时，以会话共享项目根而非冻结子目录校验同一 binding 的私有附件；跨会话附件继续拒绝。 |
 | FR-436 | 错误终态精确列表投影与首屏收束 | DONE | 会话列表不再把 OpenHands eventually-consistent `search?status=running` 当作运行事实；有界页面逐项读取精确 native readiness。浏览器在 exact readiness 尚未返回时，若最近正式 user turn 已有 OpenHands ERROR／完成事件，立即清除本地运行桥接，不显示转圈、停止或运行中输入提示。 |
-| FR-437 | Responses 不完整终态关联诊断 | DONE | 在 FlowWeave 的正式 OpenHands 事件／状态读取边界，为原生错误终态写入一次脱敏关联日志，区分 Responses 不完整／缺少 completed／其他终态形态；不记录消息、输出、详情、凭据、端点或原始标识。 |
+| FR-437 | Responses 不完整终态关联诊断 | DONE | 在 Talos 的正式 OpenHands 事件／状态读取边界，为原生错误终态写入一次脱敏关联日志，区分 Responses 不完整／缺少 completed／其他终态形态；不记录消息、输出、详情、凭据、端点或原始标识。 |
 | FR-438 | Conversation／Fork 模型绑定一致性诊断 | DONE | 为创建、模型切换、原生 Fork 继承及错误终态记录脱敏 LLM 绑定证据，区分旧模型未切换与异常 Conversation 状态随 Fork 继承；不改变模型、Fork、重试或会话历史。 |
 | FR-439 | 会话投递／Fork 全链路脱敏诊断 | DONE | 在 Agent Workspace 与 FlowNode 的 running／idle 投递选择、正式 user event append 成败、Fork 父子状态及 Responses 不完整终态增加脱敏诊断；记录有界事件计数、精确状态、上下文、压缩／恢复／重绑决策和匿名关联摘要，不记录正文、凭据、端点或原始身份。 |
 | FR-446 | 会话上下文 256k 绝对压缩阈值 | DONE | Agent Workspace 与 FlowNode 不再按模型窗口的 80% 计算压缩阈值；可信当前 View 用量达到 256,000 tokens 时在空闲发送／恢复边界先执行经校验的 OpenHands 原生压缩，新会话和新 Fork 冻结同一原生 `max_tokens`。 |
 | FR-450 | 会话 Token 进度展示真实压缩阈值 | DONE | 工作台 Token 进度以会话冻结的原生 `condenser_max_tokens` 为上限，缺失时使用当前 256,000 默认值；不再向用户展示模型物理 922k 窗口。 |
 | FR-451 | Chat 模型协议与思考强度冻结 | DONE | API Key Chat Completions 模型显式绑定 OpenHands `api_mode=chat`，并在创建、切换与 fallback profile 中传入冻结的 `reasoning_effort`（含显式空值）；切换后校验 Runtime 实际思考档位，避免从 Responses 模型继承或由 SDK 默认补成 `high`。 |
 | FR-452 | 模型切换 Registry 身份收敛 | DONE | OpenHands `switch_llm` 的 LLM registry 为 first-write-wins；主模型 usage_id 从供应商级身份收敛为 Runtime 会话密钥 HMAC 的完整有效配置身份，避免同供应商切换模型、思考强度、协议、地址或轮换凭据时复用旧 LLM。切换后仍严格校验供应商、模型、地址、协议和思考强度。 |
-| FR-453 | 默认思考强度持久化一致性 | DONE | FlowWeave 的空思考强度表示采用固定 OpenHands 1.47 默认值；Runtime LLM payload 解析为可跨 `exclude_none` 持久化往返的正式 `high`，避免切换后立即回读为 high 并被误判漂移。显式选择的其他档位保持不变。 |
+| FR-453 | 默认思考强度持久化一致性 | DONE | Talos 的空思考强度表示采用固定 OpenHands 1.47 默认值；Runtime LLM payload 解析为可跨 `exclude_none` 持久化往返的正式 `high`，避免切换后立即回读为 high 并被误判漂移。显式选择的其他档位保持不变。 |
 | FR-454 | 逐步运行同节点独立记录 | DONE | 中性画布中再次选择同一节点保存配置会建立独立的逐步记录与首个 Attempt，不会被已有待启动／运行记录拒绝；仅 `FLOW_TRANSITION` 下游占位可被配置或流转复用。 |
 | FR-449 | 历史会话摘要器凭据恢复 | DONE | 仅当正式 OpenHands 活跃分支终态为 `NoCondensationAvailableException`，且详情明确为摘要 LLM 的认证失败时，替换 locator 指向同一工作区、当前冻结模型与能力配置创建的全新原生 Conversation，再只投递当前消息；不使用 Fork，因为固定 OpenHands Fork 会深拷贝失效摘要器。原失败会话与历史保留只读，不再产生 Fork 链或重复投递。页面将该情形准确显示为上下文压缩失败，而不再误报当前模型凭据无效。 |
 | FR-415 | FlowRun 独立终端全局项目根修正 | DONE | FlowRun 级终端进入已挂载的全局 `project` 根，因此无需创建节点即可完成对整个 FlowRun 生效的配置；会话／Attempt 终端继续保持记录级路径。 |
 | FR-417 | FlowRun 独立终端挂载感知路径选择 | DONE | FlowRun 级终端按活跃 Runtime 的固定挂载契约选择共享 `project` 根或记录直挂载根，避免历史 Runtime 因不存在 cwd 失败。 |
 
-### FR-366 FlowWeave 专属 Docker 地址规划 — DONE
+### FR-366 Talos 专属 Docker 地址规划 — DONE
 
 依赖：无（生产网络耗尽修复的最小配置边界）。
 
 目标：
 
 - Compose 的 `flowweave_control` 与 `flowweave_docker_control` 必须使用部署环境显式提供的独立 IPv4 子网，不能再由 Docker 默认地址池隐式选择。
-- Runtime Provider 必须接收独立的 FlowWeave 动态 Runtime 地址池和每网络前缀配置；配置值必须是可解析 IPv4 CIDR，动态子网应比地址池更小，并禁止与控制面网段重叠。
+- Runtime Provider 必须接收独立的 Talos 动态 Runtime 地址池和每网络前缀配置；配置值必须是可解析 IPv4 CIDR，动态子网应比地址池更小，并禁止与控制面网段重叠。
 - 不修改 Docker daemon 全局 `default-address-pools`，不改变现有 Docker 网络、容器、volume、Workspace 或任何 Runtime/Attempt 的所有权和恢复语义。
 - 部署时由运维在目标主机路由核验后写入现有 `.env` 的变量名和值；本切片不部署、不重启 Docker。
 
@@ -3840,13 +5155,13 @@ Observation 和 ToolSet 的上述 36 项全部完成。未执行模型、重建�
 目标：
 
 - 每个新建 FlowRun Runtime 网络必须从 `FLOWWEAVE_RUNTIME_NETWORK_POOL` 按 `FLOWWEAVE_RUNTIME_NETWORK_PREFIX` 分配一个小型 IPv4 子网，Docker 创建命令不得依赖 daemon 默认地址池；同一 FlowRun 的节点 Attempt 继续使用其唯一 Runtime 网络。
-- Environment Setup、依赖构建和插件解析等 FlowWeave 受管临时 Docker 网络同样必须显式从该地址池分配，不得回退 Docker 默认地址池。
-- 网络须携带可审计的实际子网标签，并验证它属于冻结 FlowWeave 池且前缀正确；历史未标注网络保持现有兼容读取，不被本切片在线迁移或删除。
+- Environment Setup、依赖构建和插件解析等 Talos 受管临时 Docker 网络同样必须显式从该地址池分配，不得回退 Docker 默认地址池。
+- 网络须携带可审计的实际子网标签，并验证它属于冻结 Talos 池且前缀正确；历史未标注网络保持现有兼容读取，不被本切片在线迁移或删除。
 - 子网选择以稳定资源 ID 为起点并对 Docker 报告的地址冲突有限探测，绝不因冲突改用未声明网络或默认地址池。
 
 验收：受影响 Python 可编译；纯地址规划和命令构造断言覆盖确定性、池边界、冲突候选和 `--subnet`／审计标签；Ruff、`git diff --check` 与任务状态唯一性。真实 Docker 创建、现有网络迁移、远端 Compose 切换和端到端网络验证留给后续部署验收。
 
-完成：Runtime Provider 以稳定资源 ID 在已冻结的 FlowWeave Runtime 地址池中选择最多 16 个确定性候选小网段，Docker 明确收到 `--subnet`，遇到明确地址冲突仅在该池内有界探测，绝不回退 daemon 默认地址池。新 FlowRun Runtime 的网络身份固定为 `flow_run_id`，因此 replacement generation 和节点 Attempt 复用同一网络；仅在 FlowRun 永久删除后回收该共享网络。Environment Setup、依赖构建与插件解析的临时网络同样携带显式子网和 `flowweave.network-subnet` 审计标签。新标签网络在 inspect 和控制面客户端重连时验证 IPv4 池／前缀／IPAM 一致性；历史未标注网络仍可兼容读取并按其原资源身份回收。`py_compile`、Ruff format/check、独立地址规划探针和 `git diff --check` 通过；全部 pytest 仍在 Testcontainers PostgreSQL fixture 初始化时因本机 Docker socket 缺失受阻，未进入断言，未记为通过。未部署、未创建或删除任何真实 Docker 网络，也未修改 Docker daemon、Compose 或 OpenHands 源码。
+完成：Runtime Provider 以稳定资源 ID 在已冻结的 Talos Runtime 地址池中选择最多 16 个确定性候选小网段，Docker 明确收到 `--subnet`，遇到明确地址冲突仅在该池内有界探测，绝不回退 daemon 默认地址池。新 FlowRun Runtime 的网络身份固定为 `flow_run_id`，因此 replacement generation 和节点 Attempt 复用同一网络；仅在 FlowRun 永久删除后回收该共享网络。Environment Setup、依赖构建与插件解析的临时网络同样携带显式子网和 `flowweave.network-subnet` 审计标签。新标签网络在 inspect 和控制面客户端重连时验证 IPv4 池／前缀／IPAM 一致性；历史未标注网络仍可兼容读取并按其原资源身份回收。`py_compile`、Ruff format/check、独立地址规划探针和 `git diff --check` 通过；全部 pytest 仍在 Testcontainers PostgreSQL fixture 初始化时因本机 Docker socket 缺失受阻，未进入断言，未记为通过。未部署、未创建或删除任何真实 Docker 网络，也未修改 Docker daemon、Compose 或 OpenHands 源码。
 
 ### FR-369 远程 FlowRun 删除网络回收 — DONE
 
@@ -4031,7 +5346,7 @@ Observation 和 ToolSet 的上述 36 项全部完成。未执行模型、重建�
 
 完成：CLI 新增顶层 Agent Workspace 与 FlowRun 节点范围的工作区详情／增量目录、授权 Git repositories/log/commit/diff、普通条目创建和 Conversation hydration/head 读取；新增连续自动记录配置导入／导出及带 Attempt 状态版本的 Runtime 完成投影对账。工作区 Git/路径操作要求来自公开读取结果；完整索引需显式 `--full-index`，默认使用增量目录。Environment 发布说明更新为异步 `202` 后重新读取直至 `READY`。基准 Skill、Agent Workspace、FlowRun 工作台与 Environment Skill 已同步这些边界和命令。
 
-验收：CLI `node --check`、Node 测试（13 passed）、`npm pack --dry-run`（仅 README、入口和 package metadata）、全部 FlowWeave Skill frontmatter 校验、`uv run --directory services/platform alembic heads`（唯一 `0115_agent_annotations`）、`git diff --check` 与任务状态唯一性通过；未修改 API、数据库、Runtime Provider、Docker、OpenHands 或远端环境。
+验收：CLI `node --check`、Node 测试（13 passed）、`npm pack --dry-run`（仅 README、入口和 package metadata）、全部 Talos Skill frontmatter 校验、`uv run --directory services/platform alembic heads`（唯一 `0115_agent_annotations`）、`git diff --check` 与任务状态唯一性通过；未修改 API、数据库、Runtime Provider、Docker、OpenHands 或远端环境。
 
 ### FR-403 共享记录工作区的门禁／Provider 路径贯通 — DONE
 
@@ -4065,7 +5380,7 @@ Conversation，即可连接该 FlowRun 唯一 active Runtime 容器进行运行�
 endpoint 或调用方可控的容器／路径参数。独立子窗口标题必须使用 FlowRun 名称。
 
 完成：移除运行列表中与整行点击重复的进入箭头，新增仅在 Runtime 就绪时可用的终端按钮。新窗口复用
-现有 xterm 终端和 FlowWeave 授权代理，标题为 `FlowRun · <运行名称>`；新增 FlowRun 范围 WebSocket
+现有 xterm 终端和 Talos 授权代理，标题为 `FlowRun · <运行名称>`；新增 FlowRun 范围 WebSocket
 仅由服务端解析 active generation、受管 Runtime ID 与规范 `project/<record-id>` 起始目录。会话内终端
 继续使用原有 Conversation／Attempt 路由和子窗口语义，未被泛化或替换。
 
@@ -4288,7 +5603,7 @@ socket 不可用，fixture 在断言前失败，未记为通过；未修改数�
 
 依赖：`FR-278`、`FR-197`。
 
-目标：子智能体详情必须明确区分 FlowWeave 冻结的单次模型请求策略与 Task 的实际墙钟时间。展示每次请求的
+目标：子智能体详情必须明确区分 Talos 冻结的单次模型请求策略与 Task 的实际墙钟时间。展示每次请求的
 120 秒上限和最多 3 次失败重试；耗时须明确表示从正式 `TaskAction` 到当前时间或正式
 `TaskObservation` 的经过时间，包含模型调用、退避等待和工具执行。不得将没有正式 OpenHands 事件支持的
 内部 LiteLLM 重试猜测为“已重试 1/3”，不得修改 OpenHands、事件持久化、Runtime 或 API 契约。
@@ -4373,7 +5688,7 @@ WebSocket 连接到既有 FlowRun terminal 路由，且没有创建 popup。
 
 依赖：无（会话消息可靠性交付审计发现的独立根因修复）。
 
-目标：运行中的 OpenHands standard Agent 可以原生追加正式用户消息，但 FlowWeave 不得在该 Runtime
+目标：运行中的 OpenHands standard Agent 可以原生追加正式用户消息，但 Talos 不得在该 Runtime
 HTTP 调用期间持有 `agent_conversation_bindings` 的 `FOR UPDATE` 行锁。否则一个可能等待当前 Agent
 步骤完成的投递会阻塞同一会话的读取、WebSocket 重连和后续投递。会话读取也不得仅为连接审计更新该
 同一 binding 行。
@@ -4393,7 +5708,7 @@ Docker socket 不可用而阻断，未记为通过。
 
 依赖：`FR-423`。
 
-目标：运行中的标准 OpenHands Agent 接收追加用户消息时，FlowWeave 必须在 Runtime HTTP 调用前完成并提交
+目标：运行中的标准 OpenHands Agent 接收追加用户消息时，Talos 必须在 Runtime HTTP 调用前完成并提交
 本地授权／附件／工作区引用校验；OpenHands 正式事件追加不得持有数据库事务；成功返回后才在新短事务中
 锁定同一 locator、校验 conversation identity 并投影附件和活动时间。
 
@@ -4443,7 +5758,7 @@ assistant/error 且会话已不再运行时自动收起；因此短暂 idle 再�
 
 目标：FlowNode 会话的运行中追加必须与 Agent Workspace 保持相同的可靠性边界：本地授权、Attempt／binding
 lineage、附件和工作区引用在短事务中冻结；运行中的 OpenHands `input-readiness`、正式 event ID 引用解析和
-`POST /events` 仅在不使用 FlowWeave 数据库的 Runtime 段执行；成功后再以短事务围栏检查同一 native
+`POST /events` 仅在不使用 Talos 数据库的 Runtime 段执行；成功后再以短事务围栏检查同一 native
 conversation 并投影附件／活动时间及 END_BLOCKED 唤醒。若 Runtime 返回超时或服务端错误，必须返回
 `AGENT_MESSAGE_DELIVERY_AMBIGUOUS`，不得按历史或最新消息推测并自动补发。
 
@@ -4453,7 +5768,7 @@ conversation 并投影附件／活动时间及 END_BLOCKED 唤醒。若 Runtime 
 完成：FlowNode `/messages` 在运行中先通过 `run_sync` 提交并冻结授权、lineage、附件／工作区引用和
 Runtime handle；随后 `run_blocking` 仅调用 OpenHands readiness、按正式 event ID 读取引用并追加正式 user
 event；确认返回后才以新的短事务检查原 conversation locator，写入附件投影、活动时间与 END_BLOCKED
-wakeup。dispatch 在 DTO 上工作，不持有或访问 FlowWeave 数据库。OpenHands 服务端错误或超时仍明确归为
+wakeup。dispatch 在 DTO 上工作，不持有或访问 Talos 数据库。OpenHands 服务端错误或超时仍明确归为
 `AGENT_MESSAGE_DELIVERY_AMBIGUOUS`，不做猜测性自动重发。native 已转 idle 的竞态回退原有空闲边界路径，
 其模型重绑、恢复和 compaction 将单独拆分。
 
@@ -4490,7 +5805,7 @@ Enter、空 composer 的 Command/Ctrl+Enter“调整方向”、运行中直接�
 再开始单次 HTTP 请求；只有 `accepted=true` 且返回正式 OpenHands cursor 才删除。页面恢复把残留的
 `dispatching` 转为 `ambiguous`，在当前 host/workspace/binding 隔离的 sessionStorage 中继续显示，
 提示用户刷新正式会话确认，且永不自动重发。明确忙碌回复回到 queued，明确 4xx 拒绝显示为 rejected；
-用户可移除或“编辑为新消息”，歧义项可显式刷新确认。队列不写入 FlowWeave 数据库，也不作为 OpenHands
+用户可移除或“编辑为新消息”，歧义项可显式刷新确认。队列不写入 Talos 数据库，也不作为 OpenHands
 消息、cursor 或会话状态事实。FlowNode 历史会话迁移会把本地意图转移到新 binding 的隔离键后再投递。
 
 验收：受影响 Web TypeScript typecheck、定向 ESLint、production build、唯一 Alembic head、任务状态唯一性与
@@ -4527,7 +5842,7 @@ Runtime Provider、OpenHands 或远端环境。
 正式 stream user event 或 HTTP cursor 到达后，应无缝移除临时状态，歧义或拒绝仍返回既有可恢复投递项。
 
 完成：运行中原生追加恢复立即渲染用户消息气泡，并在气泡下方以“正在追加到当前回复”标识其浏览器
-本地等待状态。该标识仅由临时 optimistic event 携带，不进入 OpenHands 或 FlowWeave 持久化事实；正式用户
+本地等待状态。该标识仅由临时 optimistic event 携带，不进入 OpenHands 或 Talos 持久化事实；正式用户
 event 先到时移除该 event 并投影正式消息，HTTP cursor 先到时也以正式 event 替换。composer 不再重复显示
 同一状态；请求失败时移除临时气泡，并继续以队列中的歧义／拒绝项让用户显式处理。
 
@@ -4609,9 +5924,9 @@ Runtime Provider、Docker 或持久数据。
 
 依赖：`FR-436`。
 
-目标：当正式 OpenHands Conversation／Agent Error 终态在 FlowWeave 投影为失败时，必须保留足以关联同一
+目标：当正式 OpenHands Conversation／Agent Error 终态在 Talos 投影为失败时，必须保留足以关联同一
 Conversation、原生事件、Runtime、state leaf 和响应终止形态的服务端诊断事实，以区分浏览器投影、
-FlowWeave adapter、OpenHands／LiteLLM Responses 流终态与上游请求级差异。诊断不得新增 Conversation 事实、
+Talos adapter、OpenHands／LiteLLM Responses 流终态与上游请求级差异。诊断不得新增 Conversation 事实、
 重试、续写、模型切换或 OpenHands 私有协议；不得把用户输入、模型输出、事件 detail、prompt、凭据、endpoint
 或原始 ID 写入日志。
 
@@ -4631,14 +5946,14 @@ event／parent／response／leaf ID 或假 token。受影响 Python Ruff check�
 依赖：`FR-437`。
 
 目标：当同一模型的新 Conversation 成功，而既有 Conversation 及其原生 Fork 重复出现 Responses 不完整终态时，
-必须区分 FlowWeave 选择已更新但 OpenHands 仍使用旧 LLM，以及 OpenHands 已使用目标 LLM、但异常事件树／Agent
+必须区分 Talos 选择已更新但 OpenHands 仍使用旧 LLM，以及 OpenHands 已使用目标 LLM、但异常事件树／Agent
 持久状态随原生 Fork 继承。诊断不得读取或记录消息正文、API Key、OAuth token、endpoint 明文、原始 provider／
 Conversation ID，也不得改变模型、Fork、重试、事件树或会话历史。
 
 完成：OpenHands adapter 在 Conversation 创建、`switch_llm` 后正式 state 回读、原生 Fork 父子状态返回和正式错误
 终态读取处写入脱敏诊断。模型名仅在严格安全字符白名单内明文显示；provider、base URL、Conversation、父
 Conversation 与 Runtime 仅记录 SHA-256 截短摘要。日志逐项标明 provider/model/base URL/API mode/reasoning 是否
-匹配；Fork 同时记录 `fork_inheritance` 和 FlowWeave 保存配置的 `fork_binding`。错误终态附加当时 active model、
+匹配；Fork 同时记录 `fork_inheritance` 和 Talos 保存配置的 `fork_binding`。错误终态附加当时 active model、
 API mode、reasoning、当前 token 使用、窗口和累计 usage；日志异常被隔离，不得影响正式会话读取。
 
 验收：无 Docker fixture 的定向回归覆盖 switch 成功、旧 LLM 漂移拒绝、Fork 父子 LLM 继承／保存配置匹配，以及
@@ -4758,7 +6073,7 @@ fixture 初始化前受阻，不记为通过；无数据库、OpenHands 或迁�
 
 依赖：`FR-385`。
 
-目标：移除 FlowWeave 对协作注释的独立存储，使会话和文件锚点、评论与 ID 成为当前用户消息的一部分；历史呈现从同一 OpenHands 原生 MessageEvent 投影，服务端不校验或关联模型回复 marker。
+目标：移除 Talos 对协作注释的独立存储，使会话和文件锚点、评论与 ID 成为当前用户消息的一部分；历史呈现从同一 OpenHands 原生 MessageEvent 投影，服务端不校验或关联模型回复 marker。
 
 完成：前端选区只维护发送前草稿，发送时将注释随消息封套提交；首条消息草稿刷新后仍恢复其注释，会话历史从同一封套还原注释并据已知 ID 宽松渲染回复 marker。会话与文件锚点共用这套草稿机制；两个宿主均移除 `/annotations` CRUD、ORM 模型与删除逻辑；旧表不再访问，且不做破坏性删表。已发送消息中的注释按原生消息冻结，评论只能在发送前编辑。
 
@@ -5137,9 +6452,9 @@ Environment 断言，未记为 pytest 通过；固定 OpenHands `1.47.0` 的真�
 
 - OpenHands 基线只定义新构建与新 Snapshot 的默认契约；升级不能将既有 FlowRun、节点、Conversation、调度或已发布 Environment Version 统一标记为冻结、禁止打开或拒绝执行。
 - 历史 Environment、Snapshot、节点和会话可以保留 OpenHands 版本、source commit/ref 等 provenance 作为审计信息，但不得以其存在、完整性或与运行中 Server 的相等性作为打开、创建、恢复或执行的准入条件。
-- 保留对损坏的 FlowWeave 对象身份、缺少必需协议字段、路由、工具或能力规格漂移的明确拒绝；这些是实际功能兼容性诊断，不能被基线升级掩盖。
+- 保留对损坏的 Talos 对象身份、缺少必需协议字段、路由、工具或能力规格漂移的明确拒绝；这些是实际功能兼容性诊断，不能被基线升级掩盖。
 
-完成：删除将 `runtime_frozen`／`FLOW_RUN_RUNTIME_FROZEN` 投影到列表、节点会话、运行、Runtime 操作和调度入口的全局基线冻结层。Environment、Snapshot Runtime contract、Runtime Provider ledger、Hook 物化和 Agent Server 探活均不再比较 OpenHands 版本、四包版本、source commit 或 source ref；这些字段若存在只作为审计 provenance。节点与会话创建／恢复只校验 FlowWeave 对象身份和实际 OpenHands 协议：服务 ready、必需 HTTP 路由、创建字段、能力与工具。前端继续显示和选择所有具备镜像摘要的 `READY` Environment Version。
+完成：删除将 `runtime_frozen`／`FLOW_RUN_RUNTIME_FROZEN` 投影到列表、节点会话、运行、Runtime 操作和调度入口的全局基线冻结层。Environment、Snapshot Runtime contract、Runtime Provider ledger、Hook 物化和 Agent Server 探活均不再比较 OpenHands 版本、四包版本、source commit 或 source ref；这些字段若存在只作为审计 provenance。节点与会话创建／恢复只校验 Talos 对象身份和实际 OpenHands 协议：服务 ready、必需 HTTP 路由、创建字段、能力与工具。前端继续显示和选择所有具备镜像摘要的 `READY` Environment Version。
 
 验收：`test_runtime_contract.py` 证明任意 Server 版本、包版本、commit/ref 漂移不再拒绝连接，同时路由、创建字段与工具缺失仍拒绝；`test_runtime_capabilities.py` 证明历史 Snapshot 版本元数据不再阻断节点投影。受影响 Python Ruff format/check、`py_compile` 和 `git diff --check` 通过。完整数据库 pytest 仍受本机 Docker socket 缺失造成的 Testcontainers fixture 初始化阻断，未记为通过；受影响 Pyright 定向运行仅报告 `environments/application/service.py` 中 3 条既有、未触及行的诊断。
 
@@ -5196,10 +6511,10 @@ Environment 断言，未记为 pytest 通过；固定 OpenHands `1.47.0` 的真�
 
 目标：
 
-- 将私有生产环境上不停累积的 FlowWeave platform/web rollback image 与可回收 BuildKit cache 纳入可审计的
+- 将私有生产环境上不停累积的 Talos platform/web rollback image 与可回收 BuildKit cache 纳入可审计的
   保留策略，避免磁盘空间持续减少导致后续运行时创建、迁移或发布失败。
 - 默认只读列出候选；始终保护 current `remote-amd64`、任意 Container（包括已退出受管 Runtime）引用的
-  image、每个仓库最新三个不同 rollback image，以及非 FlowWeave 仓库复用的 image。
+  image、每个仓库最新三个不同 rollback image，以及非 Talos 仓库复用的 image。
 - 删除必须要求明确 token，并禁止使用 `docker system prune`、`docker image prune -a`、删除 volume、
   Workspace、Container、network 或覆盖服务器 Compose／`.env`。BuildKit cache 清理必须单独显式选择。
 - 本切片先交付脚本和操作规程，并用生产 dry-run 核验候选边界；实际删除属于高影响操作，仅在用户明确
@@ -5209,7 +6524,7 @@ Environment 断言，未记为 pytest 通过；固定 OpenHands `1.47.0` 的真�
 工具固定目标并保护现有服务 image、volume、Workspace 和最近 rollback。
 
 完成：维护工具从私有本地配置读取目标，默认 dry-run；其候选
-仅包含没有任意 Container 引用、没有外部 repository tag 且全部非空 tag 都是 FlowWeave rollback 的 image
+仅包含没有任意 Container 引用、没有外部 repository tag 且全部非空 tag 都是 Talos rollback 的 image
 ID。它保护 current image 和每个仓库最新三个不同 rollback image ID。生产 dry-run（2026-09-12）确认
 279 个候选均不被任何运行或已退出 Container 引用；36 个 image ID 受保护，其中包括 30 个 Container
 引用、6 个最近 rollback。`--apply` 还必须匹配确认 token 且受 `--max-delete` 熔断；实际删除和 BuildKit
@@ -5237,7 +6552,7 @@ multiple repositories`）。没有 image、cache、Container、volume、network 
 授权范围保持有效，修复后须重新做只读候选/服务预检再继续。
 
 完成（2026-09-12）：在私有生产环境以已提交的 OPS-03 工具重新预检后，
-从 280 个无 Container 引用、仅含受控 FlowWeave rollback tag 的候选中逐 tag 回收 322 个 tags，释放
+从 280 个无 Container 引用、仅含受控 Talos rollback tag 的候选中逐 tag 回收 322 个 tags，释放
 280 个 image ID；最终 dry-run 的候选数为 0。以 `--cache-until 168h` 单独清理 BuildKit，工具报告
 回收 13.01GB cache。没有使用 broad prune 或 `--force`，也没有删除 Container、volume、network、
 Workspace、Compose 或 `.env`。维护前后全部 Container image ID、15 个 named volume、Workspace 顶层
@@ -5249,7 +6564,7 @@ Workspace、Compose 或 `.env`。维护前后全部 Container image ID、15 个 
 
 目标：
 
-- 禁止使用 `docker image rm <image-id>` 或 `--force` 删除候选 image；逐个删除已验证为 FlowWeave rollback
+- 禁止使用 `docker image rm <image-id>` 或 `--force` 删除候选 image；逐个删除已验证为 Talos rollback
   的精确 tag，使 Docker 仅在最后 tag 消失时自然释放 image。
 - 每个 image 改动前重新读取所有 Container（包括已退出）引用，若出现引用或 tag 不再全为受控 rollback，
   fail-closed 停止，不触及该 image。
@@ -5259,7 +6574,7 @@ Workspace、Compose 或 `.env`。维护前后全部 Container image ID、15 个 
 脚本重新 dry-run，未验证前不恢复实际删除。
 
 完成：回收路径改为逐个 untag 已验证的精确 rollback tag；每次改动前重新读取所有运行和已退出
-Container 的 image 引用，并重新校验其 tags 仍全部属于受控 FlowWeave rollback。路径不使用
+Container 的 image 引用，并重新校验其 tags 仍全部属于受控 Talos rollback。路径不使用
 `docker image rm <image-id>` 或 `--force`，最后一个 tag 由 Docker 自然释放 image。修复后的生产
 dry-run 确认 280 个候选、36 个受保护 image ID，且未执行删除。
 
@@ -5356,17 +6671,17 @@ source-container mount、Attempt/Conversation 新启容器和持久状态 tmpfs�
 依赖：`FR-09`。
 
 目标：逐项复核 Skill、MCP、Plugin、Hook、Agent Definition、Profile、Policy 和 Memory 的创建、注册、
-加载、执行和恢复路径；FlowWeave 显式传入的能力只允许固定 OpenHands 正式字段、Loader、Tool、
+加载、执行和恢复路径；Talos 显式传入的能力只允许固定 OpenHands 正式字段、Loader、Tool、
 事件和生命周期。删除平台注册器、Agent 执行器、提示词/文本/私有 JSON 旁路以及 OpenHands 源码
 补丁。真实固定镜像 create/smoke 按阶段规则集中在 FR-12。
 
 范围决策：
 
 - OpenHands 1.42.0 原生 `LocalConversation._ensure_plugins_loaded()` 对 HOME/项目目录的 ambient Plugin
-  扫描允许保留，不再要求它受 Snapshot Runtime Manifest 唯一性约束。FlowWeave 不传入私有
+  扫描允许保留，不再要求它受 Snapshot Runtime Manifest 唯一性约束。Talos 不传入私有
   `load_ambient_plugins` 字段，也不在 Runtime Image 构建时修改 OpenHands 源码。
-- FlowWeave 显式绑定的 Plugin 仍按冻结 `PluginSource` 交给 OpenHands 正式 Loader；ambient Plugin
-  是上游默认行为，不成为 FlowWeave 注册器或执行器。
+- Talos 显式绑定的 Plugin 仍按冻结 `PluginSource` 交给 OpenHands 正式 Loader；ambient Plugin
+  是上游默认行为，不成为 Talos 注册器或执行器。
 - 冻结 Memory 的 USER/PROJECT 内容合并为 digest-scoped 只读 bundle，由每个 Conversation/Attempt
   的工作目录暴露为 `<working_dir>/.openhands/memory/MEMORY.md`，并只通过 OpenHands 正式
   `AgentContext.load_memory`/`load_memory()` 生命周期加载。不再创建 Attempt/Conversation 私有 Memory
@@ -5376,7 +6691,7 @@ source-container mount、Attempt/Conversation 新启容器和持久状态 tmpfs�
 
 依赖：`FR-10`。
 
-目标：客户端只持 FlowRun/locator，通过 FlowWeave 授权代理连接 active generation；统一“会话、提问、
+目标：客户端只持 FlowRun/locator，通过 Talos 授权代理连接 active generation；统一“会话、提问、
 回复”和 `RECONNECTING/DEGRADED` 展示；不暴露物理 endpoint。旧 Run 只读归档或显式重跑；补齐健康、
 替换、删除、保留、诊断和运维入口。
 
@@ -5472,7 +6787,7 @@ Secret 和会话 locator 必须位于容器外，物理容器只能作为可替�
 默认镜像 digest、Runtime generation/fencing、OpenHands 正式 API、外层导航和刷新恢复、错误状态、数据
 删除边界、故障恢复、安全、可观测性、真实 E2E 以及后续最小实施切片。
 
-验收：新增详细技术设计；固定 OpenHands `1.42.0` 源码契约与现有 FlowWeave 代码边界取证一致；方案明确
+验收：新增详细技术设计；固定 OpenHands `1.42.0` 源码契约与现有 Talos 代码边界取证一致；方案明确
 不以隐藏 FlowRun、共享 FlowRun fallback、平台消息副本或浏览器重置实现工作台；文档引用、任务状态唯一性
 和 `git diff --check` 通过。本切片不修改数据库、API、Worker、Runtime Provider、Web 或部署行为。
 
@@ -5549,7 +6864,7 @@ Agent 正文直接渲染，无头像或身份标签；已安全投影的思考�
 依赖：`FR-25`。
 
 目标：把 Agent 工作台输入区中的静态或误导性状态替换为固定 OpenHands 1.42.0 的正式能力。左侧 `+`
-通过正式 Workspace file upload 路由把文件写入外置共享工作区，FlowWeave 固定目标路径、文件名、大小与
+通过正式 Workspace file upload 路由把文件写入外置共享工作区，Talos 固定目标路径、文件名、大小与
 类型边界；图片同时按正式 `SendMessageRequest.content` 的 `ImageContent.image_urls` 传给模型，普通文件
 以真实工作区路径作为消息上下文。会话内模型和思考强度调用正式 `/{conversation_id}/switch_llm`；强度
 仅对模型配置明确声明支持的值开放。上下文信息只展示 OpenHands `ConversationInfo.stats` 与 LLM 已提供
@@ -5590,7 +6905,7 @@ Codex/ChatGPT 风格的悬停编辑、无双边框自动增高输入区和会话
 
 依赖：`FR-29`。
 
-目标：修复 OpenHands 正式事件树以 `parent_id = "__root__"` 结束时，被 FlowWeave 误判为“活动分支不完整”
+目标：修复 OpenHands 正式事件树以 `parent_id = "__root__"` 结束时，被 Talos 误判为“活动分支不完整”
 并返回 409 的问题。该修复只把 `__root__` 识别为树的合法终止符，不按时间或文本重建分支、不重发已接收
 的用户消息，也不屏蔽 OpenHands 已返回的真实模型错误。页面应能读取并渲染正式 ERROR 事件，而不是显示空白
 会话与误导性的“处理中”提示。
@@ -5601,7 +6916,7 @@ Codex/ChatGPT 风格的悬停编辑、无双边框自动增高输入区和会话
 
 目标：修复 Runtime Provider 事件中继每次仅转发一个 OpenHands WebSocket 帧便退出、导致状态帧抢占 token
 delta 或完成消息，从而出现“发送下一条才看到上一条回复”的问题。中继必须在同一已授权连接中持续转发正式
-OpenHands 事件，直到客户端断开或上游关闭；FlowWeave 仍只安全投影可见文本 delta 和完成通知，不持久化或
+OpenHands 事件，直到客户端断开或上游关闭；Talos 仍只安全投影可见文本 delta 和完成通知，不持久化或
 泄露原始推理。Agent 工作台的“跳到最新回复”控件仅在用户离开会话底部时显示；生成中显示动态提示，完成后
 显示向下箭头，处于底部时不显示。不得修改 OpenHands 源码、模拟流式输出或改写 Conversation/Event/HEAD。
 
@@ -5635,7 +6950,7 @@ Thought、Tool Action/Observation、Condensation 与错误事件，REST 事件�
 显示为排队并在 OpenHands 原生会话可接收输入后按顺序投递；不能显示“Agent 正在处理”错误。即使浏览器的实时
 状态与 Runtime 短暂不同、首次投递收到正式 `AGENT_CONVERSATION_BUSY`，也要转为本地排队并从 readiness 恢复，
 而非丢弃输入或向用户报错。当前轮完成必须关联到本轮正式 user event，不能因历史已完成回复提前清空运行状态。
-队列仅存在于当前浏览器会话；刷新前未投递项明确丢弃，不写入 FlowWeave 或 OpenHands。不得改写 OpenHands
+队列仅存在于当前浏览器会话；刷新前未投递项明确丢弃，不写入 Talos 或 OpenHands。不得改写 OpenHands
 并发输入约束、伪造已发送消息或修改 FlowRun。
 
 ### FR-35 Agent 工作台会话绑定与终端可靠性 — DONE
@@ -5656,7 +6971,7 @@ Thought、Tool Action/Observation、Condensation 与错误事件，REST 事件�
 依赖：`FR-35`。
 
 目标：顶层 Agent Conversation 创建时显式使用 OpenHands `NeverConfirm` 与
-`LLMSummarizingCondenser`，避免 `pwd` 等工具动作因 FlowWeave 内部默认值进入不可见的确认等待；历史显式确认
+`LLMSummarizingCondenser`，避免 `pwd` 等工具动作因 Talos 内部默认值进入不可见的确认等待；历史显式确认
 配置仍可通过 OpenHands 原生批次确认完成处理。平台统一覆盖客户端或 Agent Profile 的确认选择，所有新保存流程
 节点均持久化免确认；新建节点默认 LLM 摘要压缩，并迁移既有可变节点配置。不可变 Snapshot 与 Attempt 不回写。
 Agent 工作台在模型尚未返回首个文本或工具进度时展示可计时等待状态，
@@ -5706,7 +7021,7 @@ Runtime 边界。另取证实际停滞会话的正式事件和受保护日志，
 
 目标：所有顶层 Agent Conversation 从首个供应商开始即通过 OpenHands 正式 `LLM.stream` 启用 token callback，
 使 Event Service 在创建时绑定流式回调，后续原生 `switch_llm` 到 Codex OAuth 等只接受流式请求的供应商时
-不会因缺少 callback 被降级为非流式；不得将 FlowWeave 托管的 OAuth 凭据复制到 OpenHands 自有凭据存储或
+不会因缺少 callback 被降级为非流式；不得将 Talos 托管的 OAuth 凭据复制到 OpenHands 自有凭据存储或
 修改 OpenHands。Agent 工作台发送框在中文等 IME 组合输入期间必须忽略 Enter，只允许组合完成后的独立
 Enter 发送；Shift+Enter 仍换行。
 
@@ -5752,7 +7067,7 @@ Finish 最终回复与完成态；定向测试覆盖正式 LLM 重试配置；We
 历史值不得猜测为可用。历史会话下一次发送前，平台使用 OpenHands 正式 `switch_llm` 设置目标 LLM，再以
 当前正式 HEAD 原生 fork 完整活动事件分支，使新 Event Service 从 `stream=true` Agent 绑定 token callback；
 Web 自动切换到新 binding URL 后只发送一次原用户消息。服务端必须拒绝绕过迁移直接写入历史 binding，
-迁移失败不得向源会话追加 user event，不得复制消息到 FlowWeave、修改 OpenHands 或按错误文本猜测能力。
+迁移失败不得向源会话追加 user event，不得复制消息到 Talos、修改 OpenHands 或按错误文本猜测能力。
 
 验收：新增迁移 upgrade/downgrade；Agent Workspace/OpenHands 定向测试覆盖历史标记、正式 switch→fork 顺序、
 事件/HEAD/provider identity 与失败不发送；Agent 工作台 Playwright 覆盖发送时自动迁移、URL 切换和消息只发
@@ -6084,8 +7399,8 @@ event 时恢复为运行中；过程摘要按正式 Action 语义显示思考、
 依赖：`FR-64`。
 
 目标：为每个新建 Agent 会话在创建时通过正式 `AgentContext.registered_marketplaces` 注册会话专属、只读的
-FlowWeave Marketplace，并维持现有创建时的显式能力加载。会话设置可在空闲时追加已发布的 Skill、MCP 或
-Plugin；FlowWeave 必须将固定版本/digest 物化为原生 Marketplace Plugin，再调用固定 OpenHands 1.42.0 的
+Talos Marketplace，并维持现有创建时的显式能力加载。会话设置可在空闲时追加已发布的 Skill、MCP 或
+Plugin；Talos 必须将固定版本/digest 物化为原生 Marketplace Plugin，再调用固定 OpenHands 1.42.0 的
 `POST /api/conversations/{conversation_id}/load_plugin`。Skill 的 `$` trigger、Plugin 的 `/plugin:command` 与
 MCP runtime tools 必须由 OpenHands 原生 Loader 生效；Runtime 拒绝时不得写入会话能力引用。历史会话如果创建时
 没有该 Marketplace，不得伪造已加载状态，应清晰提示上游正式 API 无法原地补注册。不得修改 OpenHands 源码、
@@ -6223,11 +7538,11 @@ ARIA 状态及独立“+”入口；Alembic head、任务状态唯一性与 `git
 
 依赖：`FR-73`。
 
-目标：把 FlowWeave 的 OpenHands 事实基线从四包 `1.42.0`、commit
+目标：把 Talos 的 OpenHands 事实基线从四包 `1.42.0`、commit
 `f09e03eac772290feeb51b7d7390ffaefeca1a09` 升级到用户已拉取并审计的四包 `1.44.0`、精确 commit
 `9a24f6c8866f353042a57df0514ccc900e3a0691`（`v1.44.0-6-g9a24f6c88`）。冻结新的源码 archive digest、
 四包依赖、Runtime build provenance、Tool catalog 与正式 HTTP/Event/Plugin/Task/Condenser 契约；历史已经发布的
-Environment Runtime image 和 Snapshot 继续引用原 digest，不就地漂移。升级只修改 FlowWeave，不修改 OpenHands
+Environment Runtime image 和 Snapshot 继续引用原 digest，不就地漂移。升级只修改 Talos，不修改 OpenHands
 源码，不以浮动 `main`、PyPI 最新版或私有 overlay 代替精确 source lock。
 
 验收：源码锁下载与四包版本校验；Runtime 镜像无缓存构建、provenance、`contract_check.py` 和真实 smoke；
@@ -6239,22 +7554,22 @@ Environment Runtime image 和 Snapshot 继续引用原 digest，不就地漂移�
 
 依赖：`FR-74`。
 
-目标：利用 `1.44.0-6` 正式的按订阅者定向 delta 投递和远程结构化内置 Tool 解析，复核并删除 FlowWeave 中
-已经重复的广播隔离、Tool spec 展平或文本兼容逻辑；保留 FlowWeave 授权代理、安全投影和正式事件身份关联。
+目标：利用 `1.44.0-6` 正式的按订阅者定向 delta 投递和远程结构化内置 Tool 解析，复核并删除 Talos 中
+已经重复的广播隔离、Tool spec 展平或文本兼容逻辑；保留 Talos 授权代理、安全投影和正式事件身份关联。
 
 ### FR-76 OpenHands Profile、Secret、Condenser 与标题兼容收缩 — DONE
 
 依赖：`FR-75`。
 
 目标：利用正式 Profile 持久迁移/预检、read-at-use connection、Secret serializer 探测、订阅模型 condenser
-dispatch 和远程标题生成修复，删除可由 OpenHands 生命周期接管的 FlowWeave 兼容分支；保留不可变供应商引用、
+dispatch 和远程标题生成修复，删除可由 OpenHands 生命周期接管的 Talos 兼容分支；保留不可变供应商引用、
 权限、用量、手动标题 CAS 和产品状态投影。
 
 ### FR-77 OpenHands Oracle、结构化 Task Outcome 与可选 ACP — DONE
 
 依赖：`FR-76`。
 
-目标：以 FlowWeave 冻结的模型 Profile、Tool Policy、预算和审计启用原生 `ask_oracle`，消费结构化 Task Outcome；
+目标：以 Talos 冻结的模型 Profile、Tool Policy、预算和审计启用原生 `ask_oracle`，消费结构化 Task Outcome；
 仅在产品明确选择 ACP Agent 时使用上游 `INSTALL_ACP_PROVIDERS` 构建参数，默认 Runtime 不安装或暴露未治理 Provider。
 
 ### FR-78 Agent 会话裸链接识别与安全跳转 — DONE
@@ -6376,13 +7691,13 @@ Playwright 覆盖网络错误终止“正在思考”并展示安全提示；Ale
 依赖：`FR-85`。
 
 目标：用户对已完成的最终回复执行分叉时，新会话必须完整、空闲且可继续输入。`FinishAction.message` 仍是
-产品层唯一最终回复；FlowWeave 在调用 OpenHands 原生 fork 前，使用正式 `id`、`action_id` 与
+产品层唯一最终回复；Talos 在调用 OpenHands 原生 fork 前，使用正式 `id`、`action_id` 与
 `tool_call_id` 将其解析到配对 `FinishObservation` 所形成的完整执行边界，并在创建后回读验证 HEAD 与输入
 readiness。不得要求用户理解或规避 Action/Observation 生命周期，也不得把旧最终回复重新执行为下一轮结果。
 
 完成：新分叉以配对 `FinishObservation` 作为原生 HEAD，并处理 Observation 在边界解析期间落盘导致源 HEAD
 合法推进的竞态。历史上停在旧 `FinishAction`、且后续活动父链仅包含用户重试与同一旧 Action 的补偿
-Observation 的异常分叉，会在下一次发送前以确定性原生 Conversation ID 幂等重建；FlowWeave binding ID、页面
+Observation 的异常分叉，会在下一次发送前以确定性原生 Conversation ID 幂等重建；Talos binding ID、页面
 URL、冻结模型和能力保持不变，用户消息只投递一次。已产生新 assistant/Action/error 的正常分叉不会重建。
 `FinishObservation` 只投影为无正文的 `TOOL_RESULT` 执行确认，不再生成第二份最终回复或错误收束当前轮。
 
@@ -6699,7 +8014,7 @@ active OpenHands usage bucket。
 目标：从能力仓库、导入/发布、节点/Runtime manifest、Agent Profile 引用、运行时契约和前端彻底移除
 `TOOL_POLICY`。节点不再保存、选择或冻结任何 Agent 工具/确认配置。所有 FlowRun 节点与顶层 Agent
 会话都使用同一固定的 OpenHands 1.44.0 可用 Tool 集，并在正式 `NeverConfirm` 策略下执行；不复制工具执行器，
-不以 FlowWeave 私有规则模拟确认。历史含 Tool Policy 的 Snapshot 保持只读可审计或要求显式重跑，绝不猜测
+不以 Talos 私有规则模拟确认。历史含 Tool Policy 的 Snapshot 保持只读可审计或要求显式重跑，绝不猜测
 转换为新的运行配置。
 
 验收：固定 Runtime 的可用 Tool 集探针、创建/恢复/发送的正式 Agent payload、删除/拒绝旧 Tool Policy API
@@ -6721,7 +8036,7 @@ MIME 约束的文件。自动提示词启动必须把字段名、类型和输入
 OpenHands 正式多模态内容，附件使用 Runtime 工作区上传路径，使共享 Agent Workbench 的来源区自然投影
 URL、图片和文件。节点运行页新增清晰的本轮输出区，URL 可打开、文件可预览或下载，文案不再绑定飞书。
 Flow Definition 删除历史飞书 Wiki 根节点字段及数据库列；流程设计器默认进入流程走向模式，同时保留独立的
-流程边和端口映射边，避免将控制流错误地从数据映射猜测出来。只修改 FlowWeave，不改变单 FlowRun 单
+流程边和端口映射边，避免将控制流错误地从数据映射猜测出来。只修改 Talos，不改变单 FlowRun 单
 Runtime、Snapshot 冻结和 OpenHands 正式事件/API 边界。
 
 验收：Flow/Node Asset/Artifact schema 与迁移 upgrade/downgrade、URL 安全校验、文件上传与 Artifact Store、
@@ -6749,7 +8064,7 @@ Node Attempt 所拥有的逻辑工作区。不得把其他节点创建的工作�
 
 目标：删除节点输入输出定义中已废弃的“参考 URL”字段及其运行时提示投影；能力仓库新增可上传 UTF-8
 文本文件、追加不可变版本的 `CONTEXT` 模块。节点可按顺序多选已发布 Context Version，且与现有自由输入的
-上下文提示词同时生效。创建自动执行或节点 Agent 会话时，FlowWeave 必须把两类 Context 与节点工作目录事实
+上下文提示词同时生效。创建自动执行或节点 Agent 会话时，Talos 必须把两类 Context 与节点工作目录事实
 一起编译为固定 OpenHands `AgentContext.system_message_suffix`：不得把它们伪造为用户消息、私有 HTTP 字段或
 平台消息副本。FlowRun Snapshot 必须携带已选 Context 的版本、digest、content hash 与文本，使节点后续改配
 或删除关联不改写已创建 Run 的会话上下文。Agent Workspace 的新会话能力管理同样可选择 Context；仅在
@@ -7059,7 +8374,7 @@ Artifact，再运行冻结的完成门禁。通过后复用既有人工验收和
 
 目标：修复一级 Agent Workspace 会话在首条消息完成后仍停留于首句兜底标题，以及已有会话发送新消息后未按
 最近发送活动上移的问题。标题继续遵守固定 OpenHands `1.44.0` 基线的既有架构边界：关闭不可靠的原生
-`autotitle`，由 FlowWeave 一次性独立元数据任务按供应商正式协议生成展示标题，并以 generation CAS 保证
+`autotitle`，由 Talos 一次性独立元数据任务按供应商正式协议生成展示标题，并以 generation CAS 保证
 手动改名不被延迟结果覆盖；任务失败保留首句兜底且不污染 OpenHands Conversation/Event。正式 user event
 被 Runtime 接受后更新 binding 活动时间，一级工作区和 FlowRun 节点会话均按该时间倒序返回。标题任务完成不得
 伪造新的发送活动。
@@ -7106,7 +8421,7 @@ N→N+1 验证。Web 动态 API GET 使用 `no-store`，Runtime 恢复后列表�
 
 依赖：`FR-132`。
 
-目标：移除 FlowWeave 对会话 Skill、MCP、Plugin、节点 Context 和运行预设合计 30 项的人为限制。前端单选、
+目标：移除 Talos 对会话 Skill、MCP、Plugin、节点 Context 和运行预设合计 30 项的人为限制。前端单选、
 筛选结果批量选择和 Skill 组合不得在第 30 项静默截断；API 请求模型与领域校验不得用同一固定数量拒绝请求。
 能力版本唯一性、同类型同名版本冲突、发布状态、类型、MCP readiness 和 OpenHands 原生加载校验继续生效。
 
@@ -7115,7 +8430,7 @@ Python Ruff/Pyright/pytest、Web ESLint/typecheck/build、Alembic head、任务�
 完成后独立提交，并按用户要求部署到本地 Compose。
 
 完成：前端单选、筛选结果批量选择和 Skill 组合不再按 30 项静默截断，计数只显示实际已选择／已注册项数；
-Agent Workspace 默认能力、会话首发、节点 Context 和运行 Agent 预设请求模型及领域校验均移除 FlowWeave 固定数量
+Agent Workspace 默认能力、会话首发、节点 Context 和运行 Agent 预设请求模型及领域校验均移除 Talos 固定数量
 限制。能力版本唯一性、同类型同名冲突、发布状态、类型、MCP readiness 和 OpenHands 原生加载门禁保持不变。
 本地 Compose 已用当前源码重建并统一替换 Migration、Runtime Provider、API、Worker 和 Web；实际 5173 页面已验证
 新会话一次选择 31 项及当前会话从 30 项追加第 31 项。
@@ -7142,7 +8457,7 @@ build、源码 Vite 上的定向 Playwright、唯一 Alembic head、任务状态
 
 目标：修复远端终端环境发布调用固定 OpenHands 1.44.0 正式动态构建入口时，隐式采用上游独立镜像的
 ACP 全量默认值，导致无 ACP 产品需求的 Environment Runtime 在 `acp-providers` 阶段额外访问 HTTP Debian
-源并因远端网络返回 `NOSPLIT` 失败。FlowWeave 必须通过正式 `BuildOptions.install_acp_providers` 显式冻结
+源并因远端网络返回 `NOSPLIT` 失败。Talos 必须通过正式 `BuildOptions.install_acp_providers` 显式冻结
 空集合，与平台 Runtime 种子既有 ACP-free 边界一致；不得修改 OpenHands 源码、生成 Dockerfile、
 Runtime Provider 权限或既有 Environment Version。该构建输入必须进入最终 Runtime manifest。
 
@@ -7208,9 +8523,9 @@ API／Runtime Provider healthy、Worker Up；原先稳定返回 500 的远端流
 
 依赖：FR-138。
 
-目标：公网 FlowWeave 部署固定在 `/flowweave/` 前缀下。Web Dockerfile 未显式传入构建参数时必须默认生成带 `/flowweave/` 前缀的 Vite 静态资源 URL，不能生成会落到根站点 FastGPT 的 `/assets/*`。本地 Vite 开发仍可保持根路径；Docker Nginx 同时兼容前缀与直接根路径访问。
+目标：公网 Talos 部署固定在 `/flowweave/` 前缀下。Web Dockerfile 未显式传入构建参数时必须默认生成带 `/flowweave/` 前缀的 Vite 静态资源 URL，不能生成会落到根站点 FastGPT 的 `/assets/*`。本地 Vite 开发仍可保持根路径；Docker Nginx 同时兼容前缀与直接根路径访问。
 
-验收：前缀生产构建的 HTML 只引用 `/flowweave/assets/*`；替换远端 Web 后公网 HTML、前缀 JS/CSS、FlowWeave API 和 FastGPT 登录页均可访问，根路径错误 JS 请求不再是页面依赖。仅更新 Web 镜像并独立提交。
+验收：前缀生产构建的 HTML 只引用 `/flowweave/assets/*`；替换远端 Web 后公网 HTML、前缀 JS/CSS、Talos API 和 FastGPT 登录页均可访问，根路径错误 JS 请求不再是页面依赖。仅更新 Web 镜像并独立提交。
 
 完成：Web Dockerfile 的 `VITE_BASE_PATH` 默认值改为 `/flowweave/`。生产 HTML 现在引用带部署前缀的静态 JS/CSS；本地 Vite 开发仍在未设置该变量时使用根路径。远端仅替换 Web 镜像，公网浏览器已验证应用外壳可装配。
 
@@ -7242,7 +8557,7 @@ API／Runtime Provider healthy、Worker Up；原先稳定返回 500 的远端流
 失败降级为默认空数组，页面误显示“0 个节点”。这不是资产、流程、运行、Workspace 或 PostgreSQL 数据删除。
 
 数据取证：事故发生时远端 PostgreSQL `node_assets=3`、`node_io_fields=38`、
-`node_executor_configs=12`、`flow_nodes=9`、`flow_runs=2`；受保护的 FlowWeave API
+`node_executor_configs=12`、`flow_nodes=9`、`flow_runs=2`；受保护的 Talos API
 `/flowweave/api/v1/node-assets` 返回三条完整资产，而真实浏览器网络记录确认错误的根路径
 `/api/v1/node-assets` 返回 FastGPT HTML 404。普通 Web 镜像替换没有数据库凭据、迁移或卷删除操作，
 不得将“空列表”叙述为数据丢失或尝试从镜像包恢复数据库。
@@ -7356,7 +8671,7 @@ Finish、Artifact、门禁和流转状态机决定结果。其他运行时失败
 
 依赖：`FR-147`。
 
-目标：将 FR-147 的受控删除与版本说明能力暴露为可审查的 FlowWeave CLI 快捷命令，并更新随仓库发布的页面
+目标：将 FR-147 的受控删除与版本说明能力暴露为可审查的 Talos CLI 快捷命令，并更新随仓库发布的页面
 Skill，使执行者先读取真实 ID、用 `--dry-run` 审核请求，并遵守目录提升、工作目录引用、文件范围与版本不可变
 约束。
 
@@ -7379,7 +8694,7 @@ Skill，使执行者先读取真实 ID、用 `--dry-run` 审核请求，并遵�
 依赖：`FR-149`。
 
 目标：将节点目录批量删除、Agent Workspace 文件／目录树批量删除、FlowRun 节点会话工作区批量删除和
-FlowRun 逻辑工作目录删除接口同步到可审查的 FlowWeave CLI 快捷命令，并更新对应页面 Skill。所有删除命令
+FlowRun 逻辑工作目录删除接口同步到可审查的 Talos CLI 快捷命令，并更新对应页面 Skill。所有删除命令
 必须使用精确 ID 或路径、支持 `--dry-run` 审核最终 DELETE URL、范围 query 与 JSON 数组请求体；不得绕过平台
 直接操作 Runtime、宿主机或数据库。
 
@@ -7470,7 +8785,7 @@ Workspace 继续共用受管 Runtime 启动边界，均继承该配置。
 
 目标：用户在 Agent Workspace 或 FlowRun 节点会话中选中既有提问或回复文字时，可将其加入当前输入。编辑器中的
 引用须与图片、文件附件使用同一紧凑 chip 交互，支持移除和排队恢复；发送后，用户消息必须仅显示紧凑“会话引用”
-卡片，不能把已选原文展开为消息正文。OpenHands 继续持有原生消息／事件事实，FlowWeave 不创建消息副本。
+卡片，不能把已选原文展开为消息正文。OpenHands 继续持有原生消息／事件事实，Talos 不创建消息副本。
 
 完成：前端以正式 event ID 和选中文本提交受限 `references`；服务端将引用上下文附加到同一 OpenHands 原生
 用户消息，并在事件读取投影时去除该内部上下文、返回引用元数据。会话流把元数据渲染为与附件同类的紧凑卡片，
@@ -7507,7 +8822,7 @@ Agent Runtime 的物理健康态为 Docker `RUNNING`，并在逻辑镜像已更�
 
 目标：同一条执行记录中的多个节点共享一个服务端推导的记录级根目录；节点不再把
 `/runtime/workspace/<node>/sessions/<attempt>` 当作项目根。FlowRun 的项目、OpenHands
-workspace、FlowWeave 文件与输入输出附件均按记录 UUID 隔离并挂载到
+workspace、Talos 文件与输入输出附件均按记录 UUID 隔离并挂载到
 `/runtime/workspace/<record-id>`，不同记录之间保持独立。节点 Runtime 仍可拥有自己的
 状态与能力目录，但共享所属 FlowRun 的记录项目目录；历史旧路径继续只读兼容，不隐式搬迁。
 
@@ -7667,7 +8982,7 @@ PostgreSQL/Runtime replacement 验证留待 FR-12 最终门禁，不以静态检
 周期调度路由，保留平台 OpenAPI、权限、幂等、删除和 Runtime 边界。
 
 验收：CLI 单元测试覆盖登录、会话持久化、HTTP/WebSocket 鉴权、退出与调度请求映射；Node 语法检查、npm
-pack 清单、全部 FlowWeave Skill `quick_validate.py`、Alembic head、任务状态唯一性及 `git diff --check`
+pack 清单、全部 Talos Skill `quick_validate.py`、Alembic head、任务状态唯一性及 `git diff --check`
 通过。本切片只修改 CLI、Skill 与对应文档，不修改平台认证、调度、Runtime 或 OpenHands 契约；完成后使用
 独立 Git commit 并停止。
 
@@ -7718,7 +9033,7 @@ Skill，并将 Agent 与 FlowRun 工作区说明同步为用户级／记录级 A
 
 依赖：`FR-174`。
 
-目标：取消节点 Attempt 后，FlowWeave 必须立即冻结该 Attempt 的会话、终端和工作区写入口，同时保留 OpenHands Conversation、正式事件和文件历史的只读访问。后台 `CANCEL_RUNTIME` 继续使用 OpenHands 原生 interrupt 并确认暂停；在其完成或重试期间，页面不得继续接收可写状态、暂停／继续／消息或其他会话控制。已取消 Attempt 不得被会话页面的 Runtime ensure 路径重新激活；“继续”必须返回明确的已取消只读错误，不能伪装成乐观锁冲突。
+目标：取消节点 Attempt 后，Talos 必须立即冻结该 Attempt 的会话、终端和工作区写入口，同时保留 OpenHands Conversation、正式事件和文件历史的只读访问。后台 `CANCEL_RUNTIME` 继续使用 OpenHands 原生 interrupt 并确认暂停；在其完成或重试期间，页面不得继续接收可写状态、暂停／继续／消息或其他会话控制。已取消 Attempt 不得被会话页面的 Runtime ensure 路径重新激活；“继续”必须返回明确的已取消只读错误，不能伪装成乐观锁冲突。
 
 完成：新增节点 Attempt 统一写入围栏，覆盖消息、附件、会话控制、确认、分叉、重跑、模型／能力、删除与终端，以及节点工作区删除。节点 Runtime 投影在 `CANCELLING` 和 `CANCELLED` 均返回 `write_available=false` 与明确说明；节点会话入口不再为已取消 Attempt 调用 Runtime ensure。前端对节点会话定期刷新该投影，显示只读说明并移除会话编辑、继续、暂停、分叉、重跑、能力、终端和工作区写入入口。新增回归覆盖取消后立即拒绝继续／发消息及只读投影。
 
@@ -7750,7 +9065,7 @@ Skill，并将 Agent 与 FlowRun 工作区说明同步为用户级／记录级 A
 
 依赖：`FR-178`。
 
-目标：将独立 Hook 能力从 FlowWeave 产品入口下线，避免将未接入当前会话能力加载路径的配置暴露给用户；旧的已存储数据保持兼容可读，但任何新的 Hook 导入必须被服务端明确拒绝。Plugin 模块以固定受信任的公开 `OpenHands/extensions` 仓库作为 Marketplace，浏览时先解析远端 `HEAD` 为完整 commit，再交给既有隔离解析器浏览与发布；本地 Plugin ZIP 导入继续保留。Agent Definition 移除 JSON／表单创建，改为上传 OpenHands 原生 Markdown（YAML frontmatter + Markdown 正文），展示无标记摘要、触发示例与只读详情；缺省权限／压缩设置必须冻结为当前治理的安全默认值，显式的非治理字段继续拒绝。
+目标：将独立 Hook 能力从 Talos 产品入口下线，避免将未接入当前会话能力加载路径的配置暴露给用户；旧的已存储数据保持兼容可读，但任何新的 Hook 导入必须被服务端明确拒绝。Plugin 模块以固定受信任的公开 `OpenHands/extensions` 仓库作为 Marketplace，浏览时先解析远端 `HEAD` 为完整 commit，再交给既有隔离解析器浏览与发布；本地 Plugin ZIP 导入继续保留。Agent Definition 移除 JSON／表单创建，改为上传 OpenHands 原生 Markdown（YAML frontmatter + Markdown 正文），展示无标记摘要、触发示例与只读详情；缺省权限／压缩设置必须冻结为当前治理的安全默认值，显式的非治理字段继续拒绝。
 
 完成：能力仓库不再显示 Hook 模块或编辑器，Hook 编辑组件已删除，通用导入接口对 `HOOK` 返回 `410 HOOK_CAPABILITY_RETIRED`，未删除旧能力数据。Plugin 页面新增 OpenHands Marketplace：服务端读取固定公开仓库 HEAD、返回不可变目录快照；用户选择条目后仍经既有隔离解析、内容 hash 与发布流程冻结，ZIP/Git 导入未改变。Agent Definition 仅接收 UTF-8 `.md`／`.markdown` 文件；解析 `<example>` 为适用示例，正文冻结为系统提示词，缺省 `permission_mode` 和 `condenser` 冻结为 `never_confirm`／`NoOpCondenser`。卡片摘要隐藏 example 标签，详情显示模型、权限、工具、示例、预算与系统提示词。
 
@@ -7893,7 +9208,7 @@ JSON 解析失败、继而在刷新后丢失未终态工具身份并误显示为
 铺满空白区，整行均可展开；“立即运行”提供防重复忙碌态及成功／失败反馈。
 
 逐步与连续运行的活跃记录都允许直接请求删除：平台先以正式 Attempt 状态机发起后台取消，再在 Runtime 停止后删除
-精确绑定的 OpenHands 原生 Conversation、FlowWeave 会话投影、记录工作区、产物和执行图。删除任务必须持久、幂等、
+精确绑定的 OpenHands 原生 Conversation、Talos 会话投影、记录工作区、产物和执行图。删除任务必须持久、幂等、
 可恢复，不能删除共享父 FlowRun Runtime／Workspace，也不能绕过下游产物引用保护。连续运行 Attempt 同时提供
 “取消本轮节点执行”入口。验收覆盖调度父归属／详情导航／派生目录、触发反馈、整行展开、活跃记录异步删除、原生
 会话与工作区回收，以及失败可见反馈；完成后提交独立 Git commit 并停止，不进入部署。
@@ -7901,7 +9216,7 @@ JSON 解析失败、继而在刷新后丢失未终态工具身份并误显示为
 完成：定时 occurrence 继续复用正式连续运行内部子记录，但父归属固定为母版所在的原始人工 FlowRun；公开详情携带
 schedule identity，工作台据此派生不可删除的定时目录，并从定时详情恢复父 FlowRun、连续运行 Tab、记录、NodeRun
 和 Attempt。流程／母版整行均可展开，“立即运行”提供忙碌态与成功／错误反馈。逐步和连续记录删除统一返回 202，
-后台先以 Attempt 状态机取消活跃执行，确认 Runtime 停止后删除精确绑定的 OpenHands Conversation、FlowWeave
+后台先以 Attempt 状态机取消活跃执行，确认 Runtime 停止后删除精确绑定的 OpenHands Conversation、Talos
 投影、记录工作区、产物和执行图；共享父 FlowRun Runtime 保留。连续运行面板同时开放单 Attempt 取消入口。
 
 ### FR-191 Agent Workspace 子智能体超时隔离与父会话续跑 — DONE
@@ -7909,7 +9224,7 @@ schedule identity，工作台据此派生不可删除的定时目录，并从定
 依赖：`FR-189`。
 
 目标：只使用固定 OpenHands 1.44.0 正式 Conversation、Event、interrupt、reload 和 run 契约，为直接 Agent
-Workspace 会话中的原生 Task 增加 FlowWeave wall-clock watchdog。watchdog 必须只按正式 `action_id`、
+Workspace 会话中的原生 Task 增加 Talos wall-clock watchdog。watchdog 必须只按正式 `action_id`、
 `tool_call_id` 和事件时间识别未完成 Task；自然完成与超时竞态不得触发 Runtime 替换。到期后先正式 interrupt
 父 Conversation 并确认匹配的 `AgentErrorEvent`，再通过现有受管 generation N→N+1 路径物理清除可能仍在运行的
 Task worker，验证原 Conversation ID 和事件身份后自动执行正式 run，使父 Agent 接收失败工具结果并继续回复。
@@ -8044,7 +9359,7 @@ Conversation 状态，不改变 Task Action/Observation 的正式身份关联。
 
 依赖：`FR-197`、`FR-191`。
 
-目标：在不修改 OpenHands 或复制 Conversation 状态的前提下，将 FlowWeave watchdog 的观察、超时确认、Runtime
+目标：在不修改 OpenHands 或复制 Conversation 状态的前提下，将 Talos watchdog 的观察、超时确认、Runtime
 恢复和失败事实投影到 Agent Workspace 与 FlowRun 节点会话事件响应；前端不得把未收到 Observation 的 Task 直接
 显示为已取消或已完成。
 
@@ -8199,7 +9514,7 @@ Runtime Provider、Worker、PostgreSQL 与 Compose 的统一资源治理边界�
 
 依赖：`FR-209`。停止从游标起点分页至末尾；以固定 OpenHands 正式 cursor/事件身份读取当前活动分支窗口与
 增量，历史由显式分页触发。固定 1.44 具有 `TIMESTAMP_DESC`/`page_id` 但没有 HEAD 分支反向迭代器，因此当前
-窗口只按 HEAD 及其单页父链构造，缺失父事件通过只读 `history_cursor` 按需继续；不建立 FlowWeave 事件副本。
+窗口只按 HEAD 及其单页父链构造，缺失父事件通过只读 `history_cursor` 按需继续；不建立 Talos 事件副本。
 
 ### FR-212 按需会话流生命周期与轮询收敛 — DONE
 
@@ -8329,7 +9644,7 @@ Attempt 与同一正式完成身份，输出准备、Artifact 登记和 END Gate
 
 ### FR-228 Agent 会话首屏与空闲历史预取 — DONE
 
-依赖：`FR-211`、`FR-227`。共享 Agent 工作台必须优先展示 OpenHands 最新活动分支窗口；浏览器在首屏绘制后异步读取全部更早正式事件页，不显示用户触发的“加载更早记录”。事件全量与历史唯一保留在 OpenHands，FlowWeave 不在后台补写、缓存或重建会话。运行中、直接会话与节点会话均适用。UI 的加载窗口不得参与 Fork 边界判断；Fork 只使用用户选择的正式事件 ID 和 OpenHands 正式关联字段。
+依赖：`FR-211`、`FR-227`。共享 Agent 工作台必须优先展示 OpenHands 最新活动分支窗口；浏览器在首屏绘制后异步读取全部更早正式事件页，不显示用户触发的“加载更早记录”。事件全量与历史唯一保留在 OpenHands，Talos 不在后台补写、缓存或重建会话。运行中、直接会话与节点会话均适用。UI 的加载窗口不得参与 Fork 边界判断；Fork 只使用用户选择的正式事件 ID 和 OpenHands 正式关联字段。
 
 验收：Web TypeScript typecheck、production build、`git diff --check` 与任务状态唯一性通过；不改变 Runtime 事件身份或任何 OpenHands 历史数据。
 
@@ -8483,7 +9798,7 @@ Runtime 或调用取消／删除路径。候选区分“同一正式 Runtime com
 
 目标：自定义 Gate 的单次评估必须投影其冻结的判定标准以及安全裁剪后的审查输入，令用户能区分“没有输出”
 与“有输出但无法证明符合标准”。Gate 的完整审查过程必须由 OpenHands 原生会话事件承载；不得继续使用
-不会记录事件的 `ask_agent` 诊断接口冒充可审计对话，也不得在 FlowWeave 另存会话或事件历史。详情页必须
+不会记录事件的 `ask_agent` 诊断接口冒充可审计对话，也不得在 Talos 另存会话或事件历史。详情页必须
 清晰展示结论、标准、审查证据与只读原生过程；历史记录缺少这些冻结投影时应如实说明。
 
 完成：Gate 不再使用不会写入事件的 OpenHands `ask_agent`；每次审查和一次可能的契约纠正均作为同一
@@ -8743,7 +10058,7 @@ Web TypeScript typecheck、Python `compileall` 与 `git diff --check` 通过；�
 
 目标：使 Hook 紧凑桌面布局适配浏览器缩放后的中等有效宽度：六个事件仍在一行展示，标题顶部留白稳定；仅在真正窄屏时才回退为三列。
 
-完成：移除不必要的三列事件回退：FlowWeave 的桌面最小宽度下，约 780px 编辑器已经可承载六个紧凑事件卡，因此浏览器缩放后的中等有效宽度也固定使用六项同排和双列主体布局；标题留白规则使用 `section.modal.hook-editor` 最终精确选择器。
+完成：移除不必要的三列事件回退：Talos 的桌面最小宽度下，约 780px 编辑器已经可承载六个紧凑事件卡，因此浏览器缩放后的中等有效宽度也固定使用六项同排和双列主体布局；标题留白规则使用 `section.modal.hook-editor` 最终精确选择器。
 
 验收：Web TypeScript typecheck、production build、受影响 `CapabilitiesPage.tsx` ESLint 与 `git diff --check` 通过。
 
@@ -8779,7 +10094,7 @@ Web TypeScript typecheck、Python `compileall` 与 `git diff --check` 通过；�
 
 依赖：无（部署运维新需求）。
 
-目标：在所有 FlowWeave 自维护的默认镜像（平台、OpenHands Runtime、依赖构建器、两类 Sandbox、Web、PostgreSQL 和初始化 Alpine）的工具链中显式安装 `vim`。后续 Environment Setup、Agent Workspace 与基于新基础镜像发布的 FlowRun Runtime 可直接使用该命令。已发布 Environment Version 的镜像 digest 保持不可变；既有 FlowRun 通过新版本和正式 generation replacement 切换，Agent Workspace 通过受管 recreate 切换，禁止进入容器临时安装或直接操作历史 Attempt 容器。
+目标：在所有 Talos 自维护的默认镜像（平台、OpenHands Runtime、依赖构建器、两类 Sandbox、Web、PostgreSQL 和初始化 Alpine）的工具链中显式安装 `vim`。后续 Environment Setup、Agent Workspace 与基于新基础镜像发布的 FlowRun Runtime 可直接使用该命令。已发布 Environment Version 的镜像 digest 保持不可变；既有 FlowRun 通过新版本和正式 generation replacement 切换，Agent Workspace 通过受管 recreate 切换，禁止进入容器临时安装或直接操作历史 Attempt 容器。
 
 验收：所有 Dockerfile 的 commit 绑定远端 `linux/amd64` 构建及 `vim --version` 镜像探针通过；所有已运行 Compose 服务定向重建，使用正式受管生命周期验证新 Agent Workspace Runtime 与新发布 Environment Version 的 Runtime 均可解析 `vim`，且 Workspace、Volume 与 Conversation 状态不变。
 
@@ -8789,9 +10104,9 @@ Web TypeScript typecheck、Python `compileall` 与 `git diff --check` 通过；�
 
 依赖：无（运行投影修复）。
 
-目标：以 OpenHands 当前活跃分支的正式 `ActionEvent(id) / FinishAction` 作为节点输出完成事实；FlowWeave 的完成投影仅为可重放、可审计的派生记录，不能作为承认新 OpenHands 完成事件的前提。修复历史 `END_BLOCKED / RUNTIME_COMPLETION_IDENTITY_UNKNOWN` 记录可由人工发起受限对账：系统重新读取同一节点会话的活跃分支、冻结输出合同和受管工作区文件，以正式 FinishAction ID 幂等补登候选 Artifact 并重新进入完成门禁。不得接受人工指定事件 ID、路径、文件或直接数据库写入；缺少正式 FinishAction、合同不符、文件越界或内容读取失败必须拒绝补登。
+目标：以 OpenHands 当前活跃分支的正式 `ActionEvent(id) / FinishAction` 作为节点输出完成事实；Talos 的完成投影仅为可重放、可审计的派生记录，不能作为承认新 OpenHands 完成事件的前提。修复历史 `END_BLOCKED / RUNTIME_COMPLETION_IDENTITY_UNKNOWN` 记录可由人工发起受限对账：系统重新读取同一节点会话的活跃分支、冻结输出合同和受管工作区文件，以正式 FinishAction ID 幂等补登候选 Artifact 并重新进入完成门禁。不得接受人工指定事件 ID、路径、文件或直接数据库写入；缺少正式 FinishAction、合同不符、文件越界或内容读取失败必须拒绝补登。
 
-验收：OpenHands 适配器定向回归证明完成身份为 FinishAction ID 而非 leaf cursor；Runtime wakeup 定向回归覆盖无历史 FlowWeave 完成投影时的新正式 FinishAction 仍可投影、相同 FinishAction 不重放；人工对账命令只接受当前活跃分支正式完成、写入审计并复用正常 Artifact/Candidate/Gate 路径。受影响 Python Ruff/格式/`py_compile`、Web ESLint/typecheck/build、Alembic head、任务状态唯一性与 `git diff --check` 通过。
+验收：OpenHands 适配器定向回归证明完成身份为 FinishAction ID 而非 leaf cursor；Runtime wakeup 定向回归覆盖无历史 Talos 完成投影时的新正式 FinishAction 仍可投影、相同 FinishAction 不重放；人工对账命令只接受当前活跃分支正式完成、写入审计并复用正常 Artifact/Candidate/Gate 路径。受影响 Python Ruff/格式/`py_compile`、Web ESLint/typecheck/build、Alembic head、任务状态唯一性与 `git diff --check` 通过。
 
 完成：`RuntimeResult.completion_event_id` 现在只承载 OpenHands 正式 `FinishAction ActionEvent.id`，而 `cursor` 继续保留 leaf/读取锚点语义。`END_BLOCKED` 状态下的原生新完成不再要求存在历史 `RUNTIME_COMPLETION_PROJECTED` 记录；相同 FinishAction 仍由既有 Candidate/Artifact 唯一约束幂等拒绝重放。历史 `RUNTIME_COMPLETION_IDENTITY_UNKNOWN` 或 `RUNTIME_COMPLETION_IDENTITY_MISSING` 记录可通过 `POST /node-attempts/{attempt_id}/reconcile-runtime-completion` 受控重放：服务端只读取当前活跃分支结果，重新校验冻结输出合同和受管工作区，并写入人工动作与运行审计。补登成功后直接进入既有 `_apply_runtime_result`，派发 END Gate；自动运行的 Gate PASS 保持既有 durable advance/后继节点流转，人工运行保持既有验收语义。
 
@@ -8821,7 +10136,7 @@ Web TypeScript typecheck、Python `compileall` 与 `git diff --check` 通过；�
 
 验收：OpenHands 适配器定向 pytest 断言标准模型、Codex OAuth Responses、会话内换模及 condenser 均使用 `timeout=60` 和 `num_retries=2`；受影响 Python 静态检查、`git diff --check`、Alembic head 和任务状态唯一性通过；本切片使用独立 Git commit。
 
-完成：统一 OpenHands LLM payload 不再禁用 HTTP 读超时，所有 FlowWeave 管理的流式模型调用均在 60 秒无响应后进入既有 OpenHands 重试／正式错误路径；不再要求用户手动暂停后继续才能解除无限等待。
+完成：统一 OpenHands LLM payload 不再禁用 HTTP 读超时，所有 Talos 管理的流式模型调用均在 60 秒无响应后进入既有 OpenHands 重试／正式错误路径；不再要求用户手动暂停后继续才能解除无限等待。
 
 ### FR-272 历史 Agent 会话继续时模型超时策略刷新 — DONE
 
@@ -8859,15 +10174,15 @@ Web TypeScript typecheck、Python `compileall` 与 `git diff --check` 通过；�
 
 验收：服务层定向回归覆盖首次创建与幂等重放的 binding 身份；Web 定向 Playwright 覆盖确认、提交中反馈与成功后带 binding ID 的节点会话路由；受影响 Python/Web 静态检查、production build、Alembic head、任务状态唯一性与 `git diff --check` 通过。本切片独立提交并停止。
 
-完成：门禁调整命令响应显式返回当前 Attempt 和新建 FlowWeave binding ID，并将该 binding 写入人工动作审计供同幂等键重放；历史动作缺少 binding 时可从当前 Attempt 的服务端 locator 安全恢复。Web 确认文案明确成功后会直接进入调整会话，提交期间显示“正在创建并进入调整会话”和阶段说明，成功后直接打开精确 binding 路由，不再等待旧 `END_BLOCKED` 页面自行刷新或按 Attempt ID 变化猜测结果。
+完成：门禁调整命令响应显式返回当前 Attempt 和新建 Talos binding ID，并将该 binding 写入人工动作审计供同幂等键重放；历史动作缺少 binding 时可从当前 Attempt 的服务端 locator 安全恢复。Web 确认文案明确成功后会直接进入调整会话，提交期间显示“正在创建并进入调整会话”和阶段说明，成功后直接打开精确 binding 路由，不再等待旧 `END_BLOCKED` 页面自行刷新或按 Attempt ID 变化猜测结果。
 
 ### FR-278 OpenHands 原生模型超时与会话故障呈现 — DONE
 
 依赖：`FR-275`。
 
-目标：撤回 FlowWeave 的用户事件无输出 watchdog，不再创建超时后台任务、调用 OpenHands interrupt、投影超时暂停或自动续跑。所有会话、节点会话、换模和 condenser 的模型请求统一由 OpenHands/LiteLLM 使用 `timeout=120`、`num_retries=3` 及既有指数退避处理；页面仅消费 OpenHands 正式事件。上游网关异常不得向用户泄露 502 HTML、LiteLLM 类名、错误码或调用栈。
+目标：撤回 Talos 的用户事件无输出 watchdog，不再创建超时后台任务、调用 OpenHands interrupt、投影超时暂停或自动续跑。所有会话、节点会话、换模和 condenser 的模型请求统一由 OpenHands/LiteLLM 使用 `timeout=120`、`num_retries=3` 及既有指数退避处理；页面仅消费 OpenHands 正式事件。上游网关异常不得向用户泄露 502 HTML、LiteLLM 类名、错误码或调用栈。
 
-完成：FlowWeave 已移除会话响应超时设置、任务投递、worker handler 与原生 pause 投影，兼容读取仅返回空控制集。正式 OpenHands 事件仍是会话终态与手动暂停／继续的唯一事实来源。模型服务的 502／503／504、网关超时及未知失败统一收敛为简洁的中文提示；故障卡片不再显示原始错误码或文本，并缩小为紧凑提示。
+完成：Talos 已移除会话响应超时设置、任务投递、worker handler 与原生 pause 投影，兼容读取仅返回空控制集。正式 OpenHands 事件仍是会话终态与手动暂停／继续的唯一事实来源。模型服务的 502／503／504、网关超时及未知失败统一收敛为简洁的中文提示；故障卡片不再显示原始错误码或文本，并缩小为紧凑提示。
 
 ### FR-279 FlowRun 终态节点会话只读进入与工作区操作 — DONE
 
@@ -8931,7 +10246,7 @@ Web TypeScript typecheck、Python `compileall` 与 `git diff --check` 通过；�
 
 目标：修复 tmux 原生鼠标菜单依赖终端鼠标协议、在浏览器中只要轻微移动就被新的 MouseMove 事件撤销的问题。Agent 工作区终端右键必须显示稳定的产品菜单，移动指针不关闭；复制、输入、分屏、标记与关闭窗格继续使用既有终端/tmux 语义。
 
-完成：终端在 document 捕获阶段拦截完整右键按下／抬起／浏览器菜单序列，不再让 tmux 接收该次右键。菜单以 FlowWeave DOM 浮层显示，只有显式点击动作或左键点击菜单外才会关闭；复制文本／整行走浏览器剪贴板，输入和 tmux 窗格命令仍通过同一受管 WebSocket 发送。菜单不显示快捷键提示；关闭当前窗格改为后端直接对当前受管 tmux 会话执行 `kill-pane`，不经过浏览器键盘模拟，不触发 `y` 确认，也不会留下 tmux `:` 命令提示。
+完成：终端在 document 捕获阶段拦截完整右键按下／抬起／浏览器菜单序列，不再让 tmux 接收该次右键。菜单以 Talos DOM 浮层显示，只有显式点击动作或左键点击菜单外才会关闭；复制文本／整行走浏览器剪贴板，输入和 tmux 窗格命令仍通过同一受管 WebSocket 发送。菜单不显示快捷键提示；关闭当前窗格改为后端直接对当前受管 tmux 会话执行 `kill-pane`，不经过浏览器键盘模拟，不触发 `y` 确认，也不会留下 tmux `:` 命令提示。
 
 ### FR-286 Agent 会话过程与最终回复分隔 — DONE
 
@@ -9107,7 +10422,7 @@ Web TypeScript typecheck、Python `compileall` 与 `git diff --check` 通过；�
 
 依赖：FR-307。
 
-目标：将 FlowWeave 的固定 OpenHands Runtime 从 `1.44.0` /
+目标：将 Talos 的固定 OpenHands Runtime 从 `1.44.0` /
 `9a24f6c8866f353042a57df0514ccc900e3a0691` 升级为四包 `1.47.0`、精确源码提交
 `30cf5832e42c71c24daa82a1a4fd5d25eb70d1b9`（`v1.47.0-4-g30cf5832e`）。该点包括
 `v1.47.0` 与其后的 `StreamContext`、libtmux/API-key 脱敏、硬额度立即 fallback 等已审计修复。
@@ -9115,7 +10430,7 @@ Web TypeScript typecheck、Python `compileall` 与 `git diff --check` 通过；�
 Environment build 输入、受治理 Hook/Profile/Plugin 元数据和新产物测试 fixture。历史已发布
 Environment Runtime、Snapshot 与迁移记录继续引用其原 digest/版本事实，不就地改写。
 
-边界：本切片不直接使用 `/sockets/session/{id}`，不改浏览器协议、FlowWeave Relay、安全投影、
+边界：本切片不直接使用 `/sockets/session/{id}`，不改浏览器协议、Talos Relay、安全投影、
 产品标题策略或 Runtime 能力选择；只升级和验证基础 Runtime 契约。不得修改 OpenHands 源码，不使用
 浮动分支、未固定 PyPI 最新包或私有上游 fork。
 
@@ -9128,7 +10443,7 @@ Runtime contract pytest、Ruff、Pyright、`py_compile`、Alembic head、任务�
 完成：固定并验证 codeload archive SHA-256
 `70128f691ba58f0a1a1f6987c24738bb144209c61ba1b44a349a5504a98ea6b5`、
 四包 `1.47.0`、commit `30cf5832e42c71c24daa82a1a4fd5d25eb70d1b9` 和 overlay SHA-256
-`bc06937d2214df9265b348ab8e11356e8a82f13bf592b238f9eeb51073359d10`。FlowWeave 的
+`bc06937d2214df9265b348ab8e11356e8a82f13bf592b238f9eeb51073359d10`。Talos 的
 source lock、依赖 lock、Runtime 构建 provenance／contract probe、动态 Environment build 输入、
 受治理 Capability 元数据与相关 fixture 已同步；历史已发布事实未改写。
 
@@ -9153,11 +10468,11 @@ allocation 不删除历史子目录，仍可由正式 loader 读取。
 
 目标：验证上游从 Agent 子进程剥离 `OH_SECRET_KEY`、`SESSION_API_KEY`、
 `OH_SESSION_API_KEYS_*` 的行为，并以注入式探针覆盖模型消息、Tool Observation、tmux/libtmux
-日志、Runtime Provider/Relay 日志与 FlowWeave 安全投影的秘密不可见性；覆盖 `sk-oh-*` API key。
+日志、Runtime Provider/Relay 日志与 Talos 安全投影的秘密不可见性；覆盖 `sk-oh-*` API key。
 不得把 Secret 写入测试输出、数据库或受版本控制文件。
 
 完成：固定 `1.47.0` 的 `sanitized_env()` 契约已锁定，Agent 驱动子进程会剥离
-`OH_SECRET_KEY`、`SESSION_API_KEY` 与所有 `OH_SESSION_API_KEYS_*`。FlowWeave 在此上增加
+`OH_SECRET_KEY`、`SESSION_API_KEY` 与所有 `OH_SESSION_API_KEYS_*`。Talos 在此上增加
 独立第二边界：Runtime Provider handler 对日志记录脱敏，OpenHands event/Tool/模型投影递归屏蔽
 敏感字段、`env`/`environment`/`headers` 容器、URL 凭据和可识别 API-key 字面量（含 `sk-oh-*`）。
 这些值不进入浏览器安全投影、Provider 日志或审计载荷；实际 Runtime 仍只在 Agent Server 启动边界
@@ -9167,13 +10482,13 @@ allocation 不删除历史子目录，仍可由正式 loader 读取。
 
 依赖：FR-310。
 
-目标：基于上游“先持久化、后发布、返回 EventLog sequence”契约，收敛 FlowWeave 对 event-id
+目标：基于上游“先持久化、后发布、返回 EventLog sequence”契约，收敛 Talos 对 event-id
 inclusive anchor 的兼容读法，且不将平台 cursor 重新变为 Conversation 事实。验证断连、重放、
 replacement 和 FinishAction 对账不会遗漏、重复或跨分支投影事件。
 
 完成：固定 `1.47.0` 的 `EventLog.append()` 现在由 Runtime 合同探针锁定为“成功落盘后返回
 正式整数 index”；`/sockets/session/{conversation_id}` 已被列为上游可用端点，但本切片不提前让
-浏览器改连该 Socket（授权 Relay 适配仍属于 FR-313）。FlowWeave 的活动会话恢复不再把
+浏览器改连该 Socket（授权 Relay 适配仍属于 FR-313）。Talos 的活动会话恢复不再把
 `events/search?page_id=<event-id>` 的时间序兼容页当作当前分支事实：它从 OpenHands 正式
 `leaf_event_id` 沿 `parent_id` 回溯到仅存在于内存请求中的 event-id anchor，跨页继续读取，
 仅投影该 HEAD 支的 descendants。找不到 anchor、循环、重复 identity 或缺失页面 anchor 会
@@ -9201,11 +10516,11 @@ durable/transient envelope 的正式 `item_id`、attempt 与 order：只有已�
 
 依赖：FR-312。
 
-目标：评估并在 FlowWeave 授权代理内采用上游 `/sockets/session/{conversation_id}` 的 durable seq replay、
-背压和慢消费者断开语义；浏览器仍只能访问 FlowWeave SSE/WS，且只接收安全投影。不得暴露 Runtime
+目标：评估并在 Talos 授权代理内采用上游 `/sockets/session/{conversation_id}` 的 durable seq replay、
+背压和慢消费者断开语义；浏览器仍只能访问 Talos SSE/WS，且只接收安全投影。不得暴露 Runtime
 endpoint、session key 或未经授权的 Event。
 
-完成：三条浏览器 WebSocket 路由仍只连接 FlowWeave 授权 Relay；浏览器只在当前订阅 closure
+完成：三条浏览器 WebSocket 路由仍只连接 Talos 授权 Relay；浏览器只在当前订阅 closure
 保留已安全投影的最大 durable `seq`，重连时作为上游正式排他 `after_seq` 传回，页面卸载即丢弃，
 不写入 browser storage、Conversation、locator、数据库或审计。OpenHands adapter 统一改接
 `/sockets/session/{conversation_id}`，Provider relay 和直连路径均保留 Runtime 派生 session key
@@ -9220,10 +10535,10 @@ nonce，因此不会接入已越过其 replay 段的共享 Relay；live-only Rel
 依赖：FR-313。
 
 目标：验证 upstream length marker 使 EventLog append 不随历史线性退化；以长会话、子 Agent 和
-频繁 Tool Event 负载复核 FlowWeave 分页、按需历史读取、Relay fan-out 与数据库资源预算。
+频繁 Tool Event 负载复核 Talos 分页、按需历史读取、Relay fan-out 与数据库资源预算。
 
 完成：固定 `1.47.0` 的 `EventLog.append()` 合同现额外锁定为先检查长度 marker、仅在 marker
-不能证明同一长度时才目录扫描；普通单 writer append 不随 EventLog 历史线性退化。FlowWeave 不复制
+不能证明同一长度时才目录扫描；普通单 writer append 不随 EventLog 历史线性退化。Talos 不复制
 该 marker、index 或 event cursor；Session Socket replay 保持由 OpenHands 逐页读盘。平台的按需
 REST active-HEAD reconciliation 与遗留 fork branch recovery 共享 8 秒交互读 deadline，最多跨 8 个
 原生 100-event 页面（800 个正式 Event）。超过预算返回明确 `RUNTIME_EVENT_HISTORY_BUDGET_EXHAUSTED`，
@@ -9235,11 +10550,11 @@ Provider Relay 的 hub、subscriber 和队列上限继续作为 fan-out 资源�
 依赖：FR-314。
 
 目标：验证异步 step 内新增 user message 被继续消费，及仅有 streaming delta 的长输出不会被 Runtime
-误判 idle 回收；保持 FlowWeave 显式暂停、排队发送和 generation fence 的产品语义。
+误判 idle 回收；保持 Talos 显式暂停、排队发送和 generation fence 的产品语义。
 
 完成：固定 `30cf5832e` 源码契约锁定 `LocalConversation.arun()` 在异步 step 后重新比较
 `last_user_message_id` 并继续消费运行中抵达的正式 user event，及 `EventService` 从 streaming delta
-生产端以节流方式刷新 Server 的 idle clock。FlowWeave 不复制 run loop 或 heartbeat：普通 FlowRun 提问入口
+生产端以节流方式刷新 Server 的 idle clock。Talos 不复制 run loop 或 heartbeat：普通 FlowRun 提问入口
 现在与 Agent Workspace／节点会话一致，仅在正式 `running/executing` 状态直接提交原生
 `POST /events` user message（`run=true`），不在活动 turn 内重绑模型、fork、压缩或中断；停止、暂停、
 确认等非可续处理状态继续 fail closed。Adapter 对该原生 append 使用 3600 秒单请求等待边界，避免 Agent
@@ -9271,13 +10586,13 @@ preference 使 HOME/persistence 的用户 Memory 覆盖冻结 bundle；Profile�
 
 依赖：FR-316。
 
-目标：验证上游 FastMCP OAuth token 刷新和 subscription credential pre-flight；FlowWeave 继续只保存
+目标：验证上游 FastMCP OAuth token 刷新和 subscription credential pre-flight；Talos 继续只保存
 加密 Secret Reference，维护 read-at-use、审计和不向 Snapshot/日志泄露 OAuth state 的边界。
 
 完成：固定 `30cf5832e` 已包含 FastMCP `>=3.2.0` 的 expired OAuth token refresh 修复，以及 subscription
 LLM 在 upstream pre-flight 前经 `create_subscription_llm_from_config()` 恢复凭据的路径。Runtime 镜像
 lock 当前为 `fastmcp==3.4.5`，合同探针锁定最低 major/minor 版本与 subscription 恢复源代码；不复制
-OpenHands 的 OAuth refresh 生命周期。FlowWeave 保留既有加密 OAuth state Secret Reference、CAS refresh
+OpenHands 的 OAuth refresh 生命周期。Talos 保留既有加密 OAuth state Secret Reference、CAS refresh
 和 read-at-use 注入；OAuth state 与明文凭据均不进入 Snapshot、报告、审计 DTO 或日志。控制面额外将
 Provider 的 Runtime 就绪条件收敛为实际可启动凭据：API key 必须存在，Codex OAuth 必须同时有 access 与
 refresh token；连接状态、默认启用模型和凭据缺一时均不展示、不替换且 Runtime request fail closed。
@@ -9291,7 +10606,7 @@ commit、repo_path、symlink 和越界拒绝验证；显式冻结 Plugin 生命�
 
 完成：固定 `30cf5832e` 已包含 nested Git repository 按真实路径祖先而非字符串前缀过滤的修复，
 以及 local Plugin source 与 `repo_path` 组合后解析路径必须保持在 source root 内的修复。Runtime
-合同探针现在验证安全 local 子路径可用，`..` 与符号链接越界均被上游拒绝；FlowWeave 不开放本地
+合同探针现在验证安全 local 子路径可用，`..` 与符号链接越界均被上游拒绝；Talos 不开放本地
 Plugin Source 作为治理输入，仍只允许 allowlisted HTTPS Git、完整 commit 和受限 repo_path。对于直接
 Git Plugin，控制面新增精确冻结坐标 gate：resolver 回传的 source、commit、repo_path 必须与用户已
 冻结选择完全一致，任一改写均 fail closed。Marketplace 保持其正式语义，可由已固定 Marketplace
@@ -9302,7 +10617,7 @@ commit 解析到单独 allowlisted、完整 commit 固定的 Plugin Source；其
 
 依赖：FR-318。
 
-目标：将上游 `INSTALL_CAPABILITIES` 映射为 FlowWeave 受治理的 Environment 发布规格与不可变
+目标：将上游 `INSTALL_CAPABILITIES` 映射为 Talos 受治理的 Environment 发布规格与不可变
 manifest（最小 Runtime、browser、vscode、docker）；不能公开为任意 Docker build arg，不能改变
 已发布 Environment image digest。
 
@@ -9330,7 +10645,7 @@ archive SHA；这只影响新 Runtime manifest 的验证，不改写历史 Envir
 供应商、运行凭据、启用模型和 reasoning effort；binding 持久化规范化策略，reload 遇到损坏、重复、
 主模型回退或超额条目均 fail closed。活跃 Runtime 只在请求边界解析 primary/fallback 凭据，并以稳定
 受控 profile 名写入 OpenHands 加密 persistence；主 LLM 仅接收正式
-`fallback_strategy.fallback_llms`，不把明文凭据写入 FlowWeave 数据库、Snapshot、前端或日志。
+`fallback_strategy.fallback_llms`，不把明文凭据写入 Talos 数据库、Snapshot、前端或日志。
 供应商删除／禁用校验同时覆盖冻结 fallback 引用。
 
 ### FR-322 平台重建后的 Agent Runtime 网络恢复 — DONE
@@ -9546,7 +10861,7 @@ terminal failure isolation。
 依赖：FR-309–FR-320。
 
 目标：统一验证所有增强切片的完整安全、恢复、流、Socket、性能、Memory、MCP、Plugin、动态镜像和
-fallback 矩阵；发布前确认原 ID reload、generation fencing、FlowWeave 授权边界与跨 FlowRun 隔离不回归。
+fallback 矩阵；发布前确认原 ID reload、generation fencing、Talos 授权边界与跨 FlowRun 隔离不回归。
 
 完成：以不可变 commit `029ff0931a88b816f50f03f2667bf39feb106005` 在
 私有生产环境构建并发布全部受影响镜像。镜像内实际执行
@@ -9555,7 +10870,7 @@ fallback 矩阵；发布前确认原 ID reload、generation fencing、FlowWeave 
 EventLog、Memory、MCP OAuth、Plugin containment、动态 capability build 与 profile fallback
 正式契约。Migration 实际从 `0110_candidate_output_set_owner` 升级到
 `0111_env_runtime_caps → 0112_agent_fallback`；`api`、`runtime-provider` 健康，
-`worker`、`stream-api`、`web` 已从同一 platform/web image 强制重建。带前缀的 FlowWeave
+`worker`、`stream-api`、`web` 已从同一 platform/web image 强制重建。带前缀的 Talos
 页面和 Agent 深层路由返回 200，未认证 Flow API 在内外网均返回预期 401，FastGPT `/login`
 保持 200。未创建真实用户模型调用、硬额度耗尽或新的 FlowRun，因而未将外部凭据/用量驱动的
 fallback 或有状态 conversation replacement 伪记为本次生产探针；这些机制由实际 Runtime
@@ -9610,7 +10925,7 @@ contract、冻结策略与既有受控生命周期约束覆盖。
 依赖：FR-425、FR-436、FR-456。
 
 目标：固定 OpenHands 1.47.0 在模型返回“无工具调用、无可见文本”时，会先持久化空 Agent Message，再以
-`source=environment` 写入 corrective nudge 并继续 Agent loop。FlowWeave 不得把这两个非终态事件识别为最终
+`source=environment` 写入 corrective nudge 并继续 Agent loop。Talos 不得把这两个非终态事件识别为最终
 回复、停止左侧运行标记或把英文框架消息显示成普通对话正文。只有带可见正文的正式 Agent Message、
 FinishAction 或 ERROR 才可成为事件树终态证据；纠正事件应显示为低干扰的中文自动恢复状态。底部动作、左侧
 会话行和工作过程继续以 OpenHands 精确 `execution_status` 为运行事实，不修改 OpenHands、事件树或恢复循环。
@@ -9629,7 +10944,7 @@ OpenHands、事件树、Runtime、API、数据库或自动恢复行为。
 
 依赖：FR-457。
 
-目标：OpenHands 的空响应 corrective nudge 继续保留在原生事件树中，但 FlowWeave 不得把它渲染成持久工作过程。
+目标：OpenHands 的空响应 corrective nudge 继续保留在原生事件树中，但 Talos 不得把它渲染成持久工作过程。
 仅当该 nudge 是当前最新正式事件且 OpenHands 精确 execution status 仍为 running 时，复用“正在思考”所在的实时
 状态行显示“模型返回空响应，OpenHands 正在自动重试”；任一后续事件到达、暂停、同步终态或本轮结束后立即恢复
 普通状态且历史会话不显示该提示。左侧运行标记、会话 Surface、Composer 和动作按钮复用同一运行状态投影，避免
@@ -9642,7 +10957,7 @@ Alembic head 与任务状态唯一性；本切片使用独立 Git commit。
 当前投影最后一个正式事件时覆盖动态状态行；后续 Thought／Tool／回复事件、暂停、终态同步或会话结束都会立即
 撤销覆盖。选中会话的左侧标记、Surface、Composer busy 状态、主动作和模型配置禁用统一复用
 `conversationActivity`；readiness 已终态但正式终态事件尚未补读时显式显示同步状态，不会提前开放发送或让控件
-互相矛盾。OpenHands 原生事件树保持不变，未新增任何 FlowWeave 持久状态。
+互相矛盾。OpenHands 原生事件树保持不变，未新增任何 Talos 持久状态。
 
 ### FR-460 会话发送框草稿持久化与工作区隔离 — DONE
 
@@ -9685,7 +11000,7 @@ Observation／stdout／stderr 与内部 `reasoning_content` 均不得成为可�
 完成：过程说明文本复用已有 `data-conversation-event-id` 选区锚定与“添加到会话”交互，Tool Action 仅在
 存在可见 `thought` 时暴露锚点。服务端仍从当前受授权 OpenHands Conversation 按正式 event ID 回读来源；
 引用来源白名单扩展为 `MESSAGE`、`THOUGHT` 与 `TOOL_CALL.payload.thought`，并只提取该解释文本。
-`TOOL_RESULT` 和任何无解释文本的 Tool Action 一律拒绝。引用继续由 FlowWeave 封装为普通 OpenHands
+`TOOL_RESULT` 和任何无解释文本的 Tool Action 一律拒绝。引用继续由 Talos 封装为普通 OpenHands
 用户消息的背景上下文，不改变 OpenHands 协议、事件树或 Runtime Provider。
 
 ### FR-463 逐步运行终态投影与连续运行收敛 — DONE
@@ -9770,7 +11085,7 @@ OpenHands 事件树、数据库迁移、Runtime Provider 或远端部署。
 
 依赖：FR-471。
 
-目标：会话附件在通过 FlowWeave 已校验的 25 MiB 上限后，向 OpenHands Runtime 的正式工作区文件上传不得仍受普通交互请求的 30 秒时限影响。17 MiB 级 PPTX 必须保留原始二进制、Office MIME、会话鉴权和受限工作区路径；不得修改 OpenHands 源码、附件大小上限、数据库、Runtime Manifest 或部署配置。
+目标：会话附件在通过 Talos 已校验的 25 MiB 上限后，向 OpenHands Runtime 的正式工作区文件上传不得仍受普通交互请求的 30 秒时限影响。17 MiB 级 PPTX 必须保留原始二进制、Office MIME、会话鉴权和受限工作区路径；不得修改 OpenHands 源码、附件大小上限、数据库、Runtime Manifest 或部署配置。
 
 完成：OpenHands Runtime adapter 将附件上传单独限制为 120 秒，仍复用 OpenHands 1.47.0 正式 `/api/file/upload` 端点和既有 25 MiB 平台校验。新增适配器级回归，锁定中文 PPTX 文件名的安全路径、PPTX MIME、二进制 multipart 内容、会话 API key 与 120 秒受限时限。发送框的中间换行此前已由 FR-471 的 `pre-wrap` 回读投影保留；发送链仅裁剪首尾空白，不改写中间换行。
 
@@ -10166,7 +11481,7 @@ Workspace 为边界保存在 `localStorage`，不写入 API、数据库或 OpenH
 弹窗内其他区域时应关闭，而不要求再次点击触发图标。用户消息定位条应根据指针在整条标尺中的连续位置，以每帧合并的波纹式
 刻度反馈显示邻近项，不能再只在单个 tick 的进入／离开时跳变。
 
-范围：仅修改 FlowWeave Runtime 契约兼容校验、Agent Workspace 会话配置菜单与 `ConversationSurface`
+范围：仅修改 Talos Runtime 契约兼容校验、Agent Workspace 会话配置菜单与 `ConversationSurface`
 定位条的浏览器交互，并补充对应的纯逻辑／前端回归。`/context` 读取仍只服务于用量观测；不得修改消息请求、OpenHands
 事件、数据库、Runtime Provider、Docker 或远端环境。
 
@@ -10270,20 +11585,20 @@ scope；首条消息 bootstrap 成功后会清理已发送内容，避免发送�
 
 依赖：FR-493、FR-500。
 
-目标：会话底栏的事件进度必须来自 OpenHands 当前活动 View 的正式事件数，而不是 FlowWeave 已加载的完整
+目标：会话底栏的事件进度必须来自 OpenHands 当前活动 View 的正式事件数，而不是 Talos 已加载的完整
 EventLog 历史。原生压缩完成后，事件数应与压缩后的 `state.view.events` 一致，不得继续出现
 “事件 1,502 / 1,000”这类把可回读历史误认为当前压缩窗口的展示。
 
 范围：在用户授权的 OpenHands `1.47.0` fork 中，将
 `GET /api/conversations/{conversation_id}/context` 扩展为从同一次 state 锁快照返回
 `total_tokens + event_count`；固定 fork commit
-`5efe25b00698d39bc615b9dbe759c793e0617a13`、不可变源码归档和 provenance。FlowWeave Runtime
+`5efe25b00698d39bc615b9dbe759c793e0617a13`、不可变源码归档和 provenance。Talos Runtime
 新增 `view_event_count` 投影，Web 底栏只使用该字段。既有 generation 若只有旧
 `total_tokens` 字段，Token 继续精确展示，事件数显示“待 Runtime 更新”；不得回退
 `displayedEvents.length`。不升级四个 OpenHands 包版本，不新增数据库迁移，不部署或操作远端环境。
 
 完成：OpenHands Event Service 在一次 `with state` 临界区内复制当前 `state.view.events` 并取得 Agent
-LLM，随后基于同一快照计算 Token 和事件数量；路由返回非负 `event_count`。FlowWeave 对新字段执行严格
+LLM，随后基于同一快照计算 Token 和事件数量；路由返回非负 `event_count`。Talos 对新字段执行严格
 非负整数校验，缺失字段仅作为旧 Runtime 兼容未知态；工作台移除完整已加载历史数量，正式值、读取中、
 暂不可用、待 Runtime 更新和待会话创建分别呈现。源码锁、构建身份和归档 SHA-256 已统一更新，四包版本
 保持 `1.47.0`。
@@ -10327,7 +11642,7 @@ Runtime Provider、Docker 或远端环境。
 
 目标：会话用量中的当前 View Token 必须来自 OpenHands 按当前活动 View 和 Agent LLM 使用 condenser 同一
 计数函数计算的正式值，不得继续把最后一次 LLM 请求的 `per_turn_token` 当成当前 View 总量，也不得在
-FlowWeave 本地累加后猜测压缩边界。
+Talos 本地累加后猜测压缩边界。
 
 范围：固定用户授权的 OpenHands `1.47.0` fork commit
 `0eee8da762ce1319521b285102094b8b7b47c9de`、不可变源码归档及 provenance；将
@@ -10335,7 +11650,7 @@ FlowWeave 本地累加后猜测压缩边界。
 `total_tokens` 投影为既有 `used_tokens`。历史无此端点的 Runtime 只返回当前用量未知，不回退
 `per_turn_token`。不升级 OpenHands 包版本，不新增数据库迁移或前端字段，不部署或操作远端环境。
 
-完成：FlowWeave Runtime 合同、源码锁、provenance、动态 Environment Runtime 构建身份和兼容性投影统一固定
+完成：Talos Runtime 合同、源码锁、provenance、动态 Environment Runtime 构建身份和兼容性投影统一固定
 到 fork commit；会话上下文单独读取 OpenHands 当前 View 的精确 `total_tokens`，仅在历史 Runtime 缺少端点时
 返回未知。State batch 不再把最后一次请求的 `per_turn_token` 伪装成当前 View，用量端点的非法类型、负数或缺失
 字段均以 `RUNTIME_USAGE_PROTOCOL_DRIFT` 拒绝。
@@ -10356,7 +11671,7 @@ FlowWeave 本地累加后猜测压缩边界。
 
 目标：将新建 Agent Workspace、FlowNode 会话及新 Fork 冻结给 OpenHands `LLMSummarizingCondenser` 的默认 Token 压缩阈值从 `256,000` 提高到 `512,000`，减少长编码会话过早压缩。工作台在 Runtime 未返回正式冻结值时使用相同默认值；已有会话继续以其持久化的 `condenser_max_tokens` 为准，不在线改写。
 
-范围：仅修改 FlowWeave 的共享 Runtime condenser 默认值、Web 缺省展示值及对应回归；事件阈值继续为 `1,000`，模型物理窗口继续由供应商目录提供，OpenHands 源码、数据库、Runtime Provider 与既有 Conversation 状态不变。
+范围：仅修改 Talos 的共享 Runtime condenser 默认值、Web 缺省展示值及对应回归；事件阈值继续为 `1,000`，模型物理窗口继续由供应商目录提供，OpenHands 源码、数据库、Runtime Provider 与既有 Conversation 状态不变。
 
 完成：共享 Runtime 默认 `max_tokens`、Agent Workspace 异常恢复 Fork／普通 Fork、FlowNode Fork 与 Web 缺省展示统一为 `512,000`。FlowNode 发送前边界回归覆盖 `511,999` 不触发、`512,000` 触发；Runtime Agent spec 与普通 Fork 回归锁定新值。已有会话仍读取 OpenHands 持久化的正式 `condenser_max_tokens`，因此不会被在线改写；事件阈值和模型物理窗口未变。
 
@@ -10421,7 +11736,7 @@ FlowWeave 本地累加后猜测压缩边界。
 
 目标：固定 `flowweave-openhands-runtime` 必须安装 Chromium，并以 OpenHands 正式 `browser_tool_set` 作为所有新建 Agent 会话的固定工具；终端环境发布 UI、API 省略字段和应用服务默认均选择受治理的 `browser` Runtime capability，显式空数组仍可请求最小镜像。不可修改已发布 Environment Version，不得直接进入 Runtime 容器安装软件，也不得将浏览器控制改为平台私有协议。
 
-完成：固定 Runtime Dockerfile 已安装 Chromium、设置 OpenHands/Playwright 的标准可执行文件环境变量，并在镜像构建期检查 Chromium 与 `BrowserToolSet` 可发现性。FlowWeave 固定工具集合已加入 `browser_tool_set`；终端环境发布表单与服务端省略值默认选择 `browser`，新增版本仍通过 OpenHands 正式 `INSTALL_CAPABILITIES=browser` 构建，用户可显式取消为 minimal。新增 schema 与 Web 回归覆盖默认选择。已从提交 `661941939fa6890b6f6b6ed5164f14a4ab381bff` 在已授权受管服务器构建 linux/amd64 固定 Runtime、平台与 Web 镜像；Chromium、OpenHands contract 和 `browser_tool_set` 探针通过，迁移完成后受影响控制面服务已受控 recreate 并通过 health/ready 与 Agent 前台路由检查。
+完成：固定 Runtime Dockerfile 已安装 Chromium、设置 OpenHands/Playwright 的标准可执行文件环境变量，并在镜像构建期检查 Chromium 与 `BrowserToolSet` 可发现性。Talos 固定工具集合已加入 `browser_tool_set`；终端环境发布表单与服务端省略值默认选择 `browser`，新增版本仍通过 OpenHands 正式 `INSTALL_CAPABILITIES=browser` 构建，用户可显式取消为 minimal。新增 schema 与 Web 回归覆盖默认选择。已从提交 `661941939fa6890b6f6b6ed5164f14a4ab381bff` 在已授权受管服务器构建 linux/amd64 固定 Runtime、平台与 Web 镜像；Chromium、OpenHands contract 和 `browser_tool_set` 探针通过，迁移完成后受影响控制面服务已受控 recreate 并通过 health/ready 与 Agent 前台路由检查。
 
 验收：Python `py_compile`、Ruff format/check、Web TypeScript typecheck、受影响 Web ESLint 与 `git diff --check` 通过；`test_runtime_capabilities.py` 11 passed。`test_fixed_runtime_tools.py` 在断言前被本机 Docker/Testcontainers 初始化阻断，未记为通过；远端提交绑定镜像构建、linux/amd64 inspect、Runtime contract、Chromium／`BrowserToolSet` probe、migration、Runtime Provider/API/Worker/stream-api/Web recreate 与 health/ready、`/flowweave/`、`/flowweave/agent` 验证通过。已发布 Environment Version 与既有 FlowRun Snapshot 保持不可变；新建或正式 replacement 的 Agent Workspace、以及从新 browser-capable Environment Version 创建的 FlowRun 才会使用新基线。
 
@@ -10433,7 +11748,7 @@ FlowWeave 本地累加后猜测压缩边界。
 1. 完整读取 `docs/flowrun-openhands-runtime-design.md` 和本文。
 2. 检查 `git status --short --branch`、未提交 diff 和当前 Alembic heads。
 3. 检查本文是否只有一个 `CURRENT`，以及其依赖是否全部 `DONE`。
-4. 读取当前切片涉及的 FlowWeave 源码、迁移和测试。
+4. 读取当前切片涉及的 Talos 源码、迁移和测试。
 5. 只在该切片需要时，读取固定 OpenHands commit 源码或运行最小镜像探针。
 6. 完成实现、基础语法检查、`git diff --check` 和本文状态更新。
 7. 复核并提交当前切片的代码和文档；确认提交成功后停止，不自动开始下一切片。
@@ -10448,17 +11763,17 @@ FlowWeave 本地累加后猜测压缩边界。
 | 2026-09-25 | FIX-06 | Python Ruff format/check、`py_compile`、Alembic 单头、Web TypeScript typecheck、受影响 ESLint、定向侧栏 Playwright（1 passed）、`git diff --check`；两类后端数据库回归尝试 | PASS（静态／浏览器）：`MANUAL` 未读始终显示蓝点，显式手动动作会覆盖既有 `SYSTEM` 异常来源；`SYSTEM` 未读异常仍显示同位红标，悬停删除按钮时红标隐藏。两类宿主 DTO/API 和迁移均已覆盖；定向后端 pytest 在 fixture 创建前被本机 Docker socket 缺失阻断，未进入断言。未改变 OpenHands、Runtime、会话控制或异常投影的只读性质。 |
 | 2026-09-25 | FIX-07 | Web TypeScript typecheck、受影响 ESLint、`git diff --check`、定向 Agent 工作台 Playwright 运行至后续既有终态等待 | PASS（静态／目标断言）：会话内 `possibly_stuck` 状态行显示红色心跳感叹号；随后的空响应恢复状态不显示该图标。定向大场景在新断言之后、既有的“模型服务暂时不可用”终态等待处超时，未将此无关失败记为通过。未改变 OpenHands、Runtime、未读或会话控制。 |
 | 2026-09-24 | FR-524 | 两类应用服务无数据库直接回归、OpenHands condense adapter pytest（1 passed）、Web TypeScript typecheck、受影响 ESLint、OpenAPI 新路由合同、Python Ruff/格式/编译、`git diff --check`；定向 Agent 工作台 Playwright 尝试 | PASS（静态／定向）：两类会话宿主恢复手动原生压缩控制路由；浏览器 `/condense` 选择不进入消息发送/队列或产生乐观用户气泡，正式压缩事件沿现有活动样式显示。完整 pytest 被全局 Testcontainers 的 Docker socket 缺失阻断；Playwright 因配置要求的系统 Chrome 不存在而未启动，项目内 Chromium 下载受环境限制未完成，均未伪记为通过。 |
-| 2026-09-24 | FR-527 | FlowWeave `baseline` 两个源码提交的受影响 OpenHands Router/EventService 定向 pytest（211 passed）、Ruff format/check、`py_compile`；FlowWeave 当前 View context adapter 定向 pytest（16 passed）、Ruff/`py_compile`；不可变归档 SHA-256、source lock/provenance 及解包后路由／模型／EventService 契约核对、`git diff --check` 与任务状态唯一性 | PASS（源码／定向）：`baseline` 的 `7c432d8188ffe026ed15598683aba05bd72881f3` 基于 upstream anchor `e21d77673b738f056676044600c4ad81c5a575c8`，并正式提供当前活动 View 的 `total_tokens` 与 `event_count`。FlowWeave 归档 SHA-256 为 `8a1ad5a755bd8589861e02f763cb5642bac2693b5219adabaf7eb7e351bd7455`；source lock、镜像 Build Git identity、domain identity 与 contract probe 一致。完整 FlowWeave architecture pytest 仍在全局 Testcontainers fixture 初始化时因本机 Docker socket 缺失阻断；实际镜像 contract probe 与部署后 generation 切换尚未执行，未记为通过。 |
+| 2026-09-24 | FR-527 | Talos `baseline` 两个源码提交的受影响 OpenHands Router/EventService 定向 pytest（211 passed）、Ruff format/check、`py_compile`；Talos 当前 View context adapter 定向 pytest（16 passed）、Ruff/`py_compile`；不可变归档 SHA-256、source lock/provenance 及解包后路由／模型／EventService 契约核对、`git diff --check` 与任务状态唯一性 | PASS（源码／定向）：`baseline` 的 `7c432d8188ffe026ed15598683aba05bd72881f3` 基于 upstream anchor `e21d77673b738f056676044600c4ad81c5a575c8`，并正式提供当前活动 View 的 `total_tokens` 与 `event_count`。Talos 归档 SHA-256 为 `8a1ad5a755bd8589861e02f763cb5642bac2693b5219adabaf7eb7e351bd7455`；source lock、镜像 Build Git identity、domain identity 与 contract probe 一致。完整 Talos architecture pytest 仍在全局 Testcontainers fixture 初始化时因本机 Docker socket 缺失阻断；实际镜像 contract probe 与部署后 generation 切换尚未执行，未记为通过。 |
 | 2026-09-24 | FR-525 | 受影响 Python `py_compile`、Ruff format/check、`git diff --check`；Agent Workspace replacement 数据库回归已加入并尝试 | PASS（静态／受限数据库）：新增端点仅经 Agent Workspace 控制面 fence 活跃 generation，复用既有 `PROVISION_AGENT_WORKSPACE_RUNTIME` 任务与 Provider 生命周期，不调用 OpenHands 私有 reprovision 或 Docker。目标 pytest 在 collection 前被本机缺失 Docker socket 的全局 Testcontainers fixture 阻断，未进入断言；远端部署后必须以用户授权的目标 Workspace 读取 replacement 状态并重新读取 `/context`。 |
 | 2026-09-24 | FR-523 | 受影响 Python Ruff/`py_compile`、read lane 配置等待定向回归、Compose PostgreSQL 容量校验、`git diff --check` 与任务状态唯一性 | PASS（本地静态／纯并发）：新回归证明配置的 0.4 秒读取预算不会被旧的 250ms 硬上限截断；容量脚本确认默认稳态占用 70/100，保留 20 条 PostgreSQL 连接余量。完整 pytest 被全局 Testcontainers fixture 的本机 Docker socket 缺失阻断，未进入断言；部署后还须确认多个会话 hydration 不再出现 `RUNTIME_READ_SATURATED`。 |
 | 2026-09-24 | FR-521 | 新 upstream baseline、四包 metadata、不可变 archive SHA-256、source lock/provenance、`uv lock --check`；本地 1.49.5 source install 的 `contract_check.py`；受影响 Python Ruff/`py_compile`、Fork adapter 定向 pytest、`git diff --check` 与任务状态唯一性 | PASS（本地来源／静态）：baseline 为 `e21d77673b738f056676044600c4ad81c5a575c8`，archive SHA-256 为 `994adb7195aa6a6e4aaa50a2593e973a91877a970a544630fb993896d117292b`，四包均为 `1.49.5`。移除了不属于上游 API 的 Fork `condenser` 字段和 source overlay，Fork 由最新 OpenHands 原生复制 source Conversation 配置；已验证正式 runtime route、OAuth、Plugin containment、event stream、Secret 和 capability contract。Docker 镜像构建及远端最终门禁尚待已提交源码的部署切片执行。 |
-| 2026-09-24 | FR-520 | 隔离 baseline ACP adapter `py_compile`、Ruff 与 whitespace；新不可变归档 SHA-256／布局、source lock/provenance 身份与 1.47.0 元数据核对；受影响 FlowWeave `py_compile`、Ruff format/check、Runtime contract pytest（11 passed）、`git diff --check` 与任务状态唯一性 | PASS（静态／定向）：`f427c83545c78321219f45a355b34343cf6d8218` 在 merged baseline 上仅移除 1.47 固定 ACP schema 不提供的 `AcpMcpServer` 类型分支；HTTP、SSE 与 stdio ACP MCP transport 不变。归档 SHA-256 为 `af018ee81c38f2eafe44bc6c3a025ae0b2bdda32fd4ee3a2990c2e93a9097c9b`，四包仍均为 `1.47.0`，lockfile 和基础 image tag 未变。架构 pytest 被本机 Docker socket 缺失的全局 Testcontainers fixture 阻断，未进入断言且未记为通过；真实 image contract probe 留待远端 commit-bound build。无 `CURRENT`。 |
+| 2026-09-24 | FR-520 | 隔离 baseline ACP adapter `py_compile`、Ruff 与 whitespace；新不可变归档 SHA-256／布局、source lock/provenance 身份与 1.47.0 元数据核对；受影响 Talos `py_compile`、Ruff format/check、Runtime contract pytest（11 passed）、`git diff --check` 与任务状态唯一性 | PASS（静态／定向）：`f427c83545c78321219f45a355b34343cf6d8218` 在 merged baseline 上仅移除 1.47 固定 ACP schema 不提供的 `AcpMcpServer` 类型分支；HTTP、SSE 与 stdio ACP MCP transport 不变。归档 SHA-256 为 `af018ee81c38f2eafe44bc6c3a025ae0b2bdda32fd4ee3a2990c2e93a9097c9b`，四包仍均为 `1.47.0`，lockfile 和基础 image tag 未变。架构 pytest 被本机 Docker socket 缺失的全局 Testcontainers fixture 阻断，未进入断言且未记为通过；真实 image contract probe 留待远端 commit-bound build。无 `CURRENT`。 |
 | 2026-09-24 | FR-519 | 受影响 Python `py_compile`、Ruff format/check、共享常量直接断言、OpenHands 原生压缩投影定向 pytest（5 passed）、`git diff --check` 与任务状态唯一性；Agent／FlowNode 创建与 Fork 数据库回归保留为定向目标 | PASS（静态／定向）：移除 Agent Workspace 私有 `10,000` 事件阈值，所有新建、Fork 和恢复 spec 都从共享 `CONDENSER_MAX_EVENTS=500` 读取；新值只在创建时冻结，既有 Conversation 不被在线改写。数据库回归仍需 Docker/Testcontainers，当前主机无 Docker socket，未在本切片启动。未修改 OpenHands、数据库、Runtime Provider、Docker 或远端环境。 |
 | 2026-09-24 | FR-518 | 固定 OpenHands 1.47 condenser 行为取证；受影响 Python `py_compile`、Ruff format/check；原生错误投影定向 pytest（5 passed）；Web TypeScript typecheck、受影响 ESLint、`git diff --check` 与任务状态唯一性；Agent／FlowNode 数据库回归尝试 | PASS（静态／定向）：新建会话和新 Fork 的原生 `max_tokens` 冻结为 384,000，保留既有会话已持久化阈值；正式 `NoCondensationAvailableException` 仅投影 `no_eligible_events`、`insufficient_progress`、`summary_model_failed` 或 `unknown`，且不回传原始摘要器详情、私有 URL 或凭据。会话工作过程以可展开“上下文压缩未完成，本轮已停止”显示该终态，不伪装为模型重连。数据库回归在 fixture 初始化时因本机 Docker socket 不可用而阻断，未进入断言且未记为通过。未修改 OpenHands、数据库、Runtime Provider、Docker 或远端环境。 |
 | 2026-09-24 | FR-517 | baseline 源码路由／capability 静态取证；受影响 Python `py_compile`、Ruff format/check；Conversation Runtime 合同定向 pytest（11 passed）；OpenHands adapter 定向 pytest（10 passed）；`git diff --check` 与任务状态唯一性 | PASS（静态／定向）：合同要求 `conversation_runtime_routes_v1` 及两条正式 Conversation Runtime HTTP 路由；缺失 capability 会在启动合同校验中失败。适配器按 generation-specific ServerInfo 发现能力，正式状态非 `available` 时只锁定写入，既有事件／历史读取不改；`available` 继续读取原生 execution state。源码取证确认 baseline 提供 GET runtime、POST reprovision 与 capability。未构建镜像、未运行 image contract probe、未生成新 image digest、未部署；未调用上游 reprovision，未引入 per-conversation Docker 生命周期。无 `CURRENT`，等待下一独立切片定义。 |
 | 2026-09-24 | FIX-01 | 受影响 Python `py_compile`、Ruff format/check、列表 Runtime 调用静态断言、`git diff --check` 与任务状态唯一性；两组数据库定向 pytest 尝试；定向 Pyright | PASS（静态／隔离）：Agent Workspace 与 FlowRun 节点会话列表不再调用 `get_runtime`，列表状态明确为 `unknown`，当前选中会话仍走既有隔离读取路径。分页、排序、未读和写入权限的现有数据库回归已纳入目标；pytest 在 collection 前因本机 Docker socket 缺失、Testcontainers PostgreSQL 无法创建而阻断，未记为通过。Pyright 报告的 48 项均位于本切片未修改的既有未知类型与可能未绑定变量位置，未新增本切片诊断；Ruff 与编译通过。未修改 OpenHands、数据库、Runtime Provider、Docker 或远端环境。 |
-| 2026-09-24 | FR-516 | `baseline` merge parent/版本元数据核对；本地不可变归档 SHA-256、source lock/provenance 一致性与包清单核对；受影响 Python `py_compile`、Ruff format/check；无数据库 fixture 的来源架构断言；`git diff --check` | PASS（静态／来源冻结）：固定 FlowWeave 输入为 `a5ae33a9477f657d7d32cb348190c77a326f25e7`，其 direct upstream merge parent 为 `5b36cacccc2bbe6f8fbce9e1d3ff4b0a3dcddadb`，归档 SHA-256 为 `fb98f3e408236817df3b20dc7a012101ebc7cd3b0813554de4c5a57fb6ed2d8b`；归档内四个受治理包均声明 `1.47.0`。Docker Runtime 构建输入、provenance、contract expected identity、共享身份与静态架构断言一致。目标 pytest 被全局 Testcontainers PostgreSQL fixture 在本机 Docker socket 缺失时阻断、未进入断言且未记为通过；未构建镜像、未运行 image contract probe、未生成新 image digest、未部署。无 `CURRENT`，FR-517 为下一切片。 |
-| 2026-09-21 | FR-504 | 受影响 Python Ruff format/check、`py_compile`；OpenHands 会话上下文定向 pytest（16 passed）与完整文件尝试；源码身份架构断言无容器直接执行；Web TypeScript typecheck 与受影响文件 ESLint；产品流定向 Playwright 尝试；source lock/provenance JSON、不可变归档 SHA-256、四包版本、远端 baseline ref、Alembic head、`git diff --check` 与任务状态唯一性 | PASS（静态／定向）：OpenHands fork commit 为 `5efe25b00698d39bc615b9dbe759c793e0617a13`，上游基线仍为 `30cf5832e42c71c24daa82a1a4fd5d25eb70d1b9`，四包版本保持 `1.47.0`，归档 SHA-256 为 `ac664389c402a5f6334798164b6a16ede8542cdc4012b9db9cc2470a24f5dd9d`；远端 `baseline` 与功能分支均指向该 commit。FlowWeave 只投影正式当前 View `event_count`，旧 Runtime 缺字段保持未知且不影响精确 Token。完整 `test_openhands.py` 有 179 项通过，随后仅在与本切片无关的既有 `secret_hint` fixture 失败。架构 pytest 被全局 Testcontainers fixture 在本机无 Docker socket 时提前阻断，相同源码身份断言无容器直接执行通过。产品流 Playwright 在本次新增事件断言前，于既有“暂停当前 Agent”断言（`product-flow.spec.ts:957`）超时，未记为浏览器回归通过。唯一 Alembic head 为 `0121_credential_sync_owner`；无迁移、无远端部署。 |
+| 2026-09-24 | FR-516 | `baseline` merge parent/版本元数据核对；本地不可变归档 SHA-256、source lock/provenance 一致性与包清单核对；受影响 Python `py_compile`、Ruff format/check；无数据库 fixture 的来源架构断言；`git diff --check` | PASS（静态／来源冻结）：固定 Talos 输入为 `a5ae33a9477f657d7d32cb348190c77a326f25e7`，其 direct upstream merge parent 为 `5b36cacccc2bbe6f8fbce9e1d3ff4b0a3dcddadb`，归档 SHA-256 为 `fb98f3e408236817df3b20dc7a012101ebc7cd3b0813554de4c5a57fb6ed2d8b`；归档内四个受治理包均声明 `1.47.0`。Docker Runtime 构建输入、provenance、contract expected identity、共享身份与静态架构断言一致。目标 pytest 被全局 Testcontainers PostgreSQL fixture 在本机 Docker socket 缺失时阻断、未进入断言且未记为通过；未构建镜像、未运行 image contract probe、未生成新 image digest、未部署。无 `CURRENT`，FR-517 为下一切片。 |
+| 2026-09-21 | FR-504 | 受影响 Python Ruff format/check、`py_compile`；OpenHands 会话上下文定向 pytest（16 passed）与完整文件尝试；源码身份架构断言无容器直接执行；Web TypeScript typecheck 与受影响文件 ESLint；产品流定向 Playwright 尝试；source lock/provenance JSON、不可变归档 SHA-256、四包版本、远端 baseline ref、Alembic head、`git diff --check` 与任务状态唯一性 | PASS（静态／定向）：OpenHands fork commit 为 `5efe25b00698d39bc615b9dbe759c793e0617a13`，上游基线仍为 `30cf5832e42c71c24daa82a1a4fd5d25eb70d1b9`，四包版本保持 `1.47.0`，归档 SHA-256 为 `ac664389c402a5f6334798164b6a16ede8542cdc4012b9db9cc2470a24f5dd9d`；远端 `baseline` 与功能分支均指向该 commit。Talos 只投影正式当前 View `event_count`，旧 Runtime 缺字段保持未知且不影响精确 Token。完整 `test_openhands.py` 有 179 项通过，随后仅在与本切片无关的既有 `secret_hint` fixture 失败。架构 pytest 被全局 Testcontainers fixture 在本机无 Docker socket 时提前阻断，相同源码身份断言无容器直接执行通过。产品流 Playwright 在本次新增事件断言前，于既有“暂停当前 Agent”断言（`product-flow.spec.ts:957`）超时，未记为浏览器回归通过。唯一 Alembic head 为 `0121_credential_sync_owner`；无迁移、无远端部署。 |
 | 2026-09-21 | FR-501 | 受影响 Python Ruff format/check、`py_compile`；认证同步 schema guard 纯逻辑回归（4 passed）；Alembic head、`git diff --check` 与任务状态唯一性 | PASS（静态／纯逻辑）：追加迁移从 Conversation binding 回填 credential sync 的 owner，随后收紧为非空并建立索引；三条原生会话创建路径均在 Runtime 创建前检查完整 schema。纯逻辑断言覆盖 PostgreSQL 缺列／缺表、非 schema 数据库异常及本次仅缺 credential sync `owner_user_id` 的情形。定向 pytest 在全局 Testcontainers fixture 初始化时因本机 Docker socket 缺失受阻，未进入断言且未记为通过。唯一 Alembic head 为 `0121_credential_sync_owner`；未修改 OpenHands、Runtime Provider、Docker 或远端环境。 |
 | 2026-09-21 | FR-503 | Web `tsc -b`、受影响页面与 API 的 ESLint、受影响 Python `py_compile`、Alembic head、`git diff --check`；逐步配置导入工作台回归 | PASS（静态／浏览器）：逐步新增、导入、记录选中、起始节点聚焦、右侧栏展示及配置下载／复制／拷贝均与连续运行复用同一交互投影；服务端定向 pytest 在全局 Docker fixture 初始化阶段因本机 Docker socket 缺失受阻，未进入业务断言；新增 Playwright 覆盖导入后记录、起始节点和右侧栏选中状态。唯一 Alembic head 为 `0120_agent_credential_sync`；未修改 OpenHands、Runtime Provider、Docker 或远端环境。 |
 | 2026-09-21 | FR-500 | Runtime 合同 Ruff format/check、`py_compile`、定向 pytest（9 passed）；Web TypeScript typecheck、受影响文件定向 ESLint；产品流会话工作台定向 Playwright 尝试；Alembic head、`git diff --check` 与任务状态唯一性 | PASS（静态／纯逻辑）：缺少可选 `/context` 不再使历史冻结 Runtime 在消息投递前判为不兼容，历史合同仍列出该路由时同样兼容；Skill 组合在菜单外 pointerdown 时关闭；定位条由每个 tick 的离散 hover 改为容器级 requestAnimationFrame 连续波纹，并把每帧布局与样式更新限制在相邻刻度。定向 Playwright 在本切片断言前，于既有“暂停当前 Agent”断言（`product-flow.spec.ts:957`）超时，未记为浏览器回归通过。唯一 Alembic head 为 `0120_agent_credential_sync`；未修改消息请求、数据库、OpenHands、Runtime Provider、Docker 或远端环境。 |
@@ -10468,7 +11783,7 @@ FlowWeave 本地累加后猜测压缩边界。
 | 2026-09-21 | FR-495 | Web TypeScript typecheck、`product-flow.spec.ts` 定向 ESLint、文件树层叠静态核对、`git diff --check` 与任务状态唯一性；顶层 Agent 工作区产品流定向 Playwright 尝试 | PASS（静态）：工具栏 `z-index` 为 30，高于固定目录行的最高 20；回归覆盖展开懒加载目录、收起按钮命中点和收起后的嵌套文件隐藏。定向 Playwright 在新增文件树断言前，于既有“暂停当前 Agent”断言（第 947 行）超时，因此未计为通过。未修改 API、数据库、OpenHands、Runtime Provider、Docker 或远端环境。 |
 | 2026-09-21 | FR-494 | 受影响 Python `py_compile`、Ruff check；Web TypeScript typecheck、定向 ESLint；逐步创建、复制和记录选中定向 Playwright（3 passed）；Alembic head、`git diff --check` 与任务状态唯一性 | PASS（静态／浏览器）：起始节点选择会随创建请求持久化，创建／复制后选中对应画布节点并展开共享侧栏；逐步工具栏三枚操作按钮同排。服务回归覆盖父 Runtime owner、无效起始节点、起始节点配置复制和错误节点拒绝。完整后端 pytest 受本机 Docker socket 缺失的全局 Testcontainers fixture 阻断，未进入断言且未记为通过；全量工作台 E2E 的自动会话场景曾超时，逐步目标用例单独重跑通过。未修改数据库迁移、OpenHands、Runtime Provider、Docker 或远端环境。 |
 | 2026-09-21 | FR-496 | Web TypeScript typecheck、定向 ESLint、侧栏置顶／活动／搜索定位定向 Playwright（1 passed）、production build、Alembic head、`git diff --check` 与任务状态唯一性 | PASS：置顶仅持久化浏览器本地展示状态，刷新后仍可见；取消置顶立即按原工作区归属回显。活动列表按更新时间倒序显示运行中或未读会话，选择后普通列表展开、滚动并高亮目标。搜索命中进入对应会话并高亮原生事件。唯一 Alembic head 为 `0120_agent_credential_sync`；production build 仅报告既有大 chunk 提示；未修改 API、数据库、OpenHands、Runtime Provider、Docker 或远端环境。 |
-| 2026-09-20 | FR-493 | 受影响 Python Ruff format/check 与 `py_compile`；OpenHands 当前 View Token、state batch、日志和 Runtime contract 定向 pytest（13 passed）；源码身份无容器直接检查（2 passed）；不可变归档 SHA-256、provenance 和四包版本核验；Alembic head、`git diff --check` 与任务状态唯一性 | PASS（静态／定向）：FlowWeave 使用 OpenHands fork commit `0eee8da762ce1319521b285102094b8b7b47c9de`，上游基线仍为 `30cf5832e42c71c24daa82a1a4fd5d25eb70d1b9`，四包版本保持 `1.47.0`，归档 SHA-256 为 `68a00aa2b9c259b85df424afc4466edc4f7c1a3d95eee0e5d235b2463dd3c511`。精确 `/context.total_tokens` 覆盖误导性 `per_turn_token`；历史端点缺失返回未知，非法协议值 fail closed。唯一 Alembic head 为 `0120_agent_credential_sync`。大范围 pytest 已有 190 项通过，随后因本机 Docker socket 缺失而被 Testcontainers PostgreSQL 阻断；另有一个与本切片无关的既有 fixture `secret_hint` 缺失失败。无迁移、无前端字段、无远端部署。 |
+| 2026-09-20 | FR-493 | 受影响 Python Ruff format/check 与 `py_compile`；OpenHands 当前 View Token、state batch、日志和 Runtime contract 定向 pytest（13 passed）；源码身份无容器直接检查（2 passed）；不可变归档 SHA-256、provenance 和四包版本核验；Alembic head、`git diff --check` 与任务状态唯一性 | PASS（静态／定向）：Talos 使用 OpenHands fork commit `0eee8da762ce1319521b285102094b8b7b47c9de`，上游基线仍为 `30cf5832e42c71c24daa82a1a4fd5d25eb70d1b9`，四包版本保持 `1.47.0`，归档 SHA-256 为 `68a00aa2b9c259b85df424afc4466edc4f7c1a3d95eee0e5d235b2463dd3c511`。精确 `/context.total_tokens` 覆盖误导性 `per_turn_token`；历史端点缺失返回未知，非法协议值 fail closed。唯一 Alembic head 为 `0120_agent_credential_sync`。大范围 pytest 已有 190 项通过，随后因本机 Docker socket 缺失而被 Testcontainers PostgreSQL 阻断；另有一个与本切片无关的既有 fixture `secret_hint` 缺失失败。无迁移、无前端字段、无远端部署。 |
 | 2026-09-20 | FR-492 | Web TypeScript typecheck、定向 ESLint、工作区 Markdown 链接定向 Playwright（1 passed）、production build、`git diff --check` 与任务状态唯一性 | PASS：工作区 Mermaid fenced block 默认渲染为 SVG；浏览器回归覆盖图片／文本切换、全屏打开与 Esc 关闭，并继续验证同一预览中的本地 Markdown 链接与越界保护。production build 仅报告既有大 chunk 提示；未修改 API、数据库、OpenHands、Runtime Provider、Docker 或远端环境。 |
 | 2026-09-20 | FR-491 | Web TypeScript typecheck、定向 ESLint、顶层 Agent 与 FlowRun 节点会话定向 Playwright（2 passed）、`git diff --check` 与任务状态唯一性 | PASS：终态补读窗口到期后，发送入口恢复且未提交队列项继续显示“结果不确定”，但不会再出现把本地投影超时认定为“本轮未返回正式结果”的页面横幅。未修改 API、数据库、OpenHands、Runtime Provider、Docker 或远端环境。 |
 | 2026-09-20 | FR-490 | Web TypeScript typecheck、定向 ESLint、Playwright 逐步配置／选中／拷贝回归（3 passed）；受影响 Python Ruff format/check、`py_compile`、`git diff --check` 与任务状态唯一性 | PASS（静态／浏览器）：逐步记录新增、点击和拷贝均聚焦当前或入口节点，展示共享右栏；工具栏拷贝入口与连续记录对齐，拷贝保留首节点初始配置和人工输入且不带入会话或输出。后端 stepwise 定向 pytest 在进入断言前因本机 Docker socket 缺失而被全局 Testcontainers fixture 阻断，未记为通过；未修改数据库迁移、OpenHands、Runtime Provider、Docker 或远端环境。 |
@@ -10512,7 +11827,7 @@ FlowWeave 本地累加后猜测压缩边界。
 | 2026-09-14 | FR-442 | Web TypeScript typecheck、受影响组件与产品流 ESLint、production build、定向 Agent 工作台 Playwright、`git diff --check` 与任务状态唯一性 | PASS（静态／关键浏览器断言）：回复下的文件变更不再由线性活动呈现顺序决定，而是从正式 `parent_id` 回溯到对应 user turn；文件工具事件即使在后续对话事件之后才被投影，仍显示在原轮 assistant 回复下。定向 Playwright 已执行新增断言，随后在既有“终端”菜单项被错误按 button 查询处超时，未记为完整用例通过。production build 仅报告既有 bundle 大小建议；未修改 API、数据库、OpenHands、Runtime Provider、Docker 或远端环境。 |
 | 2026-09-14 | FR-441 | Web TypeScript typecheck、受影响组件 ESLint、production build、`git diff --check` 与任务状态唯一性 | PASS（静态／构建）：工作区源码预览、会话审查和 Git 提交 Diff 的等宽正文统一为 13px，文件树名称同步增大；审查／Git 的统一与并排 Diff 现在按文件路径复用既有 Highlight.js 语言映射。构建仅报告既有 bundle 大小建议；未修改 API、数据库、OpenHands、Runtime Provider、Docker 或远端环境。 |
 | 2026-09-14 | FR-439 | 受影响 Python Ruff check／format、`py_compile`、完整无 Docker `test_openhands.py`、三项 Conversation 投递定向 pytest 尝试、`git diff --check` 与任务状态唯一性 | PASS（直接／静态）：Agent Workspace／FlowNode running 与 idle 投递、OpenHands user event append、原生 Fork 和 Responses 不完整终态现在记录可关联的脱敏决策与状态；日志只包含摘要、枚举、计数、context 与策略标志，固定 OpenHands 未暴露 incomplete reason 时明确为 `not_exposed`。`test_openhands.py` 为 `154 passed`；Conversation 三项测试因本机 Docker socket 缺失，在 Testcontainers PostgreSQL fixture 初始化失败且未进入断言，未记为通过。未改变发送、Fork、模型、压缩、重试、事件树或持久状态。 |
-| 2026-09-14 | FR-438 | 受影响 Python Ruff check／format、`py_compile`、`test_openhands.py` 四项无 Docker fixture 定向 pytest、`git diff --check` 与任务状态唯一性 | PASS（直接／静态）：创建、模型切换、原生 Fork 继承和错误终态现在记录脱敏 LLM 绑定证据；成功与漂移分别输出逐字段 match，Fork 同时比较父 native LLM 与 FlowWeave 保存的目标配置，错误终态附加 active model/API mode/reasoning 和 token 摘要。回归确认模型名可安全识别，同时 endpoint、provider 原值、密钥、原始事件身份及假 Bearer token 不进入日志；定向 pytest 为 `4 passed, 142 deselected`。未改变模型、Fork、重试、事件树或会话历史，未修改数据库、OpenHands 源码、Runtime Provider、Docker 或持久数据。 |
+| 2026-09-14 | FR-438 | 受影响 Python Ruff check／format、`py_compile`、`test_openhands.py` 四项无 Docker fixture 定向 pytest、`git diff --check` 与任务状态唯一性 | PASS（直接／静态）：创建、模型切换、原生 Fork 继承和错误终态现在记录脱敏 LLM 绑定证据；成功与漂移分别输出逐字段 match，Fork 同时比较父 native LLM 与 Talos 保存的目标配置，错误终态附加 active model/API mode/reasoning 和 token 摘要。回归确认模型名可安全识别，同时 endpoint、provider 原值、密钥、原始事件身份及假 Bearer token 不进入日志；定向 pytest 为 `4 passed, 142 deselected`。未改变模型、Fork、重试、事件树或会话历史，未修改数据库、OpenHands 源码、Runtime Provider、Docker 或持久数据。 |
 | 2026-09-14 | FR-437 | 受影响 Python Ruff check／format、`py_compile`、`test_openhands.py` 两项无 Docker fixture 定向 pytest、`git diff --check` 与任务状态唯一性 | PASS（直接／静态）：正式 native error 读取现在写入一次脱敏关联诊断，分别标注 REST event page 或 active branch、opaque conversation/event/parent/runtime/response/state-leaf 关联值、白名单错误／classification、native execution status 与 Responses 安全终态 signature。回归使用含假 Bearer token 的不完整 Responses 终态，确认重复读取仅记录一次且不泄露任何原始 ID、detail 或 token；定向 pytest 为 `2 passed, 144 deselected`。未修改数据库、OpenHands 源码、Runtime Provider、Docker 或持久数据。 |
 | 2026-09-14 | FR-436 | 受影响 Python `py_compile`、Ruff F/E 静态检查与格式检查；Web TypeScript typecheck、全量 ESLint、production build、定向 Agent 工作台 Playwright、`git diff --check` 与任务状态唯一性 | PASS（静态／关键浏览器断言）：列表状态改由每个有界页项目的精确 OpenHands readiness 读取，正式 `error` 不再被 stale `search?status=running` 重新投影为转圈；最近正式 user turn 的 ERROR／assistant／Finish 在 readiness 延迟窗口也会收束浏览器运行桥接。产品流已执行列表仍 `running`、exact readiness `error` 的停止按钮／Composer／左侧转圈消失和后续直接发送断言；随后在既有工作区工具 `menuitem` 被错误按 `button` 查找处超时，未记为完整 Playwright 通过。定向 pytest 受本机 Docker socket 缺失阻断于 Testcontainers fixture，未进入断言。production build 仅报告既有大 bundle 建议。 |
 | 2026-09-14 | FR-433 | Web TypeScript typecheck、受影响 Web ESLint、production build、Agent 工作台定向 Playwright、Alembic head、任务状态唯一性与 `git diff --check` | PASS（静态／构建）：OpenHands 正式 `ready=true, execution_status=error/stuck` 现在收束为工作台 idle，保留错误事件但移除会话运行标记、Composer “正在处理”与停止按钮；不会以浏览器 ERROR 事件自行结束仍未完成的 native run。定向 Playwright 已执行新的 error 收束断言，随后在既有“终端”按钮不可见处超时（第 920 行），未记为完整浏览器通过。production build 仅报告既有大 bundle 建议。唯一 Alembic head 为 `0115_agent_annotations`。 |
@@ -10556,14 +11871,14 @@ FlowWeave 本地累加后猜测压缩边界。
 | 2026-09-12 | FR-365 | 受影响 Python Ruff check/format、`py_compile`、Pyright；Web TypeScript typecheck、ESLint、production build；`git diff --check` 与任务状态唯一性；完成态节点 Fork 定向 pytest | PASS（静态／构建）：完成态节点源会话仍无发送、改名、模型、控制或删除权限；每个 native Fork 清空节点绑定并按自身 locator 授予普通会话写入能力，且不会回写节点 Attempt。`CANCELLED` FlowRun／Attempt 继续拒绝 Fork。定向 pytest 已收集，但业务断言前因本机 Docker Unix socket 缺失、Testcontainers PostgreSQL 无法初始化而阻断，未伪记为通过。 |
 | 2026-09-12 | FR-364 | OpenHands MessageEvent／FinishAction、协作认证定向 pytest（4 passed）；无 Docker fixture 的完成补登 pytest（1 passed）；受影响 Python Ruff check、`py_compile`；Web TypeScript typecheck、ESLint、production build；Alembic head、任务状态唯一性与 `git diff --check` | PASS（定向、静态与构建）：当前 active branch 的 agent MessageEvent 仅在 OpenHands 原生 `finished` 状态下作为 `ASSISTANT_MESSAGE` 正式完成身份投影，保留自身事件 ID，未使用 cursor 或文本猜测；FinishAction 路径保持。协作会话创建时恢复受控认证 native Secret 和仅变量名元数据，候选输出卡片不再要求 FinishAction 才渲染。完整 `test_runtime_wakeup.py` 的其余 5 项在 Testcontainers PostgreSQL fixture 初始化前因本机 Docker Unix socket 缺失阻断，未伪记为通过。 |
 | 2026-09-12 | FR-363 | 连续记录详情／摘要删除过滤纯逻辑回归；受影响 Python Ruff format/check、`py_compile`、`git diff --check` 与任务状态唯一性 | PASS：两条列表入口均使用 `RunEvent.cursor` 构造已删除记录排除子查询，不再在摘要请求时引用不存在的 `RunEvent.id` 并返回 500；未迁移、删除或修改任何持久记录。 |
-| 2026-09-12 | FR-354 | `test_runtime_contract.py`、`test_runtime_capabilities.py`；受影响 Python Ruff format/check、`py_compile`、`git diff --check`；结构化比较审计 | PASS（静态）：Server 版本、四包版本、commit/ref 变化不再阻断节点或会话；缺少必需 OpenAPI 路由、创建字段或工具仍明确拒绝。`rg` 与 ast-grep 未发现 FlowWeave 运行时代码中 OpenHands 版本／commit／ref 的相等性准入比较。完整数据库 pytest 因本机 Docker socket 缺失、Testcontainers fixture 初始化失败而未执行断言；Pyright 仅保留 `environments/application/service.py` 中 3 条未触及既有诊断。 |
+| 2026-09-12 | FR-354 | `test_runtime_contract.py`、`test_runtime_capabilities.py`；受影响 Python Ruff format/check、`py_compile`、`git diff --check`；结构化比较审计 | PASS（静态）：Server 版本、四包版本、commit/ref 变化不再阻断节点或会话；缺少必需 OpenAPI 路由、创建字段或工具仍明确拒绝。`rg` 与 ast-grep 未发现 Talos 运行时代码中 OpenHands 版本／commit／ref 的相等性准入比较。完整数据库 pytest 因本机 Docker socket 缺失、Testcontainers fixture 初始化失败而未执行断言；Pyright 仅保留 `environments/application/service.py` 中 3 条未触及既有诊断。 |
 | 2026-09-12 | FR-351 | Web TypeScript typecheck、ESLint、production build、`git diff --check`；本地 Vite 上 FlowRun 侧栏定向 Playwright | PASS：运行摘要、模式切换和操作栏不再随记录滚动；记录内容在独立滚动区展示，三种模式共用每页 5 条的分页。定向浏览器回归确认第 6 条记录仅在“下一页”后渲染，固定区域在内容滚动后位置不变。三条操作说明均已移除。生产构建仅报告既有的大 chunk 提示。 |
 | 2026-09-12 | FR-342 | Web TypeScript typecheck、ESLint、production build、`git diff --check` | PASS（静态／构建）：根工作区仓库不再被前端的容器路径过滤排除；工作目录根及其子文件按最深包含仓库挂载 Git 历史。后端仓库发现与 `git_log` 已允许仓库根等于授权工作目录，故未改动 API 或授权边界。typecheck、lint、build 与空白检查通过；生产构建仅有既有的大 chunk 提示。 |
 | 2026-09-12 | FR-341 | Web TypeScript typecheck、ESLint、production build、`git diff --check` | PASS（静态／构建）：代码／纯文本预览具备与内容行高同步的行号 gutter；Diff 导航通过当前可视边界计算最小滚动位移，目标可见时保持当前位置，不可见时平滑移入，并以 1.6 秒琥珀色行级高亮反馈。Markdown 富文本和选择引用保持原行为。typecheck、lint、build 与空白检查通过；生产构建仅有既有的大 chunk 提示。 |
 | 2026-09-12 | FR-339 | Web TypeScript typecheck、ESLint、production build、`git diff --check`；当前源码 Vite 上 `product-flow.spec.ts` 目标 Playwright | PASS（静态／构建）：Diff 源文件导航只在目录分页逐层确认后才选中文件并请求预览，路径由已授权目录接口规范化，错误或已过期祖先会停止且不持续产生 404。typecheck、lint、build 与空白检查通过。目标 Playwright 已启动但在新增断言之前，登录后等待“Agent 会话”导航入口 120 秒超时；页面停留在登录页，未将其记为通过。 |
-| 2026-09-12 | OPS-02 | `f37c91b` 远端预检；维护前后 Docker/文件系统、Container image、named volume、Workspace、Compose／`.env` SHA-256 对比；OPS-03 重新 dry-run／apply／post dry-run；Compose 健康、内外网 FlowWeave／Agent／FastGPT 入口 | PASS（生产维护）：预检目标为 `私有生产环境`、范围 `other`；280 个安全候选以 322 个精确 rollback tag 逐个 untag，释放 280 个 image ID，post dry-run 候选为 0。超过 7 天的 BuildKit cache 回收 13.01GB；root 可用空间由 77GB 升至 83GB。操作前后全部 Container image ID、15 个 named volume、Workspace 顶层目录、`deploy/compose.yaml` 与 `.env` 哈希完全一致；没有 `--force`、broad prune 或数据删除。`api`／`runtime-provider`／`stream-api` healthy，`worker`／`web` Up，migration 为 `Exited (0)`；内外网 `/flowweave/` 与 `/flowweave/agent` 为 200，`/login` 为 200，未认证 Flow API 为预期 401。 |
-| 2026-09-12 | OPS-03 | Bash 语法、逐 tag 删除路径静态审查、help、确认参数拒绝、修复后生产 dry-run、`git diff --check` 与任务状态唯一性 | PASS（工具／生产只读）：修复后工具不再以 image ID 删除，也不使用 `--force`；每个候选会在变更前重新验证任意运行或已退出 Container 均未引用该 image，且所有当前 tags 仍为 FlowWeave rollback。生产 dry-run 固定 `私有生产环境`，识别 280 个候选、保护 36 个 image ID（30 个 Container 引用、6 个保留 rollback）；尚未删除任何资源，待 OPS-02 的重新预检和已授权执行。 |
-| 2026-09-12 | OPS-01 | 维护脚本 Bash 语法、help、缺失确认 token／缺失 `--apply` 拒绝、生产 dry-run、运行及已退出 Container image 交叉核验、`--max-delete=1` fail-closed 演练、`git diff --check` | PASS（工具／生产只读）：`私有生产环境` 容量审计为 images 61.09GB（32.86GB reclaimable）、BuildKit 78.75GB（22.42GB reclaimable）、根分区 77GB 可用。脚本固定 `私有生产环境`，dry-run 识别 279 个纯 FlowWeave rollback、无任一 Container 引用的 image ID；36 个 image ID 受保护，其中 30 个由 Container 引用、6 个为两个仓库最新三份 rollback，当前 `remote-amd64` image 亦受保护。逐一交叉核验候选不含任何 `docker ps -aq` image ID。`--apply` 缺 token 被拒绝；带 token 的 `--max-delete=1` 在任何删除前因 279 > 1 fail-closed。未删除 image/cache/container/volume/network/Workspace；实际回收待 OPS-02 的明确删除授权。 |
+| 2026-09-12 | OPS-02 | `f37c91b` 远端预检；维护前后 Docker/文件系统、Container image、named volume、Workspace、Compose／`.env` SHA-256 对比；OPS-03 重新 dry-run／apply／post dry-run；Compose 健康、内外网 Talos／Agent／FastGPT 入口 | PASS（生产维护）：预检目标为 `私有生产环境`、范围 `other`；280 个安全候选以 322 个精确 rollback tag 逐个 untag，释放 280 个 image ID，post dry-run 候选为 0。超过 7 天的 BuildKit cache 回收 13.01GB；root 可用空间由 77GB 升至 83GB。操作前后全部 Container image ID、15 个 named volume、Workspace 顶层目录、`deploy/compose.yaml` 与 `.env` 哈希完全一致；没有 `--force`、broad prune 或数据删除。`api`／`runtime-provider`／`stream-api` healthy，`worker`／`web` Up，migration 为 `Exited (0)`；内外网 `/flowweave/` 与 `/flowweave/agent` 为 200，`/login` 为 200，未认证 Flow API 为预期 401。 |
+| 2026-09-12 | OPS-03 | Bash 语法、逐 tag 删除路径静态审查、help、确认参数拒绝、修复后生产 dry-run、`git diff --check` 与任务状态唯一性 | PASS（工具／生产只读）：修复后工具不再以 image ID 删除，也不使用 `--force`；每个候选会在变更前重新验证任意运行或已退出 Container 均未引用该 image，且所有当前 tags 仍为 Talos rollback。生产 dry-run 固定 `私有生产环境`，识别 280 个候选、保护 36 个 image ID（30 个 Container 引用、6 个保留 rollback）；尚未删除任何资源，待 OPS-02 的重新预检和已授权执行。 |
+| 2026-09-12 | OPS-01 | 维护脚本 Bash 语法、help、缺失确认 token／缺失 `--apply` 拒绝、生产 dry-run、运行及已退出 Container image 交叉核验、`--max-delete=1` fail-closed 演练、`git diff --check` | PASS（工具／生产只读）：`私有生产环境` 容量审计为 images 61.09GB（32.86GB reclaimable）、BuildKit 78.75GB（22.42GB reclaimable）、根分区 77GB 可用。脚本固定 `私有生产环境`，dry-run 识别 279 个纯 Talos rollback、无任一 Container 引用的 image ID；36 个 image ID 受保护，其中 30 个由 Container 引用、6 个为两个仓库最新三份 rollback，当前 `remote-amd64` image 亦受保护。逐一交叉核验候选不含任何 `docker ps -aq` image ID。`--apply` 缺 token 被拒绝；带 token 的 `--max-delete=1` 在任何删除前因 279 > 1 fail-closed。未删除 image/cache/container/volume/network/Workspace；实际回收待 OPS-02 的明确删除授权。 |
 | 2026-09-12 | FR-337 | 受影响 Python Ruff format/check、`py_compile`、唯一 Alembic head、任务状态唯一性、`git diff --check`；FlowRun 供应任务耗尽恢复 3 条定向 pytest | PASS（静态）：Ruff、语法、唯一 Alembic head `0114_runtime_sandbox_fk`、任务状态唯一性与空白检查通过。三条回归已收集，但均在业务断言前因本机 Docker Unix socket 缺失、Testcontainers PostgreSQL 无法启动而阻断，未伪记为通过。恢复严格限定为仍存在且可执行的 FlowRun、无 active generation 的唯一 `STARTING` Runtime、唯一 `PROVISIONING` generation 与同代、保持 `RUNNING` 意图且最后错误为 `SANDBOX_BACKEND_UNAVAILABLE` 的 Sandbox；以 `SKIP LOCKED` 逐层锁定，最多一次将原任务由 `DEAD` 恢复为额外 20 次预算的 `RETRY`，不创建资源／generation／Conversation。 |
 | 2026-09-12 | FR-336 | 受影响 Python Ruff format/check、`py_compile`、严格 Pyright、唯一 Alembic head、`git diff --check`；FlowRun／Agent Workspace 初次供应的 Provider 503 → 同 generation 成功重试定向 pytest | PASS（静态）：Ruff、语法、Pyright `0 errors`、空白检查和唯一 Alembic head `0114_runtime_sandbox_fk` 通过。两条回归均已收集，但业务断言前因本机 Docker Unix socket 缺失、Testcontainers PostgreSQL 无法启动而阻断，未伪记为通过。FlowRun 现在只对持久 Runtime 的 `SANDBOX_BACKEND_UNAVAILABLE` 保留原 Sandbox／`PROVISIONING` generation；Agent Workspace 先持久化同一 Sandbox＋generation 意图，短暂失败保持 `STARTING` 并记录可恢复诊断，确定性 DomainError 仍使该资源／generation 收敛为删除／失败。远端部署必须确认现有 Runtime 不被重建，服务健康且无新的 generation churn。 |
 | 2026-09-12 | FR-335 | 受影响 Python Ruff format/check、`py_compile`、唯一 Alembic head、`git diff --check`；两个 reconcile generation-reference 定向 pytest；远端首次 migration 失败后的数据库／服务只读核验 | PASS（静态／失败保护）：Ruff、语法、空白检查和唯一 Alembic head `0114_runtime_sandbox_fk` 通过。两个回归已收集，但均在业务断言前因本机 Docker Unix socket 缺失、Testcontainers PostgreSQL 无法启动而阻断，未伪记为通过。首次远端 migration 在 Alembic 写入 34 字符 revision ID 时被生产 `alembic_version.version_num VARCHAR(32)` 拒绝；PostgreSQL 事务型 DDL 已完整回滚，版本仍为 `0113_task_retention`、目标 FK 尚未建立，既有 API/Provider/Worker/Stream API 未替换且保持健康。修复将 revision 缩至 23 字符；后续部署必须确认 migration 后两个 generation ledger 的悬空引用均为 0，且两个命名 FK 均为 `ON DELETE SET NULL`。 |
@@ -10580,17 +11895,17 @@ FlowWeave 本地累加后猜测压缩边界。
 | 2026-09-12 | FR-324 | 受影响 Python Ruff format/check、`py_compile`、唯一 Alembic head、`git diff --check`；Provider 临时不可达与恢复 observation 定向 pytest | PASS（静态）：Ruff、语法、唯一 Alembic head `0112_agent_fallback` 与空白检查通过。临时 `SANDBOX_BACKEND_UNAVAILABLE` 保留最后可信状态且不累积 cleanup backoff，确认运行的下一次 observation 清除错误。两条定向 pytest 在 Testcontainers PostgreSQL fixture 初始化前因本机 Docker Unix socket 缺失而阻断，未伪记为通过；远端真实 Docker Provider 部署验证需覆盖 503 后 ledger 收敛、无替换及 Conversation/state 保留。 |
 | 2026-09-12 | FR-323 | 受影响 Python Ruff format/check、`py_compile`、`git diff --check`；取消 Run → cancel task → terminal Runtime stop Worker 定向 pytest | PASS（静态）：Ruff、语法与空白检查通过，终态停止 task 处于 Runtime lane 且不与 cancel 并发。定向 pytest 在 Testcontainers PostgreSQL fixture 初始化前因本机 Docker Unix socket 缺失而阻断，未伪记为通过；远端部署将在真实 Docker Provider 上验证停止容器、保留 allocation/state 与重复 task 幂等。 |
 | 2026-09-12 | FR-322 | 受影响 Python Ruff format/check、py_compile、Alembic unique head、git diff --check；Sandbox/Provider 网络重接定向 pytest | PASS（静态）：Ruff 与语法检查通过，唯一 Alembic head 为 0112_agent_fallback，空白检查通过。恢复循环会从 Docker network inspect 的成员表跳过已附着 client，只连接缺失 container ID，避免每 10 秒重复 Docker 调用和日志。三条定向 Sandbox pytest 在业务断言前因本机 Docker Unix socket 缺失、Testcontainers PostgreSQL fixture 无法启动而阻断，未伪记为通过；远端部署后以实际旧 Runtime 私网连接和会话读取验证。 |
-| 2026-09-12 | FR-321 | 远端预检（私有本地配置）；不可变源码 archive SHA 校验；所有受影响 `linux/amd64` 镜像构建与 image inspect；实际 Runtime `contract_check.py`；实际 PostgreSQL migration `0110_candidate_output_set_owner → 0111_env_runtime_caps → 0112_agent_fallback`；同一平台镜像强制重建 `runtime-provider/api/worker/stream-api` 与 Web；Compose 健康、两个服务内 `/health`、内外网带前缀 FlowWeave / Agent 路由、未认证 Flow API 与 FastGPT `/login` 请求 | PASS：固定 Runtime image `a2c3f865…` 和平台 image `9d9d40d9…` 均为 `linux/amd64`；镜像内固定 source commit、四包 `1.47.0` 与全部 1.47 增强契约通过。Migration 退出码 0，`api`、`runtime-provider` healthy，`worker`、`stream-api`、`web` Up；`/flowweave/`、`/flowweave/agent` 和 `/login` 返回 200，内外网 `/flowweave/api/v1/flows` 返回预期 401。未创建真实用户模型调用或有状态 FlowRun，因此外部额度耗尽 fallback 与真实 conversation replacement 未伪记为生产调用通过。无 CURRENT、READY 或后续切片。 |
+| 2026-09-12 | FR-321 | 远端预检（私有本地配置）；不可变源码 archive SHA 校验；所有受影响 `linux/amd64` 镜像构建与 image inspect；实际 Runtime `contract_check.py`；实际 PostgreSQL migration `0110_candidate_output_set_owner → 0111_env_runtime_caps → 0112_agent_fallback`；同一平台镜像强制重建 `runtime-provider/api/worker/stream-api` 与 Web；Compose 健康、两个服务内 `/health`、内外网带前缀 Talos / Agent 路由、未认证 Flow API 与 FastGPT `/login` 请求 | PASS：固定 Runtime image `a2c3f865…` 和平台 image `9d9d40d9…` 均为 `linux/amd64`；镜像内固定 source commit、四包 `1.47.0` 与全部 1.47 增强契约通过。Migration 退出码 0，`api`、`runtime-provider` healthy，`worker`、`stream-api`、`web` Up；`/flowweave/`、`/flowweave/agent` 和 `/login` 返回 200，内外网 `/flowweave/api/v1/flows` 返回预期 401。未创建真实用户模型调用或有状态 FlowRun，因此外部额度耗尽 fallback 与真实 conversation replacement 未伪记为生产调用通过。无 CURRENT、READY 或后续切片。 |
 | 2026-09-12 | FR-320 | 固定 `30cf5832e` 的 `FallbackStrategy`、hard-quota retry exclusion 与 profile router 源码取证；扩展镜像 `contract_check.py`；新增冻结策略 schema、binding tamper fail-closed、provider resolution 与 Runtime profile payload pytest；`test_model_fallback_policy.py` + `test_openhands.py`（135 passed）、Web TypeScript typecheck 与 ESLint、受影响 Python Ruff/check、`py_compile`、`uv lock --check`、Alembic head、`git diff --check` 与任务状态唯一性 | PASS（静态／定向）：仅 FlowRun 自动启动的显式冻结策略可使用上游 profile-based fallback；未配置时不静默换模，损坏冻结策略与失效 provider/model 均拒绝继续执行。上游 hard quota 直接越过 retry backoff 并按有序 profile 尝试；Runtime profile 名按 fallback 身份稳定复用，避免按 Attempt 耗尽上游 profile 上限。唯一 Alembic head 为 `0112_agent_fallback`，无 CURRENT，FR-321 为唯一 READY。Docker daemon 不可用，故镜像内 `contract_check.py`、真实 hard-quota fallback、动态 Runtime、迁移实跑、Testcontainers provider/automatic-run 集成与 E2E 未执行且未记为通过。 |
 | 2026-09-12 | FR-319 | 固定 `30cf5832e` 的 Dockerfile／`BuildOptions.install_capabilities` 源码取证；扩展镜像 `contract_check.py`；新增 capability canonicalization、官方构建输入、manifest drift 与冻结版本不一致 pytest；`test_runtime_capabilities.py`（9 passed）、Web TypeScript typecheck 与 ESLint、受影响 Python Ruff/check、`py_compile`、`uv lock --check`、Alembic head、`git diff --check` 与任务状态唯一性 | PASS（静态／定向）：Environment Version 在发布起点冻结可选 `browser`／`vscode`／`docker` 集合，空集合为最小 Runtime；只有规范化集合生成的 OpenHands `INSTALL_CAPABILITIES` 与 `source`/`source-minimal` target 能进入正式构建，结果以 label/manifest 和版本字段互相校验。当前源码归档 SHA gate 已与 1.47 lock 一致。唯一 Alembic head 为 `0111_env_runtime_caps`，无 CURRENT，FR-320 为唯一 READY。Docker daemon 不可用，故镜像内 `contract_check.py`、真实 dynamic image build／target 内容、Runtime Provider publish、迁移实跑、Testcontainers Environment pytest 及 E2E 未执行且未记为通过。 |
-| 2026-09-12 | FR-318 | 固定 `30cf5832e` 的 nested-repository ancestry 与 local-source repo_path containment 源码取证；扩展镜像 `contract_check.py`；新增 direct Git source/commit/repo_path frozen-coordinate pytest；`test_plugin_resolver.py`（16 passed）、受影响 Python Ruff format/check、`py_compile`、`uv lock --check`、Alembic head、`git diff --check` 与任务状态唯一性 | PASS（静态／定向）：上游 local source 子路径会正确组合，`..` 或符号链接逃逸均拒绝；FlowWeave 继续不将本地 source 暴露为治理输入。直接 Git resolver 不能改写 source、完整 commit 或 repo_path，Marketplace 仍可按其已冻结 catalog 解析到独立且 allowlisted 的 immutable Plugin Source。唯一 Alembic head 为 `0110_candidate_output_set_owner`，无 CURRENT，FR-319 为唯一 READY。Docker daemon 不可用，故镜像内 `contract_check.py`、真实 isolated resolver／local symlink probe、Testcontainers architecture pytest 和 E2E 未执行且未记为通过。 |
-| 2026-09-12 | FR-317 | 固定 `30cf5832e` 的 FastMCP OAuth refresh 与 subscription pre-flight 源码取证；扩展镜像 `contract_check.py`；新增 Provider Runtime credential predicate pytest；`test_provider_preflight.py` + `test_openhands.py`（132 passed）、受影响 Python Ruff format/check、`py_compile`、`uv lock --check`、Alembic head、`git diff --check` 与任务状态唯一性 | PASS（静态／定向）：镜像锁定 FastMCP `3.4.5` 并拒绝回退至 `3.2` 以下；subscription pre-flight 恢复路径受固定源码合同保护。FlowWeave 不实现并行 token refresh，仅维持 encrypted Secret Reference/CAS/read-at-use 边界；Provider 仅在已连接、拥有可刷新 Runtime credentials 与启用默认模型时可被选择，直接 Runtime request 同样 fail closed。唯一 Alembic head 为 `0110_candidate_output_set_owner`，无 CURRENT，FR-318 为唯一 READY。Docker daemon 不可用，故镜像内 `contract_check.py`、真实 OAuth expiry refresh、subscription Runtime pre-flight、Provider docker exec、Testcontainers architecture pytest 与 E2E 未执行且未记为通过；架构 pytest 收集的 29 项均因 Docker socket 缺失而在 Testcontainers PostgreSQL fixture setup 失败。 |
+| 2026-09-12 | FR-318 | 固定 `30cf5832e` 的 nested-repository ancestry 与 local-source repo_path containment 源码取证；扩展镜像 `contract_check.py`；新增 direct Git source/commit/repo_path frozen-coordinate pytest；`test_plugin_resolver.py`（16 passed）、受影响 Python Ruff format/check、`py_compile`、`uv lock --check`、Alembic head、`git diff --check` 与任务状态唯一性 | PASS（静态／定向）：上游 local source 子路径会正确组合，`..` 或符号链接逃逸均拒绝；Talos 继续不将本地 source 暴露为治理输入。直接 Git resolver 不能改写 source、完整 commit 或 repo_path，Marketplace 仍可按其已冻结 catalog 解析到独立且 allowlisted 的 immutable Plugin Source。唯一 Alembic head 为 `0110_candidate_output_set_owner`，无 CURRENT，FR-319 为唯一 READY。Docker daemon 不可用，故镜像内 `contract_check.py`、真实 isolated resolver／local symlink probe、Testcontainers architecture pytest 和 E2E 未执行且未记为通过。 |
+| 2026-09-12 | FR-317 | 固定 `30cf5832e` 的 FastMCP OAuth refresh 与 subscription pre-flight 源码取证；扩展镜像 `contract_check.py`；新增 Provider Runtime credential predicate pytest；`test_provider_preflight.py` + `test_openhands.py`（132 passed）、受影响 Python Ruff format/check、`py_compile`、`uv lock --check`、Alembic head、`git diff --check` 与任务状态唯一性 | PASS（静态／定向）：镜像锁定 FastMCP `3.4.5` 并拒绝回退至 `3.2` 以下；subscription pre-flight 恢复路径受固定源码合同保护。Talos 不实现并行 token refresh，仅维持 encrypted Secret Reference/CAS/read-at-use 边界；Provider 仅在已连接、拥有可刷新 Runtime credentials 与启用默认模型时可被选择，直接 Runtime request 同样 fail closed。唯一 Alembic head 为 `0110_candidate_output_set_owner`，无 CURRENT，FR-318 为唯一 READY。Docker daemon 不可用，故镜像内 `contract_check.py`、真实 OAuth expiry refresh、subscription Runtime pre-flight、Provider docker exec、Testcontainers architecture pytest 与 E2E 未执行且未记为通过；架构 pytest 收集的 29 项均因 Docker socket 缺失而在 Testcontainers PostgreSQL fixture setup 失败。 |
 | 2026-09-12 | FR-316 | 固定 `30cf5832e` 的 ConversationService stored preference stamp 与 `LocalConversation` project-memory loader 源码取证；扩展镜像 `contract_check.py`；新增冻结 policy 的 Snapshot hold/resolve/materialize 与 scope gate adapter pytest；`test_openhands.py` + `test_runtime_persistence.py`（130 passed）、受影响 Python Ruff format/check、`py_compile`、`uv lock --check`、Alembic head、`git diff --check` 与任务状态唯一性 | PASS（静态／定向）：FlowRun Attempt 与 Conversation 只在 frozen policy 的对应 scope 启用正式 `load_memory`，且只在 source ref 被当前 Snapshot hold、digest 校验并只读物化到实际 working directory 后才启用。协作会话 reload 后若原生会话丢失会用同一 bundle 重建；native fork 继承相同 working directory/config。Agent Workspace 即使上游 stored preference 覆盖显式关闭，也由 readonly empty persistence-memory 与 project-memory mounts 同时阻断 ambient 和 project 的非冻结 Memory。唯一 Alembic head 为 `0110_candidate_output_set_owner`，无 CURRENT，FR-317 为唯一 READY。Docker daemon 不可用，故镜像内 `contract_check.py`、真实 `load_memory` create/reload/fork、Provider docker exec、Testcontainers 集成与 E2E 未执行且未记为通过。 |
 | 2026-09-12 | FR-315 | 固定 `30cf5832e` 的 async-step user-message rescan 和 stream idle heartbeat 源码取证；扩展镜像 `contract_check.py`；运行中消息 gate、正式 user append timeout pytest；`test_openhands.py`（125 passed）、受影响 Python Ruff format/check、`py_compile`、`uv lock --check`、Alembic head、固定源码断言、`git diff --check` 与任务状态唯一性 | PASS（静态／定向）：运行中只有 `running/executing` 可向 OpenHands 正式追加 user event，当前原生 turn 不会被平台 interrupt、重绑或复制；确认/停止/暂停态仍拒绝。仅 streaming delta 时由上游 Event Service 维持其 idle clock，FlowRun Runtime 本身仍没有控制面 idle 回收。唯一 Alembic head 为 `0110_candidate_output_set_owner`，无 CURRENT，FR-316 为唯一 READY。Docker daemon 不可用，故镜像内 `contract_check.py`、真实 async LLM/tool step 消费、长流 idle eviction、Provider docker exec、Testcontainers 会话集成和 E2E 验证未执行且未记为通过。 |
-| 2026-09-12 | FR-314 | 固定 `30cf5832e` 的 `EventLog` marker/append 和 session-socket replay 源码取证；扩展镜像 contract_check marker 断言；新增长会话 active cursor 与 legacy fork 分支页数预算 pytest；`test_openhands.py`（120 passed）、受影响 Python Ruff format/check、`py_compile`、`uv lock --check`、Alembic head、`git diff --check` 与任务状态唯一性 | PASS（静态／定向）：普通上游 append 通过 marker 避免按长度目录扫描；FlowWeave 只在请求内按正式 id 回溯，最多读取 8 × 100 个原生 Event，超限 fail closed 并不持久化 sequence/cursor。显式历史分页、授权 durable replay 及 Provider fan-out 的既有上限保持不变。唯一 Alembic head 为 `0110_candidate_output_set_owner`，无 CURRENT，FR-315 为唯一 READY。Docker daemon 不可用，故固定镜像内 contract_check、真实长会话 append/replay/backpressure、Provider docker exec、Testcontainers 和端到端压力验证未执行且未记为通过。 |
-| 2026-09-12 | FR-313 | 固定 `30cf5832e` session socket、Event Service 与 StreamContext 源码取证；新增 remote/directed session-socket durable replay、cursor、exclusive `after_seq`、派生认证与 Provider 请求 nonce 测试；`test_openhands.py`（118 passed）、受影响 Python Ruff format/check、`py_compile`、Web TypeScript typecheck、ESLint、`uv lock --check`、Alembic head、`git diff --check` 与任务状态唯一性 | PASS（静态／定向）：浏览器只在活跃订阅 closure 保留 sequence，并通过 FlowWeave 授权 Relay 请求 durable suffix；Runtime endpoint、session key、原始 envelope/reasoning 和游标均不暴露或持久化。session replay Relay 不共享，避免后来订阅者错过已发送历史；live Relay 保持有界 fan-out，慢消费者继续被断开并可凭正式 `after_seq` 恢复。唯一 Alembic head 为 `0110_candidate_output_set_owner`，无 CURRENT，FR-314 为唯一 READY。Docker daemon 不可用，故真实 Runtime socket 的 replay/backpressure、Provider `docker exec` relay、镜像内 `contract_check.py`、Testcontainers 与端到端浏览器断连重连未执行且未记为通过。 |
+| 2026-09-12 | FR-314 | 固定 `30cf5832e` 的 `EventLog` marker/append 和 session-socket replay 源码取证；扩展镜像 contract_check marker 断言；新增长会话 active cursor 与 legacy fork 分支页数预算 pytest；`test_openhands.py`（120 passed）、受影响 Python Ruff format/check、`py_compile`、`uv lock --check`、Alembic head、`git diff --check` 与任务状态唯一性 | PASS（静态／定向）：普通上游 append 通过 marker 避免按长度目录扫描；Talos 只在请求内按正式 id 回溯，最多读取 8 × 100 个原生 Event，超限 fail closed 并不持久化 sequence/cursor。显式历史分页、授权 durable replay 及 Provider fan-out 的既有上限保持不变。唯一 Alembic head 为 `0110_candidate_output_set_owner`，无 CURRENT，FR-315 为唯一 READY。Docker daemon 不可用，故固定镜像内 contract_check、真实长会话 append/replay/backpressure、Provider docker exec、Testcontainers 和端到端压力验证未执行且未记为通过。 |
+| 2026-09-12 | FR-313 | 固定 `30cf5832e` session socket、Event Service 与 StreamContext 源码取证；新增 remote/directed session-socket durable replay、cursor、exclusive `after_seq`、派生认证与 Provider 请求 nonce 测试；`test_openhands.py`（118 passed）、受影响 Python Ruff format/check、`py_compile`、Web TypeScript typecheck、ESLint、`uv lock --check`、Alembic head、`git diff --check` 与任务状态唯一性 | PASS（静态／定向）：浏览器只在活跃订阅 closure 保留 sequence，并通过 Talos 授权 Relay 请求 durable suffix；Runtime endpoint、session key、原始 envelope/reasoning 和游标均不暴露或持久化。session replay Relay 不共享，避免后来订阅者错过已发送历史；live Relay 保持有界 fan-out，慢消费者继续被断开并可凭正式 `after_seq` 恢复。唯一 Alembic head 为 `0110_candidate_output_set_owner`，无 CURRENT，FR-314 为唯一 READY。Docker daemon 不可用，故真实 Runtime socket 的 replay/backpressure、Provider `docker exec` relay、镜像内 `contract_check.py`、Testcontainers 与端到端浏览器断连重连未执行且未记为通过。 |
 | 2026-09-12 | FR-312 | 固定 `30cf5832e` 的 `StreamContext`、Event Service、legacy/session socket 源码取证；新增 attempt/order/abort/durable-id/Relay-end 测试；`test_openhands.py`（116 passed）、Python Ruff format/check、`py_compile`、Web TypeScript typecheck、ESLint、Alembic head、`uv lock --check`、`git diff --check` 与任务状态唯一性 | PASS（静态／定向）：短暂流 slot 仅接受正式 stream identity，重试不会拼接旧文本，隐藏 reasoning 不能越过安全投影，abort、durable event 与 Relay 正常结束均清除浏览器短暂 slot；状态没有进入平台持久层。唯一 Alembic head 为 `0110_candidate_output_set_owner`，无 CURRENT，FR-313 为唯一 READY。Docker daemon 不可用，故真实 Runtime Relay、socket 断连/重试、镜像内 contract_check、session-socket backpressure/replay 及 Testcontainers 集成验证未执行且未记为通过。 |
-| 2026-09-12 | FR-311 | 固定 `30cf5832e` 的 `EventLog.append`、Event Service 及 session socket 源码取证；新增 EventLog durable-sequence 合同探针、活动 HEAD cursor 对账的 detached-branch、跨页和 missing-anchor pytest；`test_openhands.py`（114 passed）、Ruff format/check、`py_compile`、Alembic head、`uv lock --check`、`git diff --check` 与任务状态唯一性 | PASS（静态／定向）：正式 event id/parent id 仍是唯一 Conversation 身份；FlowWeave 只在请求内用锚点投影当前 OpenHands HEAD 的 descendants，孤立/过期 FinishAction 不能跨支对账。上游 EventLog 的正式 index 只为 durable replay 契约，不被平台持久化；`/sockets/session` 留待 FR-313 的授权 Relay。唯一 Alembic head 为 `0110_candidate_output_set_owner`，无 CURRENT，FR-312 为唯一 READY。Docker daemon 不可用，镜像内 `contract_check.py`、真实断连／session-socket replay、replacement 与 Testcontainers 集成验证未执行且未记为通过。 |
+| 2026-09-12 | FR-311 | 固定 `30cf5832e` 的 `EventLog.append`、Event Service 及 session socket 源码取证；新增 EventLog durable-sequence 合同探针、活动 HEAD cursor 对账的 detached-branch、跨页和 missing-anchor pytest；`test_openhands.py`（114 passed）、Ruff format/check、`py_compile`、Alembic head、`uv lock --check`、`git diff --check` 与任务状态唯一性 | PASS（静态／定向）：正式 event id/parent id 仍是唯一 Conversation 身份；Talos 只在请求内用锚点投影当前 OpenHands HEAD 的 descendants，孤立/过期 FinishAction 不能跨支对账。上游 EventLog 的正式 index 只为 durable replay 契约，不被平台持久化；`/sockets/session` 留待 FR-313 的授权 Relay。唯一 Alembic head 为 `0110_candidate_output_set_owner`，无 CURRENT，FR-312 为唯一 READY。Docker daemon 不可用，镜像内 `contract_check.py`、真实断连／session-socket replay、replacement 与 Testcontainers 集成验证未执行且未记为通过。 |
 | 2026-09-11 | FR-310 | 固定 `30cf5832e` 的 `sanitized_env`／SDK literal redaction 探针；新增 secret projection/log filter pytest；完整无 Docker OpenHands adapter、Runtime contract/persistence 定向 pytest（123 passed）；Ruff format/check、`py_compile`、Alembic head、`uv lock --check`、直接架构源码 smoke、`git diff --check` 与任务状态唯一性 | PASS（静态／定向）：子进程环境只保留普通变量与 `AI_AGENT`，不会取得 Runtime 持久化或会话密钥；模型文本、Tool Observation、嵌套环境、`sk-oh-*` 与 Provider 日志均经第二层脱敏。唯一 Alembic head 为 `0110_candidate_output_set_owner`，无 CURRENT，FR-311 为唯一 READY。Docker daemon 不可用，镜像内 `contract_check.py`、真实 Agent 子进程／tmux 日志、Relay/Provider 运行态及 Testcontainers 架构 pytest 未执行且未记为通过。 |
 | 2026-09-11 | FR-309 | 固定 `30cf5832e` 源码确认 `OH_PERSISTENCE_DIR` 全根契约；无 Docker 的 1.47 SDK `LLMProfileStore` 路径探针；`test_runtime_contract.py` 与新增 `test_runtime_persistence.py`（8 passed）；受影响 Ruff format/check、`py_compile`、Alembic head、`uv lock --check`、`git diff --check` 与任务状态唯一性 | PASS（静态／定向）：Runtime 命令仅挂载 `state/persistence → /runtime/state/persistence`，不再挂载 HOME `.openhands` child；默认 Profile 与 Provider Connection 都落到该唯一 root。唯一 Alembic head 为 `0110_candidate_output_set_owner`，无 CURRENT，FR-310 为唯一 READY。Docker daemon 不可用，故镜像内 `contract_check.py`、真实 smoke／generation replacement 和依赖 Testcontainers 的既有 sandbox pytest 都未执行且未记为通过。 |
 | 2026-09-11 | FR-308 | 固定 commit/describe；codeload archive SHA-256、四包版本、`uv lock --check`、source fetch/provenance 与 fork condenser overlay；`test_runtime_contract.py`；受影响 `py_compile`／Ruff；Alembic head；任务状态唯一性与 `git diff --check` | PASS（无 Docker lane）：上游精确点为 `v1.47.0-4-g30cf5832e`，source/provenance 与四包 `1.47.0` 一致，overlay 成功应用；契约测试 7 passed。唯一 Alembic head 为 `0110_candidate_output_set_owner`，FR-309 为下一 READY、无 CURRENT。Docker daemon 不可用，故 linux/amd64 Runtime image build、镜像内 `contract_check.py` 与 Testcontainers 相关 architecture/Environment/Hook/Plugin pytest（126 个 setup error）均未执行且未记为通过；定向 Pyright 亦因当前解析环境无法解析已安装的 SQLAlchemy 等依赖而产生既有大量 unknown/import diagnostics，未据此归因于本升级。 |
@@ -10623,15 +11938,15 @@ FlowWeave 本地累加后猜测压缩边界。
 | 2026-09-11 | FR-281 | Web ESLint、TypeScript typecheck、production build、`git diff --check` 与任务状态唯一性 | PASS：共享会话 Surface 的工作过程与最终回复使用相同 14px 正文字号，折叠状态保留；删除活动列表左侧竖线和缩进。长 Shell 命令、文件路径和普通过程标题均在会话列内单行省略，不会撑入右侧工作区；工具摘要额外采用可收缩标题／固定状态网格，展开后仍可完整查看命令／结果。未修改 OpenHands 事件、会话传输、Runtime、迁移或后端合同。 |
 | 2026-09-11 | FR-280 | Web ESLint、TypeScript typecheck、production build、`git diff --check` 与任务状态唯一性 | PASS：带部署前缀的活动 `/agent/conversations/:bindingId` 在入口脚本变更、30 秒部署探测或窗口重新获得焦点时不再触发全页 `window.location.reload()`；实时过程保留在浏览器内存直至 OpenHands 写入正式事件。其它路由继续按既有版本探测刷新。Web lint/typecheck/build 与 whitespace 检查通过；未新增迁移。 |
 | 2026-09-11 | FR-279 | 受影响 Python Ruff/格式、`py_compile`；Web ESLint、TypeScript typecheck、production build；`git diff --check`；终态节点会话定向 pytest | PASS（静态与构建）：终态节点入口保留只读会话，服务端继续拒绝会话写入；终端和受限工作区文件新建/删除使用独立授权路径。Ruff、格式、语法、Web lint/typecheck/build 与 whitespace 通过。4 条定向 pytest 已收集，但均在业务断言前因本机 Docker Unix socket 缺失、Testcontainers PostgreSQL 无法创建而阻断，未伪记为通过。无迁移、无 `CURRENT`。 |
-| 2026-09-11 | FR-278 | OpenHands 适配器定向 pytest；受影响 Python Ruff/格式、`py_compile`、Alembic head；Web ESLint、TypeScript typecheck、production build、`git diff --check` | PASS（本地）：OpenHands/LiteLLM 原生请求统一使用 120 秒超时、3 次重试和既有退避；FlowWeave 不再以计时器控制会话。上游 `BadGatewayError`/502 HTML 仅以“模型服务暂时不可用”呈现，用户界面不显示 LiteLLM、网关 HTML 或错误码。远端发布与验证按绑定 commit 单独执行。 |
+| 2026-09-11 | FR-278 | OpenHands 适配器定向 pytest；受影响 Python Ruff/格式、`py_compile`、Alembic head；Web ESLint、TypeScript typecheck、production build、`git diff --check` | PASS（本地）：OpenHands/LiteLLM 原生请求统一使用 120 秒超时、3 次重试和既有退避；Talos 不再以计时器控制会话。上游 `BadGatewayError`/502 HTML 仅以“模型服务暂时不可用”呈现，用户界面不显示 LiteLLM、网关 HTML 或错误码。远端发布与验证按绑定 commit 单独执行。 |
 | 2026-09-10 | FR-277 | 门禁问答与调整会话定向 Playwright（1 passed）；首次创建、连续修订与幂等命令结果直接回归（3 passed）；Web TypeScript typecheck、受影响 ESLint、production build；受影响 Python Ruff format/check、`py_compile`；Alembic head、任务状态唯一性与 `git diff --check` | PASS：确认弹窗明确说明成功后自动进入新会话；请求期间按钮禁用并显示创建／进入状态及阶段提示；成功后使用服务端返回的安全 binding ID 直接进入新调整会话。命令首次创建和同幂等键重放均返回同一 binding，不暴露 OpenHands locator；历史动作缺失 binding 时可按当前 Attempt 作用域恢复。唯一 Alembic head 为 `0110_candidate_output_set_owner`，无 `CURRENT`。 |
 | 2026-09-10 | FR-276 | 门禁问答摘要定向 Playwright（1 passed）；共享 DTO 分叉与连续修订直接回归（2 passed）；Web TypeScript typecheck、受影响 ESLint、production build；受影响 Python Ruff format/check、`py_compile`；Alembic head、任务状态唯一性与 `git diff --check` | PASS：门禁详情固定呈现两条可点击问答摘要，提问使用安全展示内容、回复使用最终 Agent 消息，工具过程不嵌入详情，全文按记录独立打开。调整分叉从共享 DTO 的 binding ID 在服务端作用域解析 OpenHands 会话 ID，不向 Web 暴露内部 locator。常规定向 pytest 已启动但在业务断言前受本机 Docker socket 缺失、Testcontainers PostgreSQL 无法创建而阻断；两条不依赖数据库的目标回归通过直接执行验证。唯一 Alembic head 为 `0110_candidate_output_set_owner`，无 `CURRENT`。 |
-| 2026-09-10 | FR-275 | OpenHands 适配器 pytest（111 passed）；受影响 Python Ruff/format、`py_compile`、Alembic head 与 `git diff --check`；Web ESLint、TypeScript typecheck、production build | PASS（静态、适配器与构建）：OpenHands LLM payload 保持 `num_retries=3` 和原退避，但 `timeout=null`；FlowWeave 在用户事件后登记 120 秒持久 watchdog，只有该正式 event 仍为 native active leaf 且会话仍为 `running/executing` 时才调用原生 interrupt，确认 `paused` 后投影为可继续状态。会话只提示“模型响应超时，已暂停。OpenHands 会话连接正常。你可以点击‘继续’重试。”，不显示“多少秒未收到事件”，不自动继续或重放消息；FlowRun 节点同步 CAS 投影为 `PAUSED`。新增 watchdog 定向 pytest 受本机 Docker daemon 不可用阻塞：Testcontainers PostgreSQL fixture 在断言前失败，未伪记为通过。 |
+| 2026-09-10 | FR-275 | OpenHands 适配器 pytest（111 passed）；受影响 Python Ruff/format、`py_compile`、Alembic head 与 `git diff --check`；Web ESLint、TypeScript typecheck、production build | PASS（静态、适配器与构建）：OpenHands LLM payload 保持 `num_retries=3` 和原退避，但 `timeout=null`；Talos 在用户事件后登记 120 秒持久 watchdog，只有该正式 event 仍为 native active leaf 且会话仍为 `running/executing` 时才调用原生 interrupt，确认 `paused` 后投影为可继续状态。会话只提示“模型响应超时，已暂停。OpenHands 会话连接正常。你可以点击‘继续’重试。”，不显示“多少秒未收到事件”，不自动继续或重放消息；FlowRun 节点同步 CAS 投影为 `PAUSED`。新增 watchdog 定向 pytest 受本机 Docker daemon 不可用阻塞：Testcontainers PostgreSQL fixture 在断言前失败，未伪记为通过。 |
 | 2026-09-10 | FR-274 | Web ESLint、TypeScript typecheck、production build、`git diff --check`；Agent Workspace 定向 Playwright | 静态与构建 PASS：异常终止仅在 OpenHands 连续明确返回 `ready + idle/completed/stopped` 且本轮未见正式终止事件时收敛浏览器临时运行态，四秒保护窗口避免刚接受消息时的启动竞态。定向 Playwright 未进入新增断言：本地 Vite 服务显示登录页，既有长用例在等待“Agent 会话”导航按钮时达到 120 秒上限；该环境认证前置条件与本切片无关，未伪记为通过。 |
 | 2026-09-10 | FR-272 | Agent Workspace resume 定向 pytest；受影响 Python Ruff format/check、`py_compile`、Alembic head、任务状态唯一性与 `git diff --check` | 静态检查 PASS：Ruff、格式、Python 编译、唯一 Alembic head `0110_candidate_output_set_owner` 与 whitespace 检查通过。`tests/test_agent_workspaces.py` 已实际启动，但全部 68 项均在 Testcontainers PostgreSQL fixture 初始化阶段因本机 Docker Unix socket 缺失失败，新增 resume 回归尚未进入断言，未记为测试通过。 |
 | 2026-09-10 | FR-273 | 受影响 Python `py_compile`、Ruff format/check、历史／交互 lane 直接隔离 smoke；受影响 Web ESLint、TypeScript typecheck、production build；Compose 渲染、Alembic head、任务状态唯一性与 `git diff --check` | PASS（静态、构建与直接冒烟）：节点与独立 Agent 会话的旧 `history_cursor` 页进入独立单并发数据库／线程 lane，交互事件、`input-readiness` 与确认读取不会再被历史预取耗尽。首屏在最新窗口有未完成正式用户事件时维持“正在处理”，仅在 OpenHands 明确返回 `paused` 后显示继续；旧页只在原生运行态确认空闲后异步预取。Python 编译、Ruff、受影响 Web ESLint、Web typecheck/build、Compose 渲染、唯一 Alembic head、任务状态与 whitespace 检查通过；直接 lane smoke 证明被阻塞的历史读取不阻塞交互读取。`tests/test_http.py` 定向 pytest 在断言前因本机 Docker Unix socket 缺失、Testcontainers PostgreSQL 无法启动而阻断，未伪记为通过。 |
-| 2026-09-10 | FR-269 | OpenHands 完成身份定向 pytest；无需 Docker fixture 的 Runtime 投影／重复完成／人工对账定向 pytest；受影响 Python Ruff format/check、`py_compile`；Web typecheck、受影响 Web ESLint、production build；Alembic head、任务状态唯一性与 `git diff --check` | PASS：OpenHands 适配器将 FinishAction ID 与 finish observation leaf cursor 分离；缺失历史 FlowWeave 投影标记不再阻断新的正式 FinishAction，重复同一 ID 仍不重放。对账命令仅接受受阻 Attempt 的当前活跃正式完成，写入原因/FinishAction ID 审计并复用 Artifact/Candidate/END Gate 投影；没有人工路径、事件 ID 或文件路径旁路。`test_openhands.py` 为 111 passed，独立 Runtime 定向为 3 passed；完整 Runtime pytest collection 的 21 个数据库 fixture 在断言前受本机 Docker socket 缺失阻断，未伪记为功能失败。唯一 Alembic head 为 `0109_hook_capabilities`；Web 全局 lint 仍因 `AgentSessionWorkbench.tsx` 两条既有 Hook dependency warning 在 `--max-warnings=0` 下失败，受影响文件 ESLint/typecheck/build 均通过。 |
-| 2026-09-10 | FR-267 | CLI Node 测试、语法检查、npm pack 清单、12 个仓库 FlowWeave Skill frontmatter 检查、Alembic head、`git diff --check` 与任务状态唯一性 | PASS：`@flowweave-ai/cli@0.4.0` 的 12 项 Node 测试均通过；`event-trigger` 的读取、创建、追加版本，以及受控 Hook 元数据映射覆盖 dry-run URL／请求体与缺参拒绝。打包仅含 README、CLI 入口和 package metadata；唯一 Alembic head 为 `0109_hook_capabilities`，无 `CURRENT` 或 whitespace 错误。 |
+| 2026-09-10 | FR-269 | OpenHands 完成身份定向 pytest；无需 Docker fixture 的 Runtime 投影／重复完成／人工对账定向 pytest；受影响 Python Ruff format/check、`py_compile`；Web typecheck、受影响 Web ESLint、production build；Alembic head、任务状态唯一性与 `git diff --check` | PASS：OpenHands 适配器将 FinishAction ID 与 finish observation leaf cursor 分离；缺失历史 Talos 投影标记不再阻断新的正式 FinishAction，重复同一 ID 仍不重放。对账命令仅接受受阻 Attempt 的当前活跃正式完成，写入原因/FinishAction ID 审计并复用 Artifact/Candidate/END Gate 投影；没有人工路径、事件 ID 或文件路径旁路。`test_openhands.py` 为 111 passed，独立 Runtime 定向为 3 passed；完整 Runtime pytest collection 的 21 个数据库 fixture 在断言前受本机 Docker socket 缺失阻断，未伪记为功能失败。唯一 Alembic head 为 `0109_hook_capabilities`；Web 全局 lint 仍因 `AgentSessionWorkbench.tsx` 两条既有 Hook dependency warning 在 `--max-warnings=0` 下失败，受影响文件 ESLint/typecheck/build 均通过。 |
+| 2026-09-10 | FR-267 | CLI Node 测试、语法检查、npm pack 清单、12 个仓库 Talos Skill frontmatter 检查、Alembic head、`git diff --check` 与任务状态唯一性 | PASS：`@flowweave-ai/cli@0.4.0` 的 12 项 Node 测试均通过；`event-trigger` 的读取、创建、追加版本，以及受控 Hook 元数据映射覆盖 dry-run URL／请求体与缺参拒绝。打包仅含 README、CLI 入口和 package metadata；唯一 Alembic head 为 `0109_hook_capabilities`，无 `CURRENT` 或 whitespace 错误。 |
 | 2026-09-10 | FR-266 | Web typecheck／production build、受影响 `CapabilitiesPage.tsx` ESLint、`git diff --check` 与任务状态唯一性 | PASS：Hook 专属选择器在既有 Modal/能力编辑器规则后锁定六项事件单排、两列主体和完整标题留白。 |
 | 2026-09-10 | FR-265 | Web typecheck／production build、受影响 `CapabilitiesPage.tsx` ESLint、`git diff --check` 与任务状态唯一性 | PASS：浏览器缩放后的中等桌面宽度固定保持六项事件同排与双列主体，标题上沿留白不被通用紧凑规则覆盖。 |
 | 2026-09-10 | FR-264 | Web typecheck／production build、受影响 `CapabilitiesPage.tsx` ESLint、`git diff --check` 与任务状态唯一性 | PASS：标题顶部留白在紧凑视口规则后仍保持常规 30px、较矮视口 24px，且不影响 FR-263 的一次可见主配置流。 |
@@ -10669,7 +11984,7 @@ FlowWeave 本地累加后猜测压缩边界。
 | 2026-09-08 | FR-223 | 自动 Gate `ERROR` 与 `FAIL` 语义、自动返工与工作台操作反馈定向回归；受影响 Python Ruff format/check、`py_compile`、无 Docker fixture pytest、Web TypeScript typecheck/ESLint、Alembic head、任务状态唯一性与 `git diff --check` | PASS：自动 Gate 执行或配置错误保留 `ERROR` 审计，进入 `AUTOMATIC_GATE_EXECUTION_FAILED`、`END_BLOCKED/START_BLOCKED` 与 `WAITING_HUMAN`，不再被误判为输出不符合要求、触发 Fork 或计入三次输出修订。自动 Gate 投递故障与输出修订投递故障也有独立标题和可重试操作；只有真实 `FAIL` 可接受为 Gate 风险或自动修订。`test_runtime_wakeup.py` 在无 Docker fixture 模式下 `14 passed`，Web `typecheck` 与 `lint` 通过；唯一 Alembic head 为 `0103_runtime_artifact_proj_idem`。 |
 | 2026-09-08 | FR-222 | Runtime Artifact completion ID 幂等与增长熔断定向回归；受影响 Python／迁移 Ruff format/check、`py_compile`、Alembic head、任务状态唯一性与 `git diff --check` | PASS：迁移 `0103_runtime_artifact_proj_idem`（31 字符，兼容生产 `alembic_version.version_num VARCHAR(32)`）为 Runtime Artifact 新增正式 completion event ID 和 `(producer_attempt_id, field_key, completion_event_id)` 唯一约束；相同 completion ID 只复用既有版本并清理本次预准备文件，内容漂移 fail closed。默认十分钟内每个 Attempt/输出字段最多 4 个 Runtime 版本（初始输出加 3 轮正常自动修订）；达到上限即保留历史、清理本轮预准备文件、进入 `END_BLOCKED/RUNTIME_OUTPUT_VERSION_LIMIT_EXCEEDED` 并记录诊断事件。`test_runtime_wakeup.py` 在无 Docker fixture 模式下 `13 passed`；常规 pytest 仍会受 Testcontainers 前置条件和本机 Docker socket 缺失阻断。唯一 Alembic head 为 `0103_runtime_artifact_proj_idem`。 |
 | 2026-09-08 | FR-221 | 自动 Gate 冻结与终态投影定向回归；受影响 Python Ruff format/check、`py_compile`、Alembic head、任务状态唯一性与 `git diff --check` | PASS：自动计划冻结为每条 Gate 写入 UUID policy ID；历史缺失 ID 的冻结计划在分配 Runtime、写入 URL Artifact 或创建 NodeAttempt 前转入 `WAITING_HUMAN` 并记录可诊断事件，已存在的缺失 ID Attempt 也以 `GATE_POLICY_ID_MISSING` 受控失败。每次 Runtime 完成投影记录正式 OpenHands completion event ID；`END_BLOCKED` 再次读到同一 ID 时不恢复 Attempt、不准备输出、不写 Artifact、不派发 Gate，新的完成 ID 只有在已有完成投影审计后才可恢复。`test_runtime_wakeup.py` 在无 Docker fixture 模式下 `11 passed`；常规 pytest 受 Testcontainers 前置条件阻断（本机 Docker socket 不存在），未伪记为业务失败。唯一 Alembic head 为 `0102_event_trigger_observers`。 |
-| 2026-09-08 | FR-220 | 用户授权的远端 platform 发布与基础运行验证：commit 绑定源码包 SHA-256、linux/amd64 镜像、migration、服务健康、页面/深链/静态资源、指标与日志扫描 | DONE（以部署基础验证收口）：commit `7f5673f` 已发布到 `私有生产环境`；migration `Exited (0)`，API、stream-api、Runtime Provider healthy，Worker Up，所有共享平台进程运行新镜像 `594f0af…`。FlowWeave 页面、`/flowweave/agent`、静态资源与 FastGPT 登录均返回 200；三个 `/metrics` 端点均为 200，近期平台日志未见 ERROR/CRITICAL/traceback。未认证 API 的 401 为正常鉴权行为。Redis/Valkey、长压、真实 Runtime 故障矩阵与 p95/p99 转为运行中持续观测。 |
+| 2026-09-08 | FR-220 | 用户授权的远端 platform 发布与基础运行验证：commit 绑定源码包 SHA-256、linux/amd64 镜像、migration、服务健康、页面/深链/静态资源、指标与日志扫描 | DONE（以部署基础验证收口）：commit `7f5673f` 已发布到 `私有生产环境`；migration `Exited (0)`，API、stream-api、Runtime Provider healthy，Worker Up，所有共享平台进程运行新镜像 `594f0af…`。Talos 页面、`/flowweave/agent`、静态资源与 FastGPT 登录均返回 200；三个 `/metrics` 端点均为 200，近期平台日志未见 ERROR/CRITICAL/traceback。未认证 API 的 401 为正常鉴权行为。Redis/Valkey、长压、真实 Runtime 故障矩阵与 p95/p99 转为运行中持续观测。 |
 | 2026-09-08 | FR-220 | FR-217 HTTP transport 回归：`test_openhands.py`；受影响 Ruff、`py_compile`、`git diff --check`、Alembic head；资源治理定向 pytest 与 Docker 可用性探针 | PARTIAL：修复独立 `OpenHandsRuntime`/`DockerControllerClient` 错误复用进程全局 client、绕过 MockTransport 的回归。`test_openhands.py` 为 `107 passed`，其中包含 Container 注册 pool 复用与流 response 关闭回归。组合资源测试为 `107 passed, 6 errors`；6 个错误均发生在 Testcontainers 创建 PostgreSQL 前，根因是 `unix:///Users/zhengmengen/.docker/run/docker.sock` 不存在，无业务断言失败。Ruff、语法、whitespace 与唯一 Alembic head `0102_event_trigger_observers` 通过。完整 Pyright 仍被既有跨模块/解释器解析诊断阻断，未归因于本切片。Redis/Valkey、Prometheus、固定 OpenHands Runtime、Docker/PostgreSQL、真实部署和 soak/load 未执行；随后按用户决定以远端基础验证收口。 |
 | 2026-09-08 | FR-219 | 进程内限流/Prometheus 渲染直接 smoke、Compose/YAML/JSON 解析；受影响 Python `py_compile`、Ruff、定向 Pyright；`uv lock --check`、Alembic head、`git diff --check`、任务状态唯一性 | PASS：API 与 Runtime Provider 暴露低基数资源指标；Redis/Valkey 配置可提供跨进程固定窗口限流，缺失或故障时清晰降级为进程内限制；告警和 Grafana 概览覆盖慢请求、数据库、Relay 与限流。Redis 服务、Prometheus 抓取和跨进程压测留待 FR-220 实测；唯一 Alembic head 为 `0102_event_trigger_observers`，FR-220 已 PENDING；无 CURRENT。 |
 | 2026-09-08 | FR-218 | 受影响 Python `py_compile`、Ruff；Compose 资源/环境字段静态核对；Alembic head、`git diff --check`、任务状态唯一性 | PASS：数据库 async、blocking、control 与同步兼容引擎均禁用隐式 overflow 并设置 pool timeout；控制面服务具备 init、CPU、内存、PID 上限，API/stream-api/worker 使用 8/4/8 业务连接预算；SSE/Relay 配额改为可配置。未运行依赖 Docker/PostgreSQL 的业务测试。唯一 Alembic head 为 `0102_event_trigger_observers`，FR-219 已 PENDING；无 CURRENT。 |
@@ -10709,7 +12024,7 @@ FlowWeave 本地累加后猜测压缩边界。
 | 2026-09-06 | FR-183 | Web ESLint、TypeScript typecheck、`git diff --check` | PASS：Marketplace 使用固定高度无滚动双分区布局；搜索、刷新、分页、解析和发布状态的类型检查通过。 |
 | 2026-09-06 | FR-182 | 受影响 Python Ruff/`py_compile`、API Marketplace 回归、`git diff --check` | PASS：Marketplace 路由从 API 请求上下文获得 Plugin Resolver，线程化目录浏览不再抛出“Plugin resolver is not bound”。Docker daemon 在本机不可用，集成 fixture 由远端部署后的已认证请求验证。 |
 | 2026-09-06 | FR-181 | Dockerfile 静态回归、受影响 Python Ruff/`py_compile`、`git diff --check` | PASS：platform 镜像显式安装 Git，OpenHands Marketplace 的 HEAD 解析不再因可执行文件缺失返回 503。Docker daemon 在本机不可用，未构建镜像或执行容器 smoke。 |
-| 2026-09-06 | FR-180 | CLI Node 测试、语法检查、npm pack 清单、全部 FlowWeave Skill `quick_validate.py`、Alembic head、任务状态唯一性与 `git diff --check` | PASS：CLI 11 项测试通过，新增定时任务母版／occurrence 与 OpenHands Marketplace 映射均覆盖 dry-run URL、请求体和分页边界；`npm pack --dry-run` 仅包含 README、CLI 入口和 package metadata。11 个仓库 FlowWeave Skill 全部通过快速格式与 frontmatter 校验；唯一 Alembic head 为 `0098_schedule_templates_cron`，无 `CURRENT`，无 whitespace 错误。 |
+| 2026-09-06 | FR-180 | CLI Node 测试、语法检查、npm pack 清单、全部 Talos Skill `quick_validate.py`、Alembic head、任务状态唯一性与 `git diff --check` | PASS：CLI 11 项测试通过，新增定时任务母版／occurrence 与 OpenHands Marketplace 映射均覆盖 dry-run URL、请求体和分页边界；`npm pack --dry-run` 仅包含 README、CLI 入口和 package metadata。11 个仓库 Talos Skill 全部通过快速格式与 frontmatter 校验；唯一 Alembic head 为 `0098_schedule_templates_cron`，无 `CURRENT`，无 whitespace 错误。 |
 | 2026-09-06 | FR-179 | 受影响 Python Ruff format/check、`py_compile`；Web ESLint、TypeScript typecheck；不依赖 Docker 的 Markdown／Hook／Marketplace 直接单元路径；`git diff --check` | PASS：Hook 新导入返回 410，原有记录未删除；OpenHands Marketplace 将公开仓库 HEAD 固定为完整 SHA 后才进入现有隔离解析；Agent Definition Markdown 正确冻结正文、触发示例及治理默认值。`pytest tests/test_capability_retirement.py` 尝试执行，但本机 Docker daemon 不可用，Testcontainers PostgreSQL fixture 在断言前失败（3 errors），未伪记为通过。 |
 | 2026-09-06 | FR-178 | Web ESLint、TypeScript typecheck 与 `git diff --check` | PASS：Agent 会话能力筛选标签统一为 `all`／`plugin`／`MCP`／`skill`／`context`；不改变能力加载或 OpenHands Runtime 行为。 |
 | 2026-09-06 | FR-175 | 受影响 Python `py_compile`、Ruff；Web ESLint、TypeScript typecheck、production build；`git diff --check`；取消后会话写入定向 pytest | PASS（静态与构建）：取消 Attempt 后 Runtime DTO 立即转为只读，前端停止订阅可写流并移除控制入口；后端所有关键会话、终端和工作区写路径都以同一 Attempt 围栏 fail closed，继续不再落入泛化 `VERSION_CONFLICT`。定向 pytest 因本机 Docker daemon 未运行、Testcontainers PostgreSQL fixture 无法启动而未执行断言，未伪记为通过。 |
@@ -10718,7 +12033,7 @@ FlowWeave 本地累加后猜测压缩边界。
 | 2026-09-06 | FR-172 | Python `py_compile`、Ruff；后端原生完成事件定向回归（直接运行，不依赖数据库容器）；Web ESLint、TypeScript typecheck、production build；FlowRun 工作台 Playwright（1 passed）；任务状态唯一性与 `git diff --check` | PASS：后续正式 FinishAction 在 `END_BLOCKED` 时回投 Artifact／END gate，而不是因 native status 已完成被丢弃；失败节点在选中和已配置状态下仍显示红色。逐步记录删除的 API 回归新增递归目录断言；完整 pytest 未能运行，因为本机 Docker daemon 不可用，Testcontainers PostgreSQL 在 fixture setup 前失败，未伪记为通过。定向 Pyright 仍命中仓库既有 strict 类型基线（2020 项），本切片新增代码未产生单独诊断。 |
 | 2026-09-06 | FR-171 | Web ESLint、TypeScript typecheck、production build；能力仓库 Context Bundle 定向 Playwright（1 passed）；终端环境发布 IME 定向 Playwright（1 passed）；任务状态唯一性与 `git diff --check` | PASS：发送与最终回复分别以正式 OpenHands message timestamp 呈现 `HH:mm`，无有效 timestamp 时不会猜测也不会隐藏复制／编辑操作。成功提示有可访问关闭入口，浮层高度为 0px，不再压缩能力列表分页区域。中文 IME 候选确认不会调用发布接口，独立 Enter 才提交。未修改 OpenHands、Conversation/Event 持久化、Runtime、FlowRun 或能力导入契约。 |
 | 2026-09-05 | FR-170 | 受影响 Python Ruff check、`py_compile`、定向 Pyright（0 errors）、Alembic head、任务状态唯一性与 `git diff --check`；Runtime Provider／Sandbox／wakeup 定向 pytest | PASS（静态）：Worker 可订阅 `/v1/runtimes/events`，未授权 bearer 继续拒绝；回归覆盖 Attempt Runtime 的 TTL/hard-expiry 保留、物理丢失不静默重建、永久 FlowRun 删除回收 Attempt Runtime。定向 pytest 未执行断言：本机 Docker daemon 不可用，Testcontainers PostgreSQL fixture 在 collection setup 失败；未伪记为通过。生产将使用已提交源码镜像重建并验证 Worker 订阅、服务日志与现有会话不被删除。 |
-| 2026-09-05 | FR-169 | CLI Node 测试（10 passed）、语法检查与 typecheck；npm pack 与隔离安装 smoke；全部 FlowWeave Skill `quick_validate.py`（11 passed）；Alembic head、任务状态唯一性、敏感值扫描与 `git diff --check` | PASS：真实本地测试服务验证登录 Cookie 获取、`0600` 会话文件、HTTP／WebSocket 自动鉴权、跨 base URL 拒绝和退出清理；调度创建、CAS 暂停／恢复、手动触发与删除映射通过。npm 包清单仅含 README、CLI 入口和 package metadata，隔离安装后的 `flowweave --help` 包含 auth／schedule；唯一 Alembic head 为 `0097_record_ws_path`，无 `CURRENT` 或下一切片。 |
+| 2026-09-05 | FR-169 | CLI Node 测试（10 passed）、语法检查与 typecheck；npm pack 与隔离安装 smoke；全部 Talos Skill `quick_validate.py`（11 passed）；Alembic head、任务状态唯一性、敏感值扫描与 `git diff --check` | PASS：真实本地测试服务验证登录 Cookie 获取、`0600` 会话文件、HTTP／WebSocket 自动鉴权、跨 base URL 拒绝和退出清理；调度创建、CAS 暂停／恢复、手动触发与删除映射通过。npm 包清单仅含 README、CLI 入口和 package metadata，隔离安装后的 `flowweave --help` 包含 auth／schedule；唯一 Alembic head 为 `0097_record_ws_path`，无 `CURRENT` 或下一切片。 |
 | 2026-09-05 | FR-168 | Web ESLint、TypeScript typecheck、production build；Agent 工作台定向 Playwright；本地真实页面 DOM／视觉核对；Alembic head、任务状态唯一性与 `git diff --check` | PASS：工作区分组的新建会话和删除按钮均为 26×26、0px 边框、透明背景和统一绿色；删除按钮不再常驻红色背景，悬停与键盘聚焦反馈保留。定向 Playwright 1 passed，Web 三项检查通过；未改变会话或工作区行为。 |
 | 2026-09-05 | FR-166 | 受影响 Python `py_compile`；`git diff --check`；Ruff | PASS（静态）：独立 Agent 根目录改为用户 UUID，Runtime 挂载与 OpenHands Handle 对齐；节点物理 Runtime 丢失进入幂等重建路径并保留原 Session/Conversation。Ruff 因本机未安装未执行；真实 Docker／PostgreSQL／Runtime replacement 验证留待 FR-12。 |
 | 2026-09-05 | FR-165 | Web ESLint、TypeScript typecheck、production build；Alembic head、任务状态唯一性与 `git diff --check`；流程编排定向 Playwright | PASS（静态与构建）：目录折叠和顶部导航间距通过 Web 检查，唯一 Alembic head 为 `0097_record_ws_path`，无 `CURRENT`。Playwright 因本地 Web／API 服务未运行未执行目标断言，未伪记为通过。 |
@@ -10745,22 +12060,22 @@ FlowWeave 本地累加后猜测压缩边界。
 | 2026-09-03 | FR-144 | 受影响 Python `py_compile`、Ruff format/check；OpenHands 输出适配器 pytest（7 passed）；`git diff --check`；任务状态唯一性 | PASS：候选 FILE 读取与实际共享项目根对齐，输出解析根保持私有且受限于 `/runtime/workspace/project`；无 wake-up 通知时会投递有界、幂等 REST 协调，不直接改写业务状态。候选预览和 Worker 集成 pytest 均因本机 Docker 守护进程未运行、Testcontainers 无法创建 PostgreSQL 而未执行，未伪记为通过。 |
 | 2026-09-03 | FR-143A | Web TypeScript typecheck、ESLint、production build；定向 Playwright（1 passed）；`git diff --check` | PASS：新会话 `/` 菜单同时显示 OpenHands 原生能力分区与命令/MCP 加载空态。`/condense` 在 OpenHands Conversation 尚未由首条消息创建前为禁用项且不可选；已有会话继续走原生压缩路径。未修改 Runtime、OpenHands API 或会话持久化。 |
 | 2026-09-03 | FR-143 | OpenHands 输出适配器 pytest（16 passed）；Python `py_compile` 与定向 Ruff；Web TypeScript typecheck、ESLint；`git diff --check` | PASS：执行提示词不再泄露节点持久目录或 `workspace_root`，FILE 只接收相对 POSIX 路径并在服务端解析。节点会话的候选 FILE 预览经冻结字段和 Attempt 工作区重新校验后以 sandboxed inline 响应打开，不暴露实际路径且不登记 Artifact。新增服务层候选预览测试受本机 Docker 守护进程不可用阻塞（testcontainers 无法创建 PostgreSQL），未伪记为通过。 |
-| 2026-09-03 | FR-142 | 前缀部署环境下的定向 Playwright（2 passed：空 API 基址时节点目录／资产请求保留 `/flowweave` 前缀并渲染返回资产）；Web ESLint、TypeScript typecheck、production build、`git diff --check` | PASS：FR-139 的前缀静态资源修复曾将 Docker 声明的空 `VITE_API_BASE_URL` 当作有效根 API 基址，令真实浏览器错误请求 FastGPT 的 `/api/v1/node-assets` 并把 404 降级显示为 0 条。远端只读取证确认 PostgreSQL 与受保护 FlowWeave API 中的节点资产完整；API 基址现将空值视作未配置并回退 `/flowweave`。后续非根路径部署必须验证一个真实 API 请求的完整前缀。 |
+| 2026-09-03 | FR-142 | 前缀部署环境下的定向 Playwright（2 passed：空 API 基址时节点目录／资产请求保留 `/flowweave` 前缀并渲染返回资产）；Web ESLint、TypeScript typecheck、production build、`git diff --check` | PASS：FR-139 的前缀静态资源修复曾将 Docker 声明的空 `VITE_API_BASE_URL` 当作有效根 API 基址，令真实浏览器错误请求 FastGPT 的 `/api/v1/node-assets` 并把 404 降级显示为 0 条。远端只读取证确认 PostgreSQL 与受保护 Talos API 中的节点资产完整；API 基址现将空值视作未配置并回退 `/flowweave`。后续非根路径部署必须验证一个真实 API 请求的完整前缀。 |
 | 2026-09-02 | FR-140 | FlowRun Workbench 定向 Playwright（3 passed，覆盖节点拖拽、控制／产物流转边和可见端口）；Web ESLint、TypeScript typecheck、production build；Alembic head、任务状态唯一性与 `git diff --check` | PASS：运行快照图复用流程编排的节点、端口和边样式；节点可在当前浏览器视图自由拖拽，运行状态刷新与节点选择均不重置布局，且不写回冻结 Snapshot 或流程定义。唯一 Alembic head 为 `0088_physical_delete_no_fks`；无 `CURRENT`。 |
 | 2026-09-03 | FR-141 | Web TypeScript typecheck、ESLint、production build；当前隔离工作树 Vite（4174）上的 `flow-run-workbench-feedback.spec.ts`（3 passed）；`git diff --check`、任务状态唯一性 | PASS：手动节点控制台和自动运行草稿编辑器均通过同一 `NodeConfigurationPanel` 渲染，标题、启动方式、四个配置页签、内容滚动和保存反馈壳统一；手动会话启动仍可用，自动草稿会话启动继续禁用。先前 5173 指向另一工作树的旧 Vite bundle，已改用当前隔离工作树的 4174 服务重新验证。未修改后端、迁移、Runtime 或 OpenHands 契约。 |
-| 2026-09-02 | FR-139 | 前缀生产构建 HTML 路径断言；Web ESLint、TypeScript typecheck；linux/amd64 Web 镜像构建、Compose Web 单服务替换；公网 JS/CSS、FlowWeave API、FastGPT 登录页与浏览器应用外壳验证 | PASS：Dockerfile 默认生产基路径为 `/flowweave/`，HTML 只引用 `/flowweave/assets/index-DBMHJl84.js` 和前缀 CSS。远端 Web 镜像为 `sha256:32a80a…ff7d4c`（linux/amd64），仅 Web 容器重建；公网前缀 JS/CSS 均为 200，浏览器可加载“终端环境”入口，API 与 FastGPT 登录页保持成功。 |
+| 2026-09-02 | FR-139 | 前缀生产构建 HTML 路径断言；Web ESLint、TypeScript typecheck；linux/amd64 Web 镜像构建、Compose Web 单服务替换；公网 JS/CSS、Talos API、FastGPT 登录页与浏览器应用外壳验证 | PASS：Dockerfile 默认生产基路径为 `/flowweave/`，HTML 只引用 `/flowweave/assets/index-DBMHJl84.js` 和前缀 CSS。远端 Web 镜像为 `sha256:32a80a…ff7d4c`（linux/amd64），仅 Web 容器重建；公网前缀 JS/CSS 均为 200，浏览器可加载“终端环境”入口，API 与 FastGPT 登录页保持成功。 |
 | 2026-09-02 | FR-138 | 环境配置终端定向 Playwright（tmux 鼠标上报下普通拖拽复制且不发送 PTY 鼠标序列）；Web ESLint、TypeScript typecheck、production build、`git diff --check`；linux/amd64 Web 镜像构建、Compose 配置与 Web 单服务替换、静态资产 SHA-256、远端服务/公网入口健康检查 | PASS：环境配置终端捕获普通左键拖拽并使用 xterm 公共 selection API 保留选区，复制内容为终端文本，PTY 未收到鼠标序列。Web 构建产物 `index-szfa_8IM.js` SHA-256 为 `9b9cda…4c033e`，远端 `flowweave-web:remote-amd64` 更新为 `sha256:caf3bc…5868d`（linux/amd64）；仅 `web` 容器 force-recreate，API、Runtime Provider、Worker 与数据库未重启。`/flowweave/`、`/flowweave/api/v1/flows` 和 FastGPT 登录页均返回成功。公网匿名浏览器会话不能进入受当前登录入口保护的“终端环境”菜单，未将该项伪记为通过；已通过静态产物一致性和本机精确交互回归验证。 |
-| 2026-09-02 | FR-137 | 已保存流程校验定向 API pytest（2 passed）；受影响 Python Ruff、生产源码 Pyright（0 errors）与 `py_compile`；Alembic head、任务状态唯一性与 `git diff --check`；linux/amd64 平台镜像构建、Migration、运行镜像、服务健康、原 500 流程及公网入口实测 | PASS：严格写模型由持久化读取投影显式重建，合法流程返回 200，非法自环仍返回 `FLOW_GRAPH_INVALID` 422。远端 API／Runtime Provider healthy、Worker Up、Migration Exited (0)，三个常驻平台进程统一运行镜像 `sha256:bcb3239fb69dc9c991c4af43e503545dd015d0a483baae88f3a9f105a25a2331`；公网 FlowWeave API、页面、Agent 深层路由及 FastGPT 登录页均为 200。唯一 Alembic head 为 `0088_physical_delete_no_fks`；无 `CURRENT`。 |
+| 2026-09-02 | FR-137 | 已保存流程校验定向 API pytest（2 passed）；受影响 Python Ruff、生产源码 Pyright（0 errors）与 `py_compile`；Alembic head、任务状态唯一性与 `git diff --check`；linux/amd64 平台镜像构建、Migration、运行镜像、服务健康、原 500 流程及公网入口实测 | PASS：严格写模型由持久化读取投影显式重建，合法流程返回 200，非法自环仍返回 `FLOW_GRAPH_INVALID` 422。远端 API／Runtime Provider healthy、Worker Up、Migration Exited (0)，三个常驻平台进程统一运行镜像 `sha256:bcb3239fb69dc9c991c4af43e503545dd015d0a483baae88f3a9f105a25a2331`；公网 Talos API、页面、Agent 深层路由及 FastGPT 登录页均为 200。唯一 Alembic head 为 `0088_physical_delete_no_fks`；无 `CURRENT`。 |
 | 2026-09-02 | FR-136 | Web ESLint、TypeScript typecheck、production build；当前源码 Vite 定向 Playwright（1 passed，覆盖长说明省略及卡片几何边界）；Alembic head、任务状态唯一性与 `git diff --check` | PASS：节点卡片使用稳定三列两行布局，标题与说明占据可收缩中列，长说明单行省略且不越过卡片右边界或底边；25 张卡片首屏与无分页行为保持。唯一 Alembic head 为 `0088_physical_delete_no_fks`；无 `CURRENT`。 |
 | 2026-09-02 | FR-135 | 固定 OpenHands 1.44.0 `BuildOptions.install_acp_providers` 与 Dockerfile 空集合早退取证；Environment pytest（36 passed）；受影响 Ruff、生产源码 Pyright（0 errors）与 `py_compile`；Alembic head、任务状态唯一性和 `git diff --check`；远端 BuildKit、Runtime contract/provenance、数据库、正式 API、Migration 与服务健康实测 | PASS：远端动态 Environment Runtime 显式使用 ACP-free 正式构建输入，`acp-providers` 输出空集合早退且未执行自身 APT，`source-minimal` 由此前 4.3 秒 `NOSPLIT` 失败变为 5 分 38 秒完成。精确 overlay allowlist 与仓库补丁 SHA-256 `19715a…f56a` 对齐。追加式 v3 `987d6124-68a8-4aac-b5a3-0c301706d9e8` 为 READY、Runtime compatible，contract/tool probe PASSED；幂等重试未创建第二次 source-minimal 构建。Migration Exited (0)，Runtime Provider/API healthy、Worker Up，四进程镜像 ID 均为 `4eccd7…cea85`。本机 Docker Desktop 两次 amd64 QEMU `uv sync` 均以 139 失败，远端完整重建又受同一 HTTP Debian `NOSPLIT` 阻断，故在已验收的 linux/amd64 平台镜像上以受控增量层部署当前两个生产文件；无 `CURRENT`。 |
-| 2026-09-02 | FR-133 | 平台能力请求模型／领域校验定向 pytest（11 passed）；受影响 Ruff、定向 Pyright（0 errors）；Web ESLint、TypeScript typecheck、production build；源码 Vite 与部署后 5173 定向 Playwright（各 2 passed，覆盖新会话一次选择 31 项及当前会话 30→31）；Alembic head、任务状态唯一性、静态包与 `git diff --check`；本地共享平台和 Web 镜像重建、Migration 与健康检查 | PASS：FlowWeave 的 Skill、MCP、Plugin、Context 和运行预设合计 30 项人为限制已从前端、请求模型和领域校验移除；真实能力冲突、发布／类型、MCP readiness 与 OpenHands 原生加载校验保持。无缓存构建因外部 `uv` wheel 下载长期停滞后中止，随后复用固定依赖缓存成功打包当前源码；Migration `Exited (0)`，API／Runtime Provider healthy，Worker／Web Up，部署后两条 31 项浏览器回归通过，新静态包不含 `/ 30` 计数。唯一 Alembic head 为 `0088_physical_delete_no_fks`；无 `CURRENT`。 |
+| 2026-09-02 | FR-133 | 平台能力请求模型／领域校验定向 pytest（11 passed）；受影响 Ruff、定向 Pyright（0 errors）；Web ESLint、TypeScript typecheck、production build；源码 Vite 与部署后 5173 定向 Playwright（各 2 passed，覆盖新会话一次选择 31 项及当前会话 30→31）；Alembic head、任务状态唯一性、静态包与 `git diff --check`；本地共享平台和 Web 镜像重建、Migration 与健康检查 | PASS：Talos 的 Skill、MCP、Plugin、Context 和运行预设合计 30 项人为限制已从前端、请求模型和领域校验移除；真实能力冲突、发布／类型、MCP readiness 与 OpenHands 原生加载校验保持。无缓存构建因外部 `uv` wheel 下载长期停滞后中止，随后复用固定依赖缓存成功打包当前源码；Migration `Exited (0)`，API／Runtime Provider healthy，Worker／Web Up，部署后两条 31 项浏览器回归通过，新静态包不含 `/ 30` 计数。唯一 Alembic head 为 `0088_physical_delete_no_fks`；无 `CURRENT`。 |
 | 2026-09-02 | FR-132 | Runtime replacement pytest（4 passed）；受影响 Ruff；生产源码 Pyright（0 errors）；Web ESLint、TypeScript typecheck、production build；定向 API/Worker/Web 重建部署；真实 Run generation 2、ACTIVE locator、原 Conversation persistence 与 5173 代理复验；Alembic head、任务状态唯一性与 `git diff --check` | PASS：replacement 只以 ACTIVE Flow 节点 Conversation 做原 ID／事件身份探针，不再选择已删除或未完成预留；事故 Run 从错误 DEGRADED 状态安全恢复为 ACTIVE，原 Workspace、Conversation/Event 和 generation 2 保持不变。动态 API GET 禁止浏览器缓存，运行列表可读取恢复后的状态。唯一 Alembic head 为 `0088_physical_delete_no_fks`；无 `CURRENT`。 |
 | 2026-09-02 | FR-131 | 平台完整 pytest（567 passed）；删除／会话／工作目录／架构相关回归（101 passed）与确认批次阻塞定向回归（11 passed）；能力删除及环境 Sandbox 先回收竞态回归；受影响 Ruff、定向 Pyright（0 errors）；OpenAPI 契约；Web ESLint、TypeScript typecheck、production build；PostgreSQL 空库、历史基线 downgrade／upgrade 迁移矩阵；ORM 与数据库零外键门禁；Alembic head、任务状态唯一性与 `git diff --check` | PASS：用户显式删除改为完整记录图物理删除；FlowRun 显式递归清理嵌套自动运行及全部 Attempt 级引用，截图中的确认批次约束冲突已回归覆盖。环境清理在 Provider 先删除 Sandbox 账本时也显式清空 Setup Session locator，不依赖 `ON DELETE SET NULL`。迁移清理历史墓碑并移除全部数据库外键，ORM 元数据保持零外键。唯一 Alembic head 为 `0088_physical_delete_no_fks`；无 `CURRENT`。完整平台 Pyright 仍仅有 `capability_imports.py` 的 10 个既有 Context Bundle 类型错误，本切片新增／受影响路径定向检查为 0 errors。 |
 | 2026-09-02 | FR-130 | CHAT 人工产出平台定向 pytest（3 passed，覆盖 URL／FILE、越界路径、合同缺失、CAS 与完成门禁）；受影响 Python Ruff 与定向 Pyright（0 errors）；Web ESLint、TypeScript typecheck、production build；当前源码 Vite Workbench 定向 Playwright（2 passed）；Alembic head、任务状态唯一性与 `git diff --check` | PASS：已启动自动记录投影自身 NodeRun／Attempt，未激活节点置灰，人工处理与可恢复失败显示既有合法入口且不提供无效人工验收／取消。CHAT 会话不解析聊天正文；显式合同提交由服务端复核 URL 或共享项目文件，复制不可变 Artifact 并运行冻结完成门禁，通过后复用人工验收与 FR-120 流转。完整平台 Pyright 仍被未改动 `capability_imports.py` 的 10 个既有 Context 类型错误阻塞，本切片涉及文件定向检查为 0 errors。唯一 Alembic head 为 `0087_nested_automatic_runs`；无 `CURRENT` 或下一切片。 |
 |---|---|---|---|
 | 2026-09-02 | FR-128 | Context Bundle／Context capability 定向 pytest（43 passed）；受影响 Python Ruff；Web ESLint、TypeScript typecheck、production build；当前源码 Vite 定向 Playwright（3 passed，覆盖 ZIP 解析、目录编辑/确认发布与冻结资料目录预览）；`git diff --check` | PASS：Context 保持唯一能力类型。资料包先由服务端安全解析，再只允许用户调整已验证文档的标题、顺序和入口；服务端复核全量文档、内容身份与唯一固定的“后文覆盖前文”规则。查看接口及前端资料包预览同时显示冻结目录、入口、全量加载事实和编译文本。普通文本拒绝 Bundle Manifest；未修改 Runtime、OpenHands 或数据库契约。FR-128 完成后无 `CURRENT`。 |
 | 2026-09-02 | FR-129 | 独立 worktree 当前源码 Vite 定向 Playwright（1 passed，覆盖自动 Tab 中性单节点配置入口、自动记录专属流程、共享配置页签／卡片和保存反馈）；Web ESLint、TypeScript typecheck、production build；Alembic head、任务状态唯一性与 `git diff --check` | PASS：自动记录节点配置复用单节点运行的启动方式、输入与上下文、Agent、门禁和执行记录结构，保存仍写入既有自动节点计划；自动 Tab 未选择记录时恢复可发起普通单节点运行的中性流程，选择记录后才绑定该记录。唯一 Alembic head 为 `0087_nested_automatic_runs`；无 `CURRENT` 或下一切片。 |
-| 2026-09-01 | FR-124A | Agent Workspace／OpenHands／FlowRun 会话／架构边界合并 pytest（181 passed）；受影响 Python Ruff、全量 Pyright（0 errors）；Web TypeScript typecheck、ESLint、production build；Alembic head、任务状态唯一性与 `git diff --check` | PASS：一级 Agent Workspace 首发后由一次性 FlowWeave 元数据任务按冻结供应商的 Chat Completions 或 streaming Responses 正式协议生成标题；失败保留首句兜底，generation CAS 防止延迟结果覆盖手动改名，任务完成不伪造发送活动且首条消息种子及时脱敏。固定 OpenHands `1.44.0` 原生 `autotitle` 关闭，源码 overlay 不再修改标题路径。一级工作区和 FlowRun 节点会话在正式发送或重发被 Runtime 接受后更新 binding 活动时间，列表按活动时间及稳定次级键倒序；待生成标题仅在可见 `PENDING` 会话存在时轮询。唯一 Alembic head 为 `0087_nested_automatic_runs`；无 `CURRENT`，下一切片仍为 FR-128。 |
+| 2026-09-01 | FR-124A | Agent Workspace／OpenHands／FlowRun 会话／架构边界合并 pytest（181 passed）；受影响 Python Ruff、全量 Pyright（0 errors）；Web TypeScript typecheck、ESLint、production build；Alembic head、任务状态唯一性与 `git diff --check` | PASS：一级 Agent Workspace 首发后由一次性 Talos 元数据任务按冻结供应商的 Chat Completions 或 streaming Responses 正式协议生成标题；失败保留首句兜底，generation CAS 防止延迟结果覆盖手动改名，任务完成不伪造发送活动且首条消息种子及时脱敏。固定 OpenHands `1.44.0` 原生 `autotitle` 关闭，源码 overlay 不再修改标题路径。一级工作区和 FlowRun 节点会话在正式发送或重发被 Runtime 接受后更新 binding 活动时间，列表按活动时间及稳定次级键倒序；待生成标题仅在可见 `PENDING` 会话存在时轮询。唯一 Alembic head 为 `0087_nested_automatic_runs`；无 `CURRENT`，下一切片仍为 FR-128。 |
 | 2026-09-01 | FR-127 | 当前源码独立 Vite 定向 Playwright（1 passed，覆盖手动／自动记录重复点击、左栏／标题／画布空白退出、自动中性图不可配置、反馈条几何可见性和服务端拒绝反馈）；Web ESLint、TypeScript typecheck、production build；Alembic head、任务状态唯一性与 `git diff --check` | PASS：所有退出入口统一关闭右栏并恢复中性流程图；自动模式无记录时节点不可选，选中草稿后恢复配置；保存反馈位于侧栏标题下方且完整处于侧栏可见区域。唯一 Alembic head 为 `0087_nested_automatic_runs`；FR-127 完成后无 `CURRENT`，下一切片为 FR-128 Context Bundle 表单编辑与资料包预览。 |
 | 2026-09-01 | FR-126 | Context Bundle 定向 pytest（7 passed）；完整 `test_capability_imports.py`（42 passed）与 `test_context_capabilities.py`（3 passed）；受影响 Ruff format/check、`py_compile`、Alembic head、任务状态唯一性与 `git diff --check` | PASS：Bundle 仍是单个 `CONTEXT` Version，内部确定性生成 Manifest 并编译全部文档到现有系统后缀兼容文本；ZIP 单顶层目录自动归一化，根 README 被建议为入口，原始 ZIP 以 `application/zip` 不可变保存，查看接口可返回可读编译内容。路径穿越、Windows／POSIX 绝对路径、重复路径、空文件、明文 Secret 与符号链接均被拒绝。唯一 Alembic head 为 `0087_nested_automatic_runs`；FR-126 完成后无 `CURRENT`，下一切片为 FR-127 表单编辑与资料包预览。 |
 | 2026-09-01 | FR-125 | Web ESLint、TypeScript typecheck；当前源码 Vite 定向 Playwright（1 passed）；`git diff --check`、Alembic head 与任务状态唯一性 | PASS：节点资产页桌面紧凑网格每页显示 25 张卡片，完整 5×5 首屏不再把第 25 张提前移至第二页；25 个节点时不显示分页控件。唯一 Alembic head 为 `0087_nested_automatic_runs`，FR-125 完成后无 `CURRENT` 或后续切片。 |
@@ -10810,8 +12125,8 @@ FlowWeave 本地累加后猜测压缩边界。
 | 2026-08-29 | FR-79 | Web ESLint/typecheck/production build；源码 Vite 上定向 Playwright（用户 URL、图片来源、类型标记、外部回复 URL 不混入来源）；`git diff --check`、任务状态唯一性 | PASS：右侧环境摘要统一展示用户提供的链接、图片和文件来源；链接可安全打开，图片/文件复用工作区预览，不引入消息或来源持久化。 |
 | 2026-08-29 | FR-78 | Web ESLint/typecheck/production build；源码 Vite 与部署后 Web 的定向 Playwright（用户输入与 Agent 回复中的 `https://…`/`www.…` 裸链接、href、`_blank`、`noopener noreferrer`）；`git diff --check`、任务状态唯一性；Web 无缓存镜像构建、强制替换和 HTTP 200 | PASS：已发送输入、Agent 回复及可见过程文本中的裸链接通过 GFM 自动识别并安全打开新标签页；流式 delta 保持纯文本，避免逐 token Markdown 重解析。部署仅替换 Web 服务，API、Worker 和 Agent Runtime 未重启。 |
 | 2026-08-29 | FR-77 | 固定 OpenHands 1.44.0 Oracle/Profile 正式契约取证；原生 `ask_oracle`、结构化 Task Outcome、可选 ACP 构建与默认无 Provider 回归；最终合并 pytest 259 passed；受影响 Ruff、全量 Pyright 0 errors；Runtime 镜像 build/provenance/contract check；真实 confirmation、Condenser、Task、Oracle 与四会话原 ID reload smoke；部署后 migration、服务健康、Tool Catalog、Agent Runtime generation 26 与历史会话恢复复验；Alembic head、任务状态唯一性及 `git diff --check` | PASS：Oracle 仅由显式 Tool Policy 启用，并冻结 Runtime 级 Provider/Model 绑定；正式 Profile API 持久化到受治理的 `~/.openhands/profiles` 子目录，凭据保持 read-at-use，同名异模型冲突 fail closed，用量归入独立 `oracle:oracle` bucket。Task Observation 保留安全的结构化 Outcome。ACP Provider 默认不安装，仅显式 allowlist 安装固定版本；历史 Tool Catalog digest `b053075e…` 保持不变。部署后 API、Postgres、Runtime Provider、Worker 与 Web 正常，Agent Runtime 从 generation 25 安全滚动至 26，旧 generation 删除，历史 Conversation/Event 按原 ID 可读。 |
-| 2026-08-29 | FR-76 | 固定提交 `9a24f6c8866f353042a57df0514ccc900e3a0691` 的 Profile migration/pre-flight、Provider Connection read-at-use、Secret serializer probe、subscription condenser 与标题源码取证；Runtime 镜像 contract check 行为探针；增强真实 smoke；Runtime/Agent Workspace/架构定向 pytest 142 passed；架构/源码供应 pytest 25 passed；受影响 Ruff、全量 Pyright 0 errors；任务状态唯一性与 `git diff --check` | PASS：删除镜像门禁对 Agent Profile 字段全集和 condenser 默认值表的脆弱镜像，改为实际验证 v1→v2 Profile 迁移、Provider 凭据轮换后重读、嵌套 Secret serializer 识别和 subscription condenser dispatch，并冻结正式预检及 Provider Connection HTTP 方法。FlowWeave 继续保留不可变 Snapshot/供应商引用、权限、独立 condenser 用量和调用边界 Secret Reference。远程标题 Profile 解析、调用上下文与 metadata cache 修复均晚于冻结提交，故保留 `autotitle=false`、独立标题任务、失败投影和手动标题 CAS，并以负向架构门禁防止误删。confirmation、Condenser、Task 与第二容器原 ID reload 继续通过。 |
-| 2026-08-29 | FR-75 | 固定上游提交 `e38e02b38` 与 1.44.0 PubSub/WebSocket 源码取证；Runtime 镜像 contract check 行为探针；增强真实 smoke；Runtime/Agent Workspace/架构定向 pytest 141 passed；架构/源码供应 pytest 24 passed；受影响 Ruff、全量 Pyright 0 errors；任务状态唯一性与 `git diff --check` | PASS：OpenHands 仅向显式 opt-in 的 WebSocket 订阅者投递 `StreamingDeltaEvent`，普通内部订阅者不接收；FlowWeave 保留授权 relay 与隐藏推理过滤，不再承担或声明重复广播隔离。删除镜像门禁对进程级 Tool registry/module qualname 精确映射的耦合，改为实际清空 `FinishTool` 注册项后验证带 `response_schema` 的内置 Tool 仍由正式 built-in resolver 解析。平台未发现自建 Tool spec 展平旁路，故保留 Tool Policy、安全投影和正式事件身份关联。真实 confirmation、Condenser、Task 与第二容器原 ID reload 继续通过。 |
+| 2026-08-29 | FR-76 | 固定提交 `9a24f6c8866f353042a57df0514ccc900e3a0691` 的 Profile migration/pre-flight、Provider Connection read-at-use、Secret serializer probe、subscription condenser 与标题源码取证；Runtime 镜像 contract check 行为探针；增强真实 smoke；Runtime/Agent Workspace/架构定向 pytest 142 passed；架构/源码供应 pytest 25 passed；受影响 Ruff、全量 Pyright 0 errors；任务状态唯一性与 `git diff --check` | PASS：删除镜像门禁对 Agent Profile 字段全集和 condenser 默认值表的脆弱镜像，改为实际验证 v1→v2 Profile 迁移、Provider 凭据轮换后重读、嵌套 Secret serializer 识别和 subscription condenser dispatch，并冻结正式预检及 Provider Connection HTTP 方法。Talos 继续保留不可变 Snapshot/供应商引用、权限、独立 condenser 用量和调用边界 Secret Reference。远程标题 Profile 解析、调用上下文与 metadata cache 修复均晚于冻结提交，故保留 `autotitle=false`、独立标题任务、失败投影和手动标题 CAS，并以负向架构门禁防止误删。confirmation、Condenser、Task 与第二容器原 ID reload 继续通过。 |
+| 2026-08-29 | FR-75 | 固定上游提交 `e38e02b38` 与 1.44.0 PubSub/WebSocket 源码取证；Runtime 镜像 contract check 行为探针；增强真实 smoke；Runtime/Agent Workspace/架构定向 pytest 141 passed；架构/源码供应 pytest 24 passed；受影响 Ruff、全量 Pyright 0 errors；任务状态唯一性与 `git diff --check` | PASS：OpenHands 仅向显式 opt-in 的 WebSocket 订阅者投递 `StreamingDeltaEvent`，普通内部订阅者不接收；Talos 保留授权 relay 与隐藏推理过滤，不再承担或声明重复广播隔离。删除镜像门禁对进程级 Tool registry/module qualname 精确映射的耦合，改为实际清空 `FinishTool` 注册项后验证带 `response_schema` 的内置 Tool 仍由正式 built-in resolver 解析。平台未发现自建 Tool spec 展平旁路，故保留 Tool Policy、安全投影和正式事件身份关联。真实 confirmation、Condenser、Task 与第二容器原 ID reload 继续通过。 |
 | 2026-08-29 | FR-74 | 精确源码 commit/describe 与 codeload SHA-256；四包 1.44.0 lock；Runtime 无缓存构建、镜像 provenance、contract check；增强真实 smoke（confirmation、LLM condenser、Task 子 Agent、正式 pause handoff、第二容器按三个原 ID reload 且事件 ID 序列不变）；定向平台 pytest 255 passed；契约/架构/Compose 安全 36 passed；源码供应链/Plugin resolver/架构 35 passed；Agent Workspace 46 passed；OpenAPI 基线；受影响 Ruff、全量 Pyright 0 errors；Alembic head、任务状态唯一性与 git diff --check | PASS：基线固定为 commit 9a24f6c8866f353042a57df0514ccc900e3a0691、archive SHA-256 94e0bc26a670c552f8bed2dfba048d9a5c6d7bc66778e7844009db6785da6d21 和四包 1.44.0；镜像无 overlay。正式 Tool 数增至 16，ask_oracle 仅登记为上游存在并默认禁用，未提前启用 Oracle/ACP。Plugin/MCP/Skill/Task/Condenser 与事件契约保持可用；外置 Workspace/Conversation 状态经正式 prepare-for-sandbox-pause 后由新容器恢复三个原 conversation ID，正式事件身份不变。附带修复既有跨模块内部仓储引用，改经 Catalog public façade；以纯类型收窄恢复 Pyright，并同步此前遗漏的 FR-69/FR-70 OpenAPI 快照。历史已发布 Environment/Snapshot digest 未改写。 |
 | 2026-08-28 | FR-73 | Web ESLint/typecheck/production build；源码 Vite 上定向 Playwright（折叠容器内根会话行固定 38px、根与 `ai-playbook` 折叠/展开、ARIA 与独立新建入口，1 passed）；Alembic head/current、任务状态唯一性与 `git diff --check` | PASS：会话行紧凑样式选择器已随 FR-72 的内容容器迁移，恢复 38px 两行栅格、标题截断和 hover/active 样式；折叠标题与独立“+”入口保持原行为，未改变任何平台或 OpenHands 契约。 |
 | 2026-08-28 | FR-72 | Web ESLint/typecheck/production build；源码 Vite 上定向 Playwright（根工作区与 `ai-playbook` 单击折叠/展开、ARIA 与独立新建入口，1 passed）；Alembic head、任务状态唯一性与 `git diff --check` | PASS：分组标题现在是可访问的折叠控件，默认展开；根、活动及归档工作目录均复用同一行为。收起只隐藏对应会话列表，“+”保持独立可用；不写入浏览器或平台状态，也不触及 OpenHands、Runtime、工作区或 FlowRun 契约。 |
@@ -10821,7 +12136,7 @@ FlowWeave 本地累加后猜测压缩边界。
 | 2026-08-28 | FR-67 | Web ESLint/typecheck/production build；源码 Vite 定向 Playwright（历史会话能力入口 1 passed）；`git diff --check` 与任务状态唯一性 | PASS：`$` 有 Skill 候选与 `/` 无匹配候选时均显示管理入口；当前会话已注册 Skill 以禁用状态展示并明确不能取消，新 Skill 仍可选择注册。 |
 | 2026-08-28 | FR-68 | Web ESLint/typecheck/production build；源码 Vite 桌面视口布局测量；Alembic head；`git diff --check` 与任务状态唯一性 | PASS：1440×900 下 Agent 路由外壳、文档和三栏高度均受限于视口；左侧会话列表与中间 Conversation Surface 保持独立 `overflow:auto`，左下能力入口仍在 rail 固定行，右侧摘要/工具内容保持自身滚动边界。唯一 Alembic head 为 `0070_agent_caps`。 |
 | 2026-08-28 | FR-66 | Web ESLint/typecheck/production build；源码 Vite 定向 Playwright；`git diff --check` 与任务状态唯一性 | PASS：历史会话输入 `$` 和 `/` 均不再静默无候选，而是给出可点击的“管理能力”入口；模拟固定 OpenHands `load_plugin` 对无 `registered_marketplaces` 历史会话的 409 拒绝后，能力弹窗显示原生限制和新建预加载默认能力会话入口。新草稿的 `$` 候选可见，源会话未被改写。 |
-| 2026-08-28 | FR-65 | 受影响平台 Ruff；`workspace.py` Pyright（0 errors）；动态 Marketplace 与 Runtime contract 定向 pytest（8 passed）；Web ESLint/typecheck/production build；固定 OpenHands Runtime `contract_check.py`；Compose 配置与 `git diff --check`；Compose 部署后的真实 Agent Workspace 会话 | PASS：新建会话 `ed30f38d-5a12-485a-9c9a-52221939959e` 空闲时追加已发布 Skill `ui-product-skill`，FlowWeave 返回冻结引用；Runtime 日志确认读取会话 Marketplace、加载 wrapper Plugin，并对正式 `POST /api/conversations/a510ef50-c499-4465-8df2-bab3057e7540/load_plugin` 返回 200。随后发送 `$ui-product-skill` 的 OpenHands 正式 user event 含 `activated_skills:["ui-product-skill"]`，Agent 返回预期结果；部署后页面输入 `$` 显示 `$ui-product-skill` 原生 Skill 候选。为隔离旧默认 MCP `remote` 的外部服务超时，验证期间暂时清空新会话默认能力，验证完成后已恢复原默认能力。API、Web 健康，唯一 Alembic head `0070_agent_caps`。 |
+| 2026-08-28 | FR-65 | 受影响平台 Ruff；`workspace.py` Pyright（0 errors）；动态 Marketplace 与 Runtime contract 定向 pytest（8 passed）；Web ESLint/typecheck/production build；固定 OpenHands Runtime `contract_check.py`；Compose 配置与 `git diff --check`；Compose 部署后的真实 Agent Workspace 会话 | PASS：新建会话 `ed30f38d-5a12-485a-9c9a-52221939959e` 空闲时追加已发布 Skill `ui-product-skill`，Talos 返回冻结引用；Runtime 日志确认读取会话 Marketplace、加载 wrapper Plugin，并对正式 `POST /api/conversations/a510ef50-c499-4465-8df2-bab3057e7540/load_plugin` 返回 200。随后发送 `$ui-product-skill` 的 OpenHands 正式 user event 含 `activated_skills:["ui-product-skill"]`，Agent 返回预期结果；部署后页面输入 `$` 显示 `$ui-product-skill` 原生 Skill 候选。为隔离旧默认 MCP `remote` 的外部服务超时，验证期间暂时清空新会话默认能力，验证完成后已恢复原默认能力。API、Web 健康，唯一 Alembic head `0070_agent_caps`。 |
 | 2026-08-28 | FR-64 | Web ESLint/typecheck/production build；源码 Vite 上 Agent Workspace 定向 Playwright（1 passed：刷新中恢复动态等待、工具过程、终态自动折叠）；`git diff --check` 与任务状态唯一性 | PASS：刷新中的 OpenHands 原生未就绪会话重新显示实时“正在思考”与墙钟耗时；正式工具事件按同一工作过程归组，终态到达后过程自动折叠。 |
 | 2026-08-28 | FR-63 | Provider relay、Agent Workspace 空闲 WebSocket 断连与 Docker 控制面暂时不可用定向 pytest（3 passed）；受影响 Python Ruff；两条 WebSocket 路由定向 Pyright（0 errors）；`git diff --check` | PASS：浏览器刷新/断连关闭上游 async generator，Provider 终止其 `docker exec` relay；暂态 `SANDBOX_BACKEND_UNAVAILABLE` 保留 Agent Runtime 的 `RUNNING` 意图与 `ACTIVE` 状态，不删除资源、不进入 `RECONNECTING`。全量 Pyright 未作为本切片通过项：附件功能的既有未提交改动另有类型错误，未纳入本提交。无 `CURRENT` 或下一切片。 |
 | 2026-08-28 | FR-62 | Web ESLint/typecheck/production build；源码 Vite 上 Agent Workspace 定向 Playwright（1 passed：标题栏无重复入口、环境信息入口保留）；Alembic head、任务状态唯一性与 `git diff --check` | PASS：标题栏不再包含“打开/关闭工作区工具”按钮；右侧环境信息摘要仍可打开工具区，工具区内关闭入口保持可用。唯一 Alembic head 为 `0068_agent_title_metadata`；无 `CURRENT` 或下一切片。 |
@@ -10848,7 +12163,7 @@ FlowWeave 本地累加后猜测压缩边界。
 | 2026-08-27 | FR-43 | 固定 OpenHands `1.42.0` Event Service、`switch_llm` 与原生 fork 契约取证；Agent Workspace 定向 pytest（13 passed）与平台全量 pytest（452 passed）；Ruff/Pyright；OpenAPI；PostgreSQL 完整迁移矩阵；Web lint/typecheck/production build；源码与部署后 Agent 工作台定向 Playwright（各 1 passed）；Compose 安全、镜像重建部署、真实 Maven 历史会话迁移与独立执行探针；HTTP、API health、Alembic head、任务状态唯一性与 `git diff --check` | PASS：新增 `streaming_callback_ready` 明确区分历史 Event Service，历史 binding 直接写入 fail-closed；发送前使用当前供应商/目录模型/推理强度执行正式 `switch_llm → fork`，Web 先切换新 binding URL 后只发送一次，失败恢复输入且不向源会话追加 user event。手动 fork 继承源能力标记，新会话直接标记可流式；OpenHands context 的 `openai/<model>` 规范名会映射回同供应商已启用目录项。真实 Maven fork 保留全部 57 个正式事件、HEAD 终态和供应商身份；独立 fork 的流式发送越过原 `Stream must be set to true`，约 7 秒形成供应商正式 `LLMRateLimitError`，两个临时探针均已删除且原 Maven 事件树未改写。完整无缓存重建在未修改的 OpenHands Runtime 阶段被 TUNA Debian 镜像 403 中断；本切片涉及的 migration/API/worker/Web 随后全部无缓存重建并部署，固定 Runtime 镜像保持不变。API、Postgres、Runtime Provider、Worker 与 Web 健康，Web 返回 200，唯一 head/current 为 `0064_agent_streaming_callback`；无 `CURRENT`、`READY` 或下一切片。 |
 | 2026-08-27 | FR-42 | 固定 OpenHands `1.42.0` Finish、Event Service streaming、`switch_llm` 与 LLM retry 正式契约取证；OpenHands/Agent Workspace 定向 pytest（74 passed）与平台全量 pytest（451 passed）；Ruff/Pyright；Web lint/typecheck/production build；Agent 工作台定向 Playwright（1 passed）；Compose 镜像重建部署、真实原会话恢复与两个临时新会话探针；HTTP、API health、Alembic head、任务状态唯一性与 `git diff --check` | PASS：assistant `MessageEvent` 与 `FinishAction.message` 均成为工作过程下方的唯一最终回复，实时 Finish 正确结束本轮且 `FinishObservation` 不重复；安全可见 `ActionEvent.thought` 进入过程 commentary，TaskTracker 按 `view/plan` 显示具体动作，其他工具显示可识别名称，隐藏 reasoning 字段继续剔除。发送前以正式 `agent.llm.usage_id` 对账 binding，Runtime reload 后供应商漂移会先重绑定，失败则不发送 user event。正式 LLM 配置收紧为 2 次尝试、2–4 秒退避和 60 秒单次超时；额度耗尽探针立即形成 `LLMRateLimitError`，不再按 SDK 默认策略长时间无事件等待。原 Maven binding `0b333d3a-d7bf-4b8e-8831-eac0c48f6bc6` 按原 OpenHands Conversation 恢复，实际供应商与 binding 均为 `1476d1a7-fef5-44b2-9035-653e3eb75cf3`，历史 Finish 回复和最新正式错误终态均可读取。两个临时探针已删除。无缓存平台构建被 Debian 软件源安装错误中止，随后使用相同锁定依赖缓存成功重打包并部署；API、Postgres、Runtime Provider、Worker 与 Web 健康，Web 返回 200，唯一 head 为 `0063_autonomous_defaults`。未修改 OpenHands、数据库迁移、消息持久化或 FlowRun 边界；无 `CURRENT`、`READY` 或下一切片。 |
 | 2026-08-27 | FR-41 | Web lint/typecheck/production build；独立源码 Vite 上 Agent 工作台定向 Playwright（1 passed，覆盖快速复制、用户消息到后续回复的跨选区复制、助手回复正常复制）；Web Docker 镜像重建与替换；HTTP、API readiness、Alembic head、任务状态唯一性与 `git diff --check` | PASS：用户消息气泡的悬浮操作区增加快速复制按钮并以短暂勾选反馈成功。浏览器原生 copy 如 anchor 位于用户消息正文且 range 跨到后续工作过程或回复，剪贴板被限制为该用户 event 的正文；若 range 完全在用户消息中则保留实际选区，助手回复和其他内容不会被该处理器拦截。未修改 OpenHands event、平台持久化、Runtime 或 FlowRun 边界。Web 已重新构建部署，返回 200，API readiness 通过；唯一 Alembic head 为 `0063_autonomous_defaults`，无 `CURRENT`、`READY` 或下一切片。 |
-| 2026-08-27 | FR-40 | 固定 OpenHands `1.42.0` Event Service、`switch_llm` 与 SDK streaming fallback 源码取证；OpenHands 适配器定向 pytest（62 passed）及 Ruff；Web lint/typecheck/production build；独立源码 Vite 上 Agent 工作台定向 Playwright（1 passed）；共享平台与 Web 镜像重建部署；Compose、HTTP、Runtime generation、原 Conversation/event identity、Alembic head、任务状态唯一性与 `git diff --check` | PASS：报错由会话从普通供应商切换到强制流式的 Codex OAuth 触发，根因是该历史 Conversation 首个 LLM 为 `stream=false`，Event Service 创建时未绑定 token callback；后续 `switch_llm(stream=true)` 因没有 callback 被 SDK 降级为非流式，Codex 端点因此拒绝请求。所有新顶层 Conversation 从首个供应商开始即使用正式 `stream=true`，后续供应商切换复用已绑定回调；FlowWeave 仍自行托管 OAuth 凭据，未伪装成 OpenHands subscription。Composer 在 IME composition 或 `keyCode=229` 时忽略 Enter，候选确认不再发送，组合结束后的独立 Enter 正常发送。部署后 API/Runtime Provider 健康、Web 返回 200，Agent Runtime 恢复为 generation 10，原会话与正式事件均按原 ID 读回。固定版本的 `switch_llm` 不持久化新 LLM 且不重建 token callback，因此未篡改旧 Conversation 的 OpenHands state；该修复适用于新建 Conversation，既有 `stream=false` 会话切换 Codex 需新建会话。唯一 Alembic head 为 `0063_autonomous_defaults`；无 `CURRENT`、`READY` 或下一切片。 |
+| 2026-08-27 | FR-40 | 固定 OpenHands `1.42.0` Event Service、`switch_llm` 与 SDK streaming fallback 源码取证；OpenHands 适配器定向 pytest（62 passed）及 Ruff；Web lint/typecheck/production build；独立源码 Vite 上 Agent 工作台定向 Playwright（1 passed）；共享平台与 Web 镜像重建部署；Compose、HTTP、Runtime generation、原 Conversation/event identity、Alembic head、任务状态唯一性与 `git diff --check` | PASS：报错由会话从普通供应商切换到强制流式的 Codex OAuth 触发，根因是该历史 Conversation 首个 LLM 为 `stream=false`，Event Service 创建时未绑定 token callback；后续 `switch_llm(stream=true)` 因没有 callback 被 SDK 降级为非流式，Codex 端点因此拒绝请求。所有新顶层 Conversation 从首个供应商开始即使用正式 `stream=true`，后续供应商切换复用已绑定回调；Talos 仍自行托管 OAuth 凭据，未伪装成 OpenHands subscription。Composer 在 IME composition 或 `keyCode=229` 时忽略 Enter，候选确认不再发送，组合结束后的独立 Enter 正常发送。部署后 API/Runtime Provider 健康、Web 返回 200，Agent Runtime 恢复为 generation 10，原会话与正式事件均按原 ID 读回。固定版本的 `switch_llm` 不持久化新 LLM 且不重建 token callback，因此未篡改旧 Conversation 的 OpenHands state；该修复适用于新建 Conversation，既有 `stream=false` 会话切换 Codex 需新建会话。唯一 Alembic head 为 `0063_autonomous_defaults`；无 `CURRENT`、`READY` 或下一切片。 |
 | 2026-08-27 | FR-39 | OpenHands 适配器定向 pytest（62 passed）；Web lint/typecheck/production build；独立源码 Vite 上 Agent 工作台定向 Playwright（1 passed）；迁移 head、任务状态唯一性、`git diff --check`；Compose 共享平台与 Web 重建部署、健康检查和真实 `/context` API | PASS：Composer 的模型设置改为轻量浮层；无正式当前上下文数据时不渲染占位，数据存在时显示环形图。适配器只从活跃 LLM `usage_id` 的正式 OpenHands bucket 读取 `per_turn_token/context_window`，不会把 condenser 的用量混入当前上下文。真实 `openai/gpt-5.6-luna` 会话恢复后返回 `used_tokens=6380`、`window_tokens=922000`，页面将显示 `6.4k / 922k`；922k 是供应商报告的真实窗口，不会伪造成 256k 或 1m。无缓存构建曾三次被 Debian 临时 502 阻断，随后使用同一锁定依赖的本地构建缓存成功生成新代码镜像并部署；API、Postgres、Runtime Provider、Worker 与 Web 健康，唯一 Alembic head 仍为 `0063_autonomous_defaults`。未修改 OpenHands、数据库迁移、持久化或 FlowRun/Runtime 边界。无 `CURRENT`、`READY` 或下一切片。 |
 | 2026-08-27 | FR-38 | Web lint/typecheck/production build；Asia/Shanghai 浏览器时区下使用 OpenHands 无时区 timestamp 的 Agent 工作台定向 Playwright（1 passed）；部署后真实故障会话页面、Compose 健康、运行镜像、Alembic head、任务状态唯一性与 `git diff --check` | PASS：OpenHands `1.42.0` 在 UTC Runtime 中生成的无时区 ISO-8601 timestamp 仅在耗时计算边界按 UTC 解释，显式 `Z`/offset 保持原语义；运行中耗时不再叠加浏览器 8 小时时区偏移，等待详情统一显示格式化时长。真实“你是谁”会话恢复为正式 user 到 error 的 `15分钟9秒`，OpenHands 五次重试后因供应商 `kiro-go行情号池` 的模型端点 `私有模型端点` 不可达而终止为 `LLMServiceUnavailableError`，期间没有产生隐藏分析或最终回复。Web 镜像已重建并重新部署，运行镜像为 `sha256:989d28e63a3a90bfd3f261491b394248a9b3f53dee674101eb3a24c4d9778080`；API、Postgres、Runtime Provider、Worker 与 Web 已恢复，健康检查通过。唯一 head 仍为 `0063_autonomous_defaults`；未修改 OpenHands、Runtime、数据库迁移或持久化边界。无 `CURRENT`、`READY` 或下一切片。 |
 | 2026-08-26 | FR-37 | OpenHands 全量适配器测试（61 passed）与定向时间戳投影回归（4 passed）；Ruff/Pyright；Web lint/typecheck/production build；隔离源码 Agent 工作台 Playwright（1 passed）；Alembic head、任务状态唯一性与 `git diff --check` | PASS：REST 与实时安全投影保留 OpenHands 正式 timestamp；每轮固定按用户消息、工作过程、最终回复或失败结果排列。运行中过程区展开、实时计时并承载可见 delta/Thought/工具/压缩/错误，正式 assistant Message 到达后只在过程区下方显示一次最终回复；完成轮次按正式 user 到 assistant/error 的墙钟时间自动折叠并显示耗时，直接回复不生成空白详情。唯一 head 仍为 `0063_autonomous_defaults`；未修改 OpenHands、数据库迁移、FlowRun 或 Runtime 边界。无 `CURRENT`、`READY` 或下一切片。 |
@@ -10869,9 +12184,9 @@ FlowWeave 本地累加后猜测压缩边界。
 | 2026-08-22 | FR-07 | 固定 OpenHands commit 的正式 pause route、Event Service 关闭/租约释放和默认 45 秒 lease 取证；受影响 Python 与迁移 `py_compile`；ORM metadata 导入；`alembic heads`；任务状态唯一性；`git diff --check` | PASS：新增持久 replacement lease 和唯一 N+1 目标，健康异常同事务冻结路由并投递 generation 级幂等任务；N+1 只做 Server health/source/package/capability 预热，旧 generation 先断开数据面、再调用正式 `POST /api/conversations/prepare-for-sandbox-pause`、最后停机并写入单调删除意图；异常停机等待默认 45 秒 lease takeover 窗口，原 conversation ID/正式事件身份 reload 探针通过后才 CAS 激活 N+1；旧 writer 未物理删除、空会话或身份漂移均不激活。Worker 重启复用同一 N+1，已提交激活的过期任务不会创建 N+2。静态 head 为 `0056_runtime_replacement`；未运行业务测试、迁移实跑、真实 Runtime/容器、故障恢复或 E2E 验证，统一留待 FR-12 |
 | 2026-08-22 | FR-08 | 受影响 Python `py_compile`；Compose 配置解析；`alembic heads`；任务状态唯一性；`git diff --check` | PASS：删除 Compose 顶层共享 Agent Server、共享 state volume、依赖关系和 `OPENHANDS_BASE_URL` fallback；OpenHands 适配器对缺失 FlowRun generation 路由 fail closed，创建 Conversation 必须携带已发布 Environment Runtime allocation；Runtime Provider 以显式绝对宿主机根目录配对只读校验根目录，不再 inspect source container；旧 Attempt/Conversation owner 无法进入新建 Agent Runtime 路径，临时验证/OAuth Runtime 的短期 OpenHands state 与 FlowRun 外置持久状态明确分离；新增静态架构守卫阻止上述分支回归。静态 head 仍为 `0056_runtime_replacement`；未运行业务测试、迁移实跑、真实 Runtime/容器、安全、恢复或 E2E 验证，统一留待 FR-12 |
 | 2026-08-22 | FR-09 | 受影响 Python 与迁移 `py_compile`；受影响模块导入；ORM metadata 导入；`alembic heads`；任务状态唯一性；`git diff --check` | PASS：活跃数据模型只保留 FlowRun Conversation locator 和不含 cursor 的独立 Runtime 审批审计；旧 `AgentConversation`/`AgentMessage`、AUTO/HUMAN_CREATED、平台状态机、消息/事件/cursor 与 Goal/Critic/Task/Condensation 投影整体转为只读归档，旧 Conversation worker task 停止恢复和派发；自动执行和人工提问均直接绑定或操作同一 FlowRun Runtime 中的 OpenHands 原生 conversation ID，Attempt 只保留该 ID 引用，不再持久化物理 Runtime 或 cursor；API 兼容路径读取的是实时 OpenHands 事件且不落库，审计仅保存 actor、digest 和长度等独立事实；新增静态架构守卫。静态 head 为 `0057_flow_run_conversations`；未运行数据库迁移、业务测试、OpenAPI、服务、真实 Runtime/容器、安全、恢复或 E2E 验证，统一留待 FR-12 |
-| 2026-08-22 | FR-10 | 固定 OpenHands commit 的 `StartConversationRequest`、Plugin discovery、resolved Plugin persistence 与 Memory loader 取证；`alembic heads`；任务状态唯一性；`git diff --check` | BLOCKED：固定 `1.42.0` 没有正式 ambient Plugin 禁用/allowlist 字段，且会无条件加载不进入 resolved identity 的用户/项目 Plugin；当前 FlowWeave 依赖构建时源码补丁和私有请求字段才能 fail closed，不能在“不修改 OpenHands、只用正式字段”的约束下同时删除旁路并保持 Snapshot 隔离。另确认冻结 Memory 的现有物化目录未挂入 FlowRun generation，也不匹配正式 loader 路径。保留现有安全降级，未运行测试、镜像、Runtime 或 create/smoke；唯一静态 head 为 `0057_flow_run_conversations`，无 `CURRENT`/`READY`，FR-11/FR-12 继续等待。解锁需上游正式契约或另行授权并冻结 OpenHands fork。 |
-| 2026-08-22 | FR-10 解锁与完成 | 固定 OpenHands Plugin/Memory loader 契约取证；受影响 Python `py_compile`；`alembic heads`；任务状态唯一性；`git diff --check` | PASS：用户明确允许 OpenHands 1.42.0 原生 HOME/项目 ambient Plugin 扫描，Snapshot 唯一性只约束 FlowWeave 显式绑定能力；删除了 OpenHands 源码补丁、私有 `load_ambient_plugins` 创建字段及 Runtime contract/Environment provenance 依赖，contract schema 升为 3 且新镜像要求无 source overlay。冻结 USER/PROJECT Memory 合并为 FlowRun capability 挂载中 digest-scoped 只读 bundle，每个工作目录仅暴露 OpenHands 正式 `<working_dir>/.openhands/memory/MEMORY.md` 入口，不再维护 Attempt/Conversation 私有 Memory mount 和清理状态机。唯一静态 head 为 `0057_flow_run_conversations`；未运行业务测试、镜像构建、Runtime 或 create/smoke，统一留待 FR-12。无 `CURRENT`/`BLOCKED`，仅 FR-11 为 `READY`。 |
-| 2026-08-22 | FR-11 | 受影响 Python `py_compile`；受影响 Web 文件定向 TypeScript 编译；`alembic heads`；旧会话路由、领域角色、cursor 和物理 Runtime 字段静态扫描；任务状态唯一性；`git diff --check` | PASS：公开 Conversation API 收口为 FlowRun/locator 嵌套路由，REST/WebSocket/Terminal 每次经 FlowWeave 校验 locator 并解析 active generation；Web 统一展示会话、提问、回复以及 `RECONNECTING/DEGRADED`，移除 AUTO/HUMAN_CREATED、平台消息/cursor 和物理容器信息。新增脱敏 Runtime 健康、generation 审计、CAS replacement 与保留策略入口；永久删除继续只走 FlowRun 生命周期。缺失新 Runtime Session 的历史 Run 明确只读归档并要求显式重跑，不兼容迁移旧数据。唯一静态 head 仍为 `0057_flow_run_conversations`；未运行业务测试、OpenAPI、完整 Web 构建、真实 Runtime、迁移实跑、安全、恢复或 E2E 验证，统一留待 FR-12。无 `CURRENT`/`BLOCKED`，仅 FR-12 为 `READY`。 |
+| 2026-08-22 | FR-10 | 固定 OpenHands commit 的 `StartConversationRequest`、Plugin discovery、resolved Plugin persistence 与 Memory loader 取证；`alembic heads`；任务状态唯一性；`git diff --check` | BLOCKED：固定 `1.42.0` 没有正式 ambient Plugin 禁用/allowlist 字段，且会无条件加载不进入 resolved identity 的用户/项目 Plugin；当前 Talos 依赖构建时源码补丁和私有请求字段才能 fail closed，不能在“不修改 OpenHands、只用正式字段”的约束下同时删除旁路并保持 Snapshot 隔离。另确认冻结 Memory 的现有物化目录未挂入 FlowRun generation，也不匹配正式 loader 路径。保留现有安全降级，未运行测试、镜像、Runtime 或 create/smoke；唯一静态 head 为 `0057_flow_run_conversations`，无 `CURRENT`/`READY`，FR-11/FR-12 继续等待。解锁需上游正式契约或另行授权并冻结 OpenHands fork。 |
+| 2026-08-22 | FR-10 解锁与完成 | 固定 OpenHands Plugin/Memory loader 契约取证；受影响 Python `py_compile`；`alembic heads`；任务状态唯一性；`git diff --check` | PASS：用户明确允许 OpenHands 1.42.0 原生 HOME/项目 ambient Plugin 扫描，Snapshot 唯一性只约束 Talos 显式绑定能力；删除了 OpenHands 源码补丁、私有 `load_ambient_plugins` 创建字段及 Runtime contract/Environment provenance 依赖，contract schema 升为 3 且新镜像要求无 source overlay。冻结 USER/PROJECT Memory 合并为 FlowRun capability 挂载中 digest-scoped 只读 bundle，每个工作目录仅暴露 OpenHands 正式 `<working_dir>/.openhands/memory/MEMORY.md` 入口，不再维护 Attempt/Conversation 私有 Memory mount 和清理状态机。唯一静态 head 为 `0057_flow_run_conversations`；未运行业务测试、镜像构建、Runtime 或 create/smoke，统一留待 FR-12。无 `CURRENT`/`BLOCKED`，仅 FR-11 为 `READY`。 |
+| 2026-08-22 | FR-11 | 受影响 Python `py_compile`；受影响 Web 文件定向 TypeScript 编译；`alembic heads`；旧会话路由、领域角色、cursor 和物理 Runtime 字段静态扫描；任务状态唯一性；`git diff --check` | PASS：公开 Conversation API 收口为 FlowRun/locator 嵌套路由，REST/WebSocket/Terminal 每次经 Talos 校验 locator 并解析 active generation；Web 统一展示会话、提问、回复以及 `RECONNECTING/DEGRADED`，移除 AUTO/HUMAN_CREATED、平台消息/cursor 和物理容器信息。新增脱敏 Runtime 健康、generation 审计、CAS replacement 与保留策略入口；永久删除继续只走 FlowRun 生命周期。缺失新 Runtime Session 的历史 Run 明确只读归档并要求显式重跑，不兼容迁移旧数据。唯一静态 head 仍为 `0057_flow_run_conversations`；未运行业务测试、OpenAPI、完整 Web 构建、真实 Runtime、迁移实跑、安全、恢复或 E2E 验证，统一留待 FR-12。无 `CURRENT`/`BLOCKED`，仅 FR-12 为 `READY`。 |
 | 2026-08-24 | FR-12 | Ruff format/lint；Pyright strict；平台全量 pytest、OpenAPI 与架构边界；Web ESLint/typecheck/build 与完整 Playwright；PostgreSQL 迁移矩阵；Compose 安全与平台最终镜像；固定 OpenHands provenance/contract/真实 smoke；Sandbox smoke；replacement、恢复、fencing、故障隔离及路径/Secret/删除保护 | PASS：252 个 Python 文件格式一致，Pyright `0 errors`，平台 `425 passed`，Web 7 个 E2E 场景全部通过；空库、当前库、`0005_execution` 与含历史 Snapshot 的 `0028_condensation_commands` downgrade/upgrade 均到唯一 head `0057_flow_run_conversations`；固定源码 commit `f09e03eac772290feeb51b7d7390ffaefeca1a09`、source archive SHA-256 `a33dfae9a55732cfb6ffe0b7d5cf02b557a041bc82629df5c61459400d35c832`、四包 `1.42.0`、无源码 overlay 的镜像契约通过，真实 confirmation、condenser、Task 子 Agent 以及 Python/JavaScript Sandbox smoke 通过；N→N+1 原 ID/event identity reload、45 秒 lease takeover、Worker 重启复用、旧 writer 拒绝、网络故障与 identity drift 降级及跨 FlowRun 隔离通过；自定义 Environment/digest、只读 capability、稳定 Secret Reference、路径/权限/租户边界与引用删除保护通过。重构状态为 `COMPLETE`，无 `CURRENT`、`READY` 或下一切片。 |
 | 2026-08-24 | FR-13 | 平台环境定向 pytest 与 OpenAPI 基线；Ruff/Pyright；Web lint/typecheck/build；定向 Playwright；Compose YAML；Alembic head；任务状态和 `git diff --check` | PASS：新建 Environment 仅接收名称和说明，多传 `base_image` 以 422 拒绝；平台 Setup 启动镜像可使用本地建造 tag，但在 Environment 创建时冻结实际内容 digest；公开 Environment 字典和 UI 不再展示该内部字段。31 个定向平台测试、1 个定向 E2E、Web 三项门禁及 Pyright `0 errors` 通过；唯一 Alembic head 仍为 `0057_flow_run_conversations`，无 `CURRENT` 或下一切片。 |
 | 2026-08-24 | FR-14 | Runtime Provider 与 Environment 定向 pytest；Ruff format/lint；Pyright strict；Compose YAML；实际镜像重建、Provider 替换和 Environment 创建；Alembic head；任务状态和 `git diff --check` | PASS：`resolve-base-image` 控制接口接受平台配置的本地 Setup 镜像 tag，并继续拒绝非法路径引用；64 个定向测试通过，Pyright `0 errors`；实际 Compose 中 `flowweave-openhands-runtime:1` 成功冻结内容 digest 并创建 Environment `f5f796ab-2f5f-4dd9-87fe-1634d1136141`；Runtime Provider 健康，唯一 Alembic head 仍为 `0057_flow_run_conversations`，无 `CURRENT` 或下一切片。 |
@@ -10899,7 +12214,7 @@ FlowWeave 本地累加后猜测压缩边界。
 | 2026-09-23 | FR-511 | 受影响 Python Ruff format/check、`py_compile`、无容器容量断言、由 `.env.example` 渲染的 Compose JSON 容量校验、`git diff --check` 与任务状态唯一性 | PASS（静态）：控制面稳态连接预算固定为 API 36 + stream-api 20 + Worker 10 = 66，并在 100 条上限中保留 20 条；API 每进程交互 Runtime 读取槽设为 3（合计 12）。校验器拒绝 overflow、超预算、预算不一致和 Runtime Provider 数据库凭据。pytest 目标文件因全局 Testcontainers fixture 缺少本机 Docker socket 而在断言前受阻，未计为通过；未连接数据库、未修改远端 Compose／环境、未发布或重启服务。 |
 | 2026-09-23 | FR-512 | Web TypeScript typecheck、受影响文件 ESLint、定向 Playwright（1 passed）、`git diff --check` 与任务状态唯一性 | PASS：删除确认后，在 DELETE 响应尚未返回时立即从本地列表投影移除目标；若目标正在展示，则先导航到同一可见列表中的下一项（末项时回退上一项），不再出现“新会话”空页。删除失败会恢复列表缓存、置顶和未读投影；成功后才清理本地草稿。未修改 API、数据库、OpenHands、Runtime Provider、Docker 或远端环境。 |
 | 2026-09-23 | FR-513 | 受影响 Python Ruff format/check、`py_compile`；无容器 MockTransport 分类回归；Web TypeScript typecheck、受影响 ESLint、production build；Alembic head、`git diff --check` 与任务状态唯一性 | PASS（静态／隔离回归）：模型列表探测将订阅／计划到期、余额或额度耗尽映射为固定 entitlement 错误码；认证拒绝、超时等也各自拥有安全说明。MockTransport 断言上游账号文本不会进入 DomainError。数据库型 `tests/test_api.py` 定向 pytest 在 collection 前因本机 Docker socket 缺失、Testcontainers PostgreSQL 无法创建而阻断，未记为通过；同一新增断言在无容器隔离运行中通过。Web typecheck、ESLint 和 production build 通过（仅既有 chunk-size 警告）。无迁移、OpenHands、Runtime Provider、Docker 或远端部署变更。 |
-| 2026-09-23 | FR-514 | OpenHands 定向 Ruff、`py_compile`、LLM retry 单元测试、Agent Server session frame 测试；FlowWeave 平台定向 Ruff／`py_compile`／pytest；Web TypeScript typecheck、受影响 ESLint、production build；本地源码归档 fetch/digest 校验；`git diff --check` 与任务状态唯一性 | PASS（本地隔离）：OpenHands retry listener 与最终 `5/5` frame 测试通过，session retry frame 非持久化测试通过；FlowWeave 只转发合法结构化 retry frame，前端按会话 binding 隔离并将终态错误收敛为可展开状态行。使用仓库内固定源码包，避免未推送 commit 的 codeload 404；未运行 Docker、数据库迁移、真实 Runtime、远端部署或 E2E。 |
+| 2026-09-23 | FR-514 | OpenHands 定向 Ruff、`py_compile`、LLM retry 单元测试、Agent Server session frame 测试；Talos 平台定向 Ruff／`py_compile`／pytest；Web TypeScript typecheck、受影响 ESLint、production build；本地源码归档 fetch/digest 校验；`git diff --check` 与任务状态唯一性 | PASS（本地隔离）：OpenHands retry listener 与最终 `5/5` frame 测试通过，session retry frame 非持久化测试通过；Talos 只转发合法结构化 retry frame，前端按会话 binding 隔离并将终态错误收敛为可展开状态行。使用仓库内固定源码包，避免未推送 commit 的 codeload 404；未运行 Docker、数据库迁移、真实 Runtime、远端部署或 E2E。 |
 | 2026-09-25 | FR-515 | Web TypeScript typecheck、受影响文件 ESLint、源码 Vite 上 Agent Workspace 定向 Playwright（1 passed）、`git diff --check` 与任务状态唯一性 | PASS：Activity 列表中的单击预览现在与工作区列表正式打开一致，会立即清除该 binding 既有的未读投影；因此运行中会话不会因历史未读而在当前用户已查看时继续显示蓝点。定向浏览器回归覆盖手动标未读后进入 Activity 并单击预览，断言未读标记消失且已读状态写回。未修改 API、数据库、OpenHands、Runtime Provider、Docker 或远端环境。 |
 
 ### FR-527 Admin Runtime 观测与 Agent Workspace 受控恢复 — DONE
@@ -11106,11 +12421,11 @@ FR-542 完成：两类宿主的 hydration 仅读取 OpenHands 最新正式事件
 
 FR-543 完成：固定 OpenHands `baseline` 新增 commit `6334a2b34afd66d29d8d53099e5f13248dcb46d9`。ConversationService 现在拥有并向每个生产 EventService 注入四条有界 executor lane：既有同步 run、正式交互、低优先级搜索／统计／目录扫描、以及单线程 lease 文件 I/O。EventService 与 ConversationService 的生产路径不再调用 loop 默认 executor：正式 send／pause／确认／插件／模型／关闭走交互 lane，事件搜索、计数、精确 current-View Context、自动标题和目录状态扫描走后台 lane，lease claim／renew／release 走独立 lease lane。单个耗时搜索或统计不再消耗 Agent 控制／交互或 lease 容量。新的不可变源码归档为 `infra/openhands/vendor/openhands-source-6334a2b34afd66d29d8d53099e5f13248dcb46d9.tar.gz`，SHA-256 `0670dd513e481ab982c5a577ec0362fed442b7988ea13a4d05ffc17c8a5f2f98`；source lock、provenance、Docker build identity、contract 预期和平台 Runtime 身份已原子切换。
 
-验收：baseline 受影响 Python `py_compile`、Ruff format/check、默认 executor 调用与 executor 注入的 AST 断言、`git diff --check`；归档 SHA-256 与 source lock/provenance 一致性、临时本地 URL 的 `fetch_source.py` 四包安全解包验证、FlowWeave 受影响 Python 语法/Ruff check 通过。按本轮要求未运行数据库、镜像构建、Runtime、完整构建或 E2E；不修改 schema 或远端环境。下一切片为 FR-544。
+验收：baseline 受影响 Python `py_compile`、Ruff format/check、默认 executor 调用与 executor 注入的 AST 断言、`git diff --check`；归档 SHA-256 与 source lock/provenance 一致性、临时本地 URL 的 `fetch_source.py` 四包安全解包验证、Talos 受影响 Python 语法/Ruff check 通过。按本轮要求未运行数据库、镜像构建、Runtime、完整构建或 E2E；不修改 schema 或远端环境。下一切片为 FR-544。
 
 FR-544 完成：固定 OpenHands `baseline` 新增 commit `0c00fba533425a55b36abeb56818d22260b6ce63`。空闲回收在短暂 exclusive lifecycle 段内仅筛选并从 live registry 原子摘除候选，同时取得各候选自己的 conversation lock；实际 `EventService.close()`／lease 释放与 Runtime drain 在全局 gate 之外执行。相同会话的重载继续等待其自身锁，避免旧 Runtime 尚未关闭时与新 Runtime／lease 并存；其他会话的加载、关闭和控制不再因单个卡住的 close 被全局阻塞。回收前仍把最新 stored metadata、凭据绑定和持久事件身份保留在 catalog，close 返回后才释放会话锁。新增并发回归模拟一个 close 挂起，并证明另一个 conversation 仍能进入生命周期。新的不可变源码归档为 `infra/openhands/vendor/openhands-source-0c00fba533425a55b36abeb56818d22260b6ce63.tar.gz`，SHA-256 `8d8ede85dcf5b5a8eb7fe4daa68d416ac6c06eabe705cb03c7b91a62591b627f`；source lock、provenance、Docker build identity、contract 预期和平台 Runtime 身份已同步切换。
 
-验收：baseline 受影响 Python `py_compile`、Ruff format/check、定向 idle eviction 并发 pytest（1 passed）、`git diff --check`；归档 SHA-256 与 source lock/provenance 一致性、临时本地 URL 的 `fetch_source.py` 四包安全解包验证、FlowWeave 受影响 Python 语法/Ruff check 通过。按本轮要求未运行数据库、镜像构建、Runtime、完整构建或 E2E；不修改 schema 或远端环境。下一切片为 FR-545。
+验收：baseline 受影响 Python `py_compile`、Ruff format/check、定向 idle eviction 并发 pytest（1 passed）、`git diff --check`；归档 SHA-256 与 source lock/provenance 一致性、临时本地 URL 的 `fetch_source.py` 四包安全解包验证、Talos 受影响 Python 语法/Ruff check 通过。按本轮要求未运行数据库、镜像构建、Runtime、完整构建或 E2E；不修改 schema 或远端环境。下一切片为 FR-545。
 
 FR-545A 完成：低优先级原生 EventLog 搜索新增四层硬预算：每 conversation 最多 8 个 native search page、100 个 native match；每 Agent Workspace 搜索最多检查 100 个授权 conversation binding、收集 200 个总 hit。每页仍在正式 hydration 读取活跃时让出，单页沿用 2 秒 timeout；预算超出以稳定 `RUNTIME_BACKGROUND_SEARCH_BUDGET_EXHAUSTED` 或 `AGENT_CONVERSATION_SEARCH_BUDGET_EXHAUSTED` 失败，不持久化部分 hit 或把截断扫描伪装为完整成功。Worker 保持先提交 RUNNING 状态并在扫描期间不保留 SQL row lock／事务。
 
@@ -11120,9 +12435,9 @@ FR-545B1 完成：Agent Workspace 搜索状态接口新增稳定 keyset `cursor`
 
 验收：搜索结果 cursor／状态条件／路由分页参数和浏览器加载更多的静态契约、OpenHands adapter 搜索预算 pytest（3 passed）、受影响 Python `py_compile`、Ruff format/check、`git diff --check`、唯一 `CURRENT` 状态及 staged diff 复核通过。Web TypeScript typecheck 未运行：`apps/web` 未安装依赖，`tsc` 不在 PATH；未安装依赖。按本轮要求未运行数据库、Runtime、完整构建或 E2E；不修改 schema、OpenHands 或远端环境。下一切片为 FR-545B2。
 
-FR-545B2 完成：OpenHands baseline 新增只读 `/api/conversations/activity` 目录页，仅投影 native conversation ID、正式 execution status 与由正式非状态事件维护的 `updated_at`；该路径不加载 EventLog、不获取 live Conversation FIFO state lock。FlowWeave Runtime adapter 用有界分页一次读取该目录，统一规范化 UUID，并将 Agent Workspace 与 FlowRun 节点会话活动轮询改为只消费该 snapshot。`possibly_stuck` 依据该 native formal-event activity timestamp 的既有 60 秒阈值判断；`error`/`stuck` 仍写入 SYSTEM unread。活动轮询不再对每个 running binding 调用 `read_active_events()`。新 baseline `3517f8e597d3d75a8da68a43ba7b0cc50257167d` 与归档 SHA-256 `1aa308d7b895de329848336916d50a79a770a8e43e6dc77f82a04eea38c628bc` 已冻结至 source lock、provenance、Dockerfile、契约探针和平台域常量。
+FR-545B2 完成：OpenHands baseline 新增只读 `/api/conversations/activity` 目录页，仅投影 native conversation ID、正式 execution status 与由正式非状态事件维护的 `updated_at`；该路径不加载 EventLog、不获取 live Conversation FIFO state lock。Talos Runtime adapter 用有界分页一次读取该目录，统一规范化 UUID，并将 Agent Workspace 与 FlowRun 节点会话活动轮询改为只消费该 snapshot。`possibly_stuck` 依据该 native formal-event activity timestamp 的既有 60 秒阈值判断；`error`/`stuck` 仍写入 SYSTEM unread。活动轮询不再对每个 running binding 调用 `read_active_events()`。新 baseline `3517f8e597d3d75a8da68a43ba7b0cc50257167d` 与归档 SHA-256 `1aa308d7b895de329848336916d50a79a770a8e43e6dc77f82a04eea38c628bc` 已冻结至 source lock、provenance、Dockerfile、契约探针和平台域常量。
 
-验收：OpenHands 新活动目录 service/router 定向 pytest 各 1 passed；受影响 OpenHands 与 FlowWeave Python 文件通过 `py_compile`、Ruff check/format 和 `git diff --check`；源码归档以本地 file URL 通过 `fetch_source.py` digest 与四包结构验证。平台定向 pytest 在收集阶段因本机缺少 `psycopg` 被阻断，未安装依赖；完整 `contract_check.py` 在本地可运行至镜像安装 provenance 断言，但本地 venv 不具备 Runtime 镜像的 `/opt/openhands-source` direct URL metadata，未将其记为镜像契约通过。下一可执行切片为 FR-546。
+验收：OpenHands 新活动目录 service/router 定向 pytest 各 1 passed；受影响 OpenHands 与 Talos Python 文件通过 `py_compile`、Ruff check/format 和 `git diff --check`；源码归档以本地 file URL 通过 `fetch_source.py` digest 与四包结构验证。平台定向 pytest 在收集阶段因本机缺少 `psycopg` 被阻断，未安装依赖；完整 `contract_check.py` 在本地可运行至镜像安装 provenance 断言，但本地 venv 不具备 Runtime 镜像的 `/opt/openhands-source` direct URL metadata，未将其记为镜像契约通过。下一可执行切片为 FR-546。
 
 FR-546 完成：将 `GENERATE_AGENT_CONVERSATION_TITLE`、`SEARCH_AGENT_CONVERSATIONS`、`BUILD_CAPABILITY_DEPENDENCIES` 与 `RESOLVE_PLUGIN_SOURCE` 从流程 delivery task 集合拆入 auxiliary task 集合。Worker 进程为该集合独立分配默认一个线程的 executor、受同一容量约束的 slot 和独立 SQLAlchemy 同步连接池；API 进程不分配该额外数据库预算。worker 并发达到四个槽位时，Runtime control、Runtime poll、流程 delivery 和 auxiliary/maintenance 各保留一个 lane；更高并发下 auxiliary 仍保持独立，避免模型标题、native 搜索、package registry 或 Docker dependency builder 阻塞推进／恢复任务。两槽、三槽部署保留既有兼容分区但仍覆盖全部 task 类型。
 
@@ -11304,7 +12619,7 @@ OpenHands adapter 现为 context、activity 和 pending-confirmation 增加每 R
 
 完成：将 `contracts/openapi-v1.json` 更新至当前 251 条路径的应用生成契约，覆盖新增的可恢复工作区／会话附件上传、草稿附件清理、临时侧栏会话、Agent Runtime replacement 和逐步节点草稿／启动等公共接口。CLI 发布版本升至 `0.6.0`，新增 Agent Runtime replacement、临时侧栏创建／读取／关闭和 FlowRun 逐步草稿保存／启动快捷命令；replacement、侧栏首条消息及草稿启动强制调用方提供 `Idempotency-Key`，草稿保存保持乐观锁请求体且不创建 Attempt。可恢复分片上传继续经通用 JSON／multipart 入口，并在顶层 Skill、Agent Workspace Skill、FlowRun 工作台 Skill 与 CLI README 中明确创建、读取状态、按响应分片上传、完成／明确取消的边界。同步记录了新接口不会授权绕过用户确认、平台返回的身份或 Runtime 生命周期。
 
-验收：CLI `npm test` 为 `14 passed`，`npm run lint`（`node --check`）和 `npm pack --dry-run` 通过；应用工厂生成 OpenAPI 与更新的 `contracts/openapi-v1.json` 完全相同（251 paths）；12 个 FlowWeave Skill frontmatter 校验与 `uv run alembic heads`（唯一 `0138_admin_resource_cleanup_operations`）通过；`git diff --check` 通过。`tests/contract/test_contracts.py` 已尝试但本机没有 Docker socket，Testcontainers PostgreSQL fixture 在测试断言前失败，故未记为通过；用不依赖数据库的应用工厂比较替代验证 OpenAPI 基线。无迁移实跑、Runtime 镜像、远端或生产操作。当前无已定义的下一切片。
+验收：CLI `npm test` 为 `14 passed`，`npm run lint`（`node --check`）和 `npm pack --dry-run` 通过；应用工厂生成 OpenAPI 与更新的 `contracts/openapi-v1.json` 完全相同（251 paths）；12 个 Talos Skill frontmatter 校验与 `uv run alembic heads`（唯一 `0138_admin_resource_cleanup_operations`）通过；`git diff --check` 通过。`tests/contract/test_contracts.py` 已尝试但本机没有 Docker socket，Testcontainers PostgreSQL fixture 在测试断言前失败，故未记为通过；用不依赖数据库的应用工厂比较替代验证 OpenAPI 基线。无迁移实跑、Runtime 镜像、远端或生产操作。当前无已定义的下一切片。
 
 ### FR-557 Admin 内部通道可解释视图 — DONE
 
@@ -11344,7 +12659,7 @@ OpenHands adapter 现为 context、activity 和 pending-confirmation 增加每 R
 
 完成：OpenHands `baseline` commit `d3a9a1f99b144d8799df170c1e1ee9ca0bf4b19d` 新增服务配置 `max_concurrent_reads`，默认 8、合法范围 1–32；配置文件与 `OH_MAX_CONCURRENT_READS` 环境覆盖经正式服务工厂进入独立读取池，deferred init 保留启动配置，不新增会话参数或 REST 字段。所有 live／reload／persisted reader 继续使用服务拥有的同一读取池。平台每 worker 的 2 槽准入与数据库预算不变；背景／控制／生命周期／运行／租约容量不变。新增镜像内行为探针在两个后台线程阻塞时确认八个正式读取线程可同时执行，第九个等待实际 completion；同时检查正式事件路由仍使用读取池，避免仅凭四包版本误判扩展已生效。不可变归档 `infra/openhands/vendor/openhands-source-d3a9a1f99b144d8799df170c1e1ee9ca0bf4b19d.tar.gz` SHA-256 为 `7d2acc7d0191a7d69367f081d74f57c8a42a802c39feb19016c622f86e430ea3`，source lock、provenance、Dockerfile、探针预期、平台身份与来源架构断言同步冻结。
 
-验收：配置／deferred init／真实服务并发与隔离 pytest `43 passed`，真实 FastAPI HTTP 单用户回归 `1 passed`；后者同时阻塞 2 个 Context 和 7 个正式事件读取，仍可读取第 8 个事件、会话详情和健康探针。恢复旧两线程实现时，live／reloaded 的八并发回归均按预期失败（2 failed、2 passed）；取消读取不提前释放实际线程的回归通过。安全解包不可变归档后，确认四包源码版本 1.49.5、实际导入归档源码并重跑相同 43 项与 HTTP 回归均通过；镜像行为探针的独立函数在归档源码上通过，未将其记为实际镜像验收。平台 Runtime 合同 pytest `11 passed`；两个不依赖数据库的来源架构函数直接调用通过，lock／provenance／归档 SHA／平台／探针身份一致。受影响 Native Ruff／format／Pyright（0 errors）、FlowWeave Ruff／format／编译、唯一 Alembic head `0138_admin_resource_cleanup_operations`、git diff --check 与 staged diff 复核通过；contract_check.py 的既有 E402 import-layout 诊断未处理，忽略 E402 后其余 lint 通过。未构建实际 Runtime 镜像、未实跑迁移、未做线上负载、远端部署或 replacement；未声称页面已恢复。下一可执行切片为 FR-561。
+验收：配置／deferred init／真实服务并发与隔离 pytest `43 passed`，真实 FastAPI HTTP 单用户回归 `1 passed`；后者同时阻塞 2 个 Context 和 7 个正式事件读取，仍可读取第 8 个事件、会话详情和健康探针。恢复旧两线程实现时，live／reloaded 的八并发回归均按预期失败（2 failed、2 passed）；取消读取不提前释放实际线程的回归通过。安全解包不可变归档后，确认四包源码版本 1.49.5、实际导入归档源码并重跑相同 43 项与 HTTP 回归均通过；镜像行为探针的独立函数在归档源码上通过，未将其记为实际镜像验收。平台 Runtime 合同 pytest `11 passed`；两个不依赖数据库的来源架构函数直接调用通过，lock／provenance／归档 SHA／平台／探针身份一致。受影响 Native Ruff／format／Pyright（0 errors）、Talos Ruff／format／编译、唯一 Alembic head `0138_admin_resource_cleanup_operations`、git diff --check 与 staged diff 复核通过；contract_check.py 的既有 E402 import-layout 诊断未处理，忽略 E402 后其余 lint 通过。未构建实际 Runtime 镜像、未实跑迁移、未做线上负载、远端部署或 replacement；未声称页面已恢复。下一可执行切片为 FR-561。
 
 ### FR-561 正式事件读取总预算与占槽取证 — DONE
 
@@ -11752,7 +13067,7 @@ Conversation HTTP 调用点通过 `runtime_for_flow_run_protocol_profile(session
 
 ### OpenHands 1.54 上游基线采用（2026-10-15）
 
-以下切片采用已经合并 upstream `main` 至 `f0206428306db687ac9c8d833ece4fb82b015eba` 的 FlowWeave
+以下切片采用已经合并 upstream `main` 至 `f0206428306db687ac9c8d833ece4fb82b015eba` 的 Talos
 `baseline` commit `ae178d86f4e0e268cf31f8f9c5deda892f4ebf12`。既有 `OH_FW_V1`、已发布
 Environment Version、Runtime Session 和 Generation 必须继续按其冻结契约运行；所有新行为以附加的
 `OH_FW_V2` 及受版本冻结的 Environment Version 显式选择，不能通过“最新 Runtime”或 source commit
@@ -11771,7 +13086,7 @@ source lock、provenance、Runtime Docker 构建输入、依赖锁、contract id
 domain identity、依赖锁和静态断言互相一致；受影响 Python/JSON/Docker/lock 文件可解析、`git diff
 --check` 及唯一切片状态核对通过。实际镜像 contract、数据库迁移、Runtime 或 E2E 留待后续验收切片。
 
-完成：从 FlowWeave `baseline` merge commit `ae178d86f4e0e268cf31f8f9c5deda892f4ebf12` 以固定 prefix
+完成：从 Talos `baseline` merge commit `ae178d86f4e0e268cf31f8f9c5deda892f4ebf12` 以固定 prefix
 归档得到 `infra/openhands/vendor/openhands-source-ae178d86f4e0e268cf31f8f9c5deda892f4ebf12.tar.gz`，SHA-256
 为 `cb6e47a264d2704c0ab56b89277a6665de25050e9d4bc113a0237f8918fc99d3`。source lock、provenance、Docker
 build identity、四包 1.54.0 依赖锁、共享 domain identity、smoke、plugin report 与架构断言均改为此固定
@@ -11812,7 +13127,7 @@ public-facade 边界断言共 8 项失败，均不涉及此次 profile 变更，
 依赖：FR-586。
 
 范围：将上游 run-slot admission 的 HTTP 429 接入 V2 投递协议。若正式用户事件已经保存而仅 `/run`
-被拒绝，FlowWeave 只能保留确认的 event/cursor/renderKey 并重试原生 `/run`，绝不重新 append 相同用户
+被拒绝，Talos 只能保留确认的 event/cursor/renderKey 并重试原生 `/run`，绝不重新 append 相同用户
 消息或创建第二个气泡；未确认写入维持现有失败/恢复语义。
 
 完成：FlowRun 的 `RuntimeHandle` 现在从已冻结的 Runtime Session profile 携带协议身份；仅
@@ -11832,11 +13147,11 @@ public-facade 边界断言共 8 项失败，均不涉及此次 profile 变更，
 依赖：FR-586。
 
 范围：复用上游 OAuth metadata discovery、刷新与可恢复 MCP 建连行为，但将刷新后的授权状态通过
-FlowWeave OAuth 授权记录、Secret Reference、版本/Runtime/MCP server URL 校验及审计工作流持久化。
-禁止将上游 webhook 写回或 Runtime 内部存储作为 FlowWeave 授权、Secret 或审计事实源。
+Talos OAuth 授权记录、Secret Reference、版本/Runtime/MCP server URL 校验及审计工作流持久化。
+禁止将上游 webhook 写回或 Runtime 内部存储作为 Talos 授权、Secret 或审计事实源。
 
 完成：固定 Runtime contract 现在显式验证上游在 token refresh 前执行 protected-resource／authorization
-server metadata discovery，同时保留上游 webhook 机制仅作为被识别的上游行为；FlowWeave 未配置或暴露
+server metadata discovery，同时保留上游 webhook 机制仅作为被识别的上游行为；Talos 未配置或暴露
 `/mcp-oauth-state` 写回入口。平台继续只消费正式 MCP probe／OAuth job 返回的 state，并在加密写入
 Secret Reference 前以 CAS 再校验 capability version、Environment version、冻结 MCP server URL 的
 SHA-256 指纹和实际 Runtime resource 指纹。创建、刷新、首次授权和撤销审计均记录这些非敏感目标身份及
@@ -11880,7 +13195,7 @@ E2E 或部署。
 通过 V2 adapter 和 contract probe 传递并验证停滞流可终止；活动态、watchdog 和恢复投影只读取正式
 OpenHands 状态/事件，不能以浏览器计时器伪造终态。
 
-完成：新增不可变 `RuntimeLLMTimeoutPolicy`，将 FlowWeave 的 native hard timeout 固定为 `120s`、
+完成：新增不可变 `RuntimeLLMTimeoutPolicy`，将 Talos 的 native hard timeout 固定为 `120s`、
 stream idle timeout 固定为 `30s`。FlowRun 只有显式 `OH_FW_V2` 才把该策略传给 primary LLM、
 fallback profile、LLM summarizing condenser 与原生 `switch_llm`；V1 继续仅保留其既有 `timeout=120`
 请求形状，不发送新增的 `stream_idle_timeout` 字段。Agent Workspace 使用其既有的受管 Agent Spec
@@ -11910,13 +13225,13 @@ pytest 通过。未构建实际 Runtime image，未执行数据库迁移、完�
 依赖：FR-586。
 
 范围：在 V2 Runtime 验收中覆盖每个 terminal 的独立 tmux socket、跨进程创建锁、owner PID 清理与
-generation 交接，防止并发 Agent Server 清理存活 sibling 或旧 terminal 句柄串线。不得改变 FlowWeave
+generation 交接，防止并发 Agent Server 清理存活 sibling 或旧 terminal 句柄串线。不得改变 Talos
 的 Runtime Provider 所有权、持久工作区或 Conversation identity。
 
 完成：固定 Runtime contract 现在分别验证 OpenHands 为每个 terminal 创建
 `openhands-<uuid>` 独立 socket、在 socket 创建与 owner PID 发布期间持有跨进程 lock、以及 Agent Server
 启动清理仅回收 owner PID 已消失的隔离 socket；legacy socket 仍可清理，非 OpenHands socket 不被接管。
-contract 同时锁定 Agent Server 默认的 per-process `TMUX_TMPDIR` 创建路径。FlowWeave 的受管 Runtime
+contract 同时锁定 Agent Server 默认的 per-process `TMUX_TMPDIR` 创建路径。Talos 的受管 Runtime
 命令继续仅挂载每个容器自身的 `/tmp` tmpfs，且不注入共享 `TMUX_TMPDIR`，因此不会把不同 Runtime
 generation 的 tmux socket 放进同一宿主目录。
 
@@ -11926,7 +13241,7 @@ protocol profile。V2 交接因此保持 V2 Handle 与其原生 timeout policy�
 fence 与 identity probe，未改变所有权或创建替代 Conversation。
 
 验收：锁定源码 `baseline` commit
-`ae178d86f4e0e268cf31f8f9c5deda892f4ebf12` 的 tmux isolation contract probe 通过；FlowWeave
+`ae178d86f4e0e268cf31f8f9c5deda892f4ebf12` 的 tmux isolation contract probe 通过；Talos
 replacement V2 Handle profile/policy 传播的无 Docker probe 通过。受影响 Python Ruff check/format、
 `py_compile` 与 `git diff --check` 通过。上游两项真实 tmux sibling／creation-lock 回归在本机因没有
 `tmux` 可执行文件失败；平台定向 replacement 与 sandbox pytest 在 session 级 PostgreSQL Testcontainers
@@ -11938,14 +13253,14 @@ replacement V2 Handle profile/policy 传播的无 Docker probe 通过。受影�
 依赖：FR-586。
 
 范围：冻结子 Agent 对父 Conversation MCP servers 的精确继承，并允许上游定义的 conversation-local
-工具不触发越权判定；将 FlowWeave Agent Definition/Task 的允许能力集与 V2 实际请求做差异验证，未
+工具不触发越权判定；将 Talos Agent Definition/Task 的允许能力集与 V2 实际请求做差异验证，未
 冻结 MCP 不得自行进入子 Agent。
 
 完成：新增只读的 `RuntimeSubagentPolicy`，只有显式 `OH_FW_V2` 的 FlowRun Environment 才冻结该策略。
 V2 适配器只向 OpenHands 正式 delegation tools（`task_tool_set`、`workflow_tool_set`、`workflow`）传入
 `sub_agent_scope={"tools": true}`，限制 child 可使用的 tool set 必须属于 parent；V1 请求形状保持不变。
 初始 parent request 的 `mcp_config` 必须与该 Agent Spec 冻结的 MCP servers 精确相等，MCP 名称为空、重复、
-请求漂移或 delegation scope 被改写时均 fail closed。FlowWeave 不向 Agent Definition 写入私有 child MCP
+请求漂移或 delegation scope 被改写时均 fail closed。Talos 不向 Agent Definition 写入私有 child MCP
 字段，也不重算原生 child 配置：固定 OpenHands `TaskManager` 原生以 resolved parent MCP config 和同一
 MCP provider 建立／恢复子 Conversation，并明确忽略 child 自带 MCP config；上游声明为
 conversation-local 的 `TaskTrackerTool` 因而不会被误判为 parent 外部能力。
@@ -12014,7 +13329,7 @@ Testcontainers PostgreSQL 通过 empty→head、head→`0005_execution`→head�
 Python/JavaScript sandbox 均 PASS。Agent Workspace allocation/replacement 定向 pytest `3 passed`，`git diff --check`
 通过。
 
-浏览器全量 `pnpm --filter @flowweave/web e2e` 实际运行结果为 `102 passed, 29 failed, 1 skipped`（43.7 分钟），
+浏览器全量 `pnpm --filter @talos/web e2e` 实际运行结果为 `102 passed, 29 failed, 1 skipped`（43.7 分钟），
 不能记为全绿。会话 hydration、正式 event 认领、断流/前后台恢复、Runtime readiness、FlowRun node-session
 等 FR-594 直接路径通过；失败集中在 account-switch、capability/node/model pagination、terminal-environment
 product flow 和部分 Agent Workbench UI。多项失败为未认证 API request 或顶栏入口缺失；同时工作树存在用户未提交的
@@ -12041,7 +13356,7 @@ SHA-256 后，从该归档构建 Runtime 与 Platform 的 `linux/amd64` 镜像�
 四项服务健康/运行，运行容器镜像均为发布 commit 的 `linux/amd64` 镜像。Provider 重启前后既有 Runtime 的
 资源身份与原生 Conversation ID 集合保持一致，且两个既有 Agent Server 的 `/ready` 均通过。API 与 stream-api
 内部 health/readiness 通过；公网 `/flowweave/`、实际静态资源和 Agent 深层路由均返回 200，带前缀的 API
-路由正确到达 FlowWeave 认证边界（401），FastGPT 根登录页返回 200。FR-594 的全量浏览器结果仍为
+路由正确到达 Talos 认证边界（401），FastGPT 根登录页返回 200。FR-594 的全量浏览器结果仍为
 `102 passed, 29 failed, 1 skipped`，本次发布不将其记为全绿。所有本轮切片均已独立提交并完成部署，无
 `CURRENT` 或下一待执行切片。
 
@@ -12078,7 +13393,7 @@ pytest `15 passed`、受影响 Python Ruff check/format、`py_compile`、逐步�
 
 完成：`@flowweave-ai/cli` 升级至 `0.7.0`。新增 Agent Workspace 会话管理读取/批量删除、置顶列表与 `agent pin|unpin`，以及 FlowRun 节点会话 `run pin|unpin`；批量删除仍要求调用方逐个提供 binding ID。`capability download <capability-id> --output <zip>` 下载服务端冻结的 Skill ZIP，拒绝覆盖既有本地文件。临时侧栏会话请求不再传已移除的模型字段，模型配置继承主会话；页面 Skill 同步为 source binding、可选正式 event 和可选选区的跨会话引用契约。OpenAPI 基线从当前应用工厂重新生成，由 251 条路径更新至 261 条，纳入会话管理、两类置顶、Skill package 下载和现有 LDAP 管理路由。
 
-验收：CLI `npm test` 为 `15 passed`，`npm run lint` 与 `npm pack --dry-run` 通过；12 个仓库 FlowWeave Skill frontmatter、OpenAPI 261 路径/新增 schema 静态断言和 `git diff --check` 通过。平台 `tests/contract/test_contracts.py` 已尝试，但全部 4 项在 Testcontainers PostgreSQL fixture 初始化时因本机 Docker socket 不可用而未进入断言，未记为通过；改以当前应用工厂直接生成的 OpenAPI 与静态路径/schema 断言验证该快照。未运行数据库迁移、Runtime 镜像、E2E 或远端部署；无 `CURRENT` 或下一待执行切片。
+验收：CLI `npm test` 为 `15 passed`，`npm run lint` 与 `npm pack --dry-run` 通过；12 个仓库 Talos Skill frontmatter、OpenAPI 261 路径/新增 schema 静态断言和 `git diff --check` 通过。平台 `tests/contract/test_contracts.py` 已尝试，但全部 4 项在 Testcontainers PostgreSQL fixture 初始化时因本机 Docker socket 不可用而未进入断言，未记为通过；改以当前应用工厂直接生成的 OpenAPI 与静态路径/schema 断言验证该快照。未运行数据库迁移、Runtime 镜像、E2E 或远端部署；无 `CURRENT` 或下一待执行切片。
 
 
 ### FR-598 会话工作台遗留回归修复 — DONE
@@ -12623,7 +13938,7 @@ Web typecheck、定向 ESLint、production build、定向 Ruff、新模块 Pyrig
 
 ### FR-624 平台账户目录与资料驱动的 Git 默认身份 — DONE
 
-依赖：FR-623 DONE。用户目录合并 LDAP 与数据库非 LDAP 账户，新增一级虚拟“FlowWeave 平台”
+依赖：FR-623 DONE。用户目录合并 LDAP 与数据库非 LDAP 账户，新增一级虚拟“Talos 平台”
 目录；本地账户可由超级管理员编辑姓名、邮箱，既有角色、密码和访问权限保持不变，内置
 超级管理员显示默认允许且不提供权限开关。目录在 local 认证模式或 LDAP 暂不可用时仍可
 管理平台账户；LDAP 目录同步同时更新已开通账户的姓名、邮箱，确保与目录展示一致。
@@ -12786,7 +14101,7 @@ FR-630 发布补记（2026-10-22）：用户明确授权部署后，以已提交
 公网健康／readiness、前缀静态资源、Agent 深层路由及宿主登录入口均返回 200。
 
 使用正式浏览器代理读取问题会话对应的实际容器服务，并在真实 Chromium 的 opaque
-iframe 中加载；页面成功显示 FlowWeave 登录界面，31 项预览响应带 CORS 头，未发生
+iframe 中加载；页面成功显示 Talos 登录界面，31 项预览响应带 CORS 头，未发生
 浏览器脚本异常，模块／样式资源正常。该临时前端自身的认证 GET 接口仍返回 500，
 属于后续登录的独立服务问题，没有将其记为认证成功。全新公网浏览器上下文的深层路由
 正常显示登录页，API 请求保留 /flowweave 前缀。platform／web 的 remote-release-finish
@@ -12819,7 +14134,7 @@ build、Ruff、传输模块 Pyright、Python AST、git diff --check、唯一 Ale
 0157_background_task_aggregate_type_length 与 CURRENT 唯一性通过。Provider 严格
 Pyright 的四个未访问路由函数诊断与 HEAD 隔离源码一致，没有新增诊断。
 
-本地同一 FlowWeave Vite 页面与正式 API／内容改写链路的 Chromium 对比，使用本机
+本地同一 Talos Vite 页面与正式 API／内容改写链路的 Chromium 对比，使用本机
 Python 子进程代替 Docker exec（未连接生产或 Docker daemon）；旧逐请求启动／双线程
 与新四线程池均读取实时资源。预热后连续三次旧页面显示为 1355／1353／1351ms，新为
 303／307／313ms，中位数从 1353ms 降到 307ms，约减少 77%。旧方案每次约 36 个
@@ -16572,7 +17887,7 @@ recreate Web；服务器Compose/env哈希及其余47个既有容器镜像和启�
 
 公网入口及Agent深层路由HTML与运行镜像逐字一致，两项入口资源和三项匹配
 历史版本列表标记的JS/CSS资源SHA-256一致；两个前缀API鉴权边界为401。
-远端全新Chromium实际渲染FlowWeave登录、Agent深层路由与根登录页通过，
+远端全新Chromium实际渲染Talos登录、Agent深层路由与根登录页通过，
 Network确认只使用部署前缀下的auth/me请求，根路径API请求为0。认证后版本
 管理交互使用本地受控模拟数据的17项定向回归验收；未对真实历史版本执行
 新建草稿或删除。历史认证清单未记录的限制保持明确展示，不能声称已完成
@@ -17938,6 +19253,55 @@ SDK `baseline` 提交 `89dd0d1b0c9bccdee8bbae4eb710500d12115455`：`ask_user` �
 
 未完成项：尚未用真实模型端到端验证“只答部分问题后模型回应并重新提问”；`tests/architecture` 既有 11 项失败与发布前一致。
 
+### OPS-BL1586 tmux 空闲回收与 baseline c281b6b00 同步 — DONE（已部署 c56b4127）
+
+SDK `baseline` 提交 `c281b6b0088fa4c33a4e9707f5b1ac5b8e0a06c5`，归档 SHA-256
+`788cfb7e0b149330faf8b02e56d6555160b4e86375ebca1462d22a972d1d3a3b`。agent-server 新增
+`Config.tmux_idle_ttl_seconds`（默认 24h，可设 null 关闭）与 `_reap_idle_tmux_sessions` 后台循环：
+仅回收本进程拥有的 socket 上空闲超过 TTL 的 tmux 会话，兄弟 agent-server 的会话不受影响。
+容器内真实 tmux 验证：ttl=3600 不杀新会话、ttl=1 杀掉、sibling 会话保留。
+
+平台配置：`api` mem_limit 2.5GiB，`runtime-provider` 6GiB，`AGENT_WORKSPACE_RUNTIME_MEMORY=6g`
+（既有沙盒容器仍为 4GiB，下次重建生效）。`admin-metrics` 新增飞书告警（连续 3 次采样超 90% 阈值推送，
+回落才重发），并修复 `_docker_byte_size` 无法解析 `StorageOpt.size: "4g"` 导致 Runtime 用量采样恒为空的问题。
+
+门禁：原生会话 100+，无运行态（running／starting／executing／stopping 均无）；`runtime-replace` 前
+Runtime 为 ACTIVE。新容器 `fw-sbx-agent-84c5eb98-b2f53e61…` digest `sha256:37f0c2e9…`，
+`/server_info.build_git_sha=c281b6b00…`，四包 1.58.2，历史会话数量与状态分布不变，
+`conversations/{id}` 为 200（0.2s）。替换后 Runtime 状态 ACTIVE。
+
+未完成项：`api` 内存长期贴近上限的问题未根治（仅提高上限）；会话空闲 TTL 仍为默认 20 分钟；
+`services/platform/tests/test_sandbox_controller.py` 有 4 项在改动前即失败的既有用例。
+
 ### OPS-BL1585 ask_user 先处理已答问题再重问与 baseline 805bb3fe0 同步 — DONE（已部署 7c1e7604）
 
 SDK `baseline` 提交 `805bb3fe0a57cdc3e383e26019fa216a6892e608`，归档 SHA-256 `eaf4322c182d2ea80202840b43834cb72697371e479eca91aaf03dc458adb208`。线上试验（`89dd0d1b0`）发现模型在用户只答一题后立即重新调用 `ask_user`，没有先做已答问题对应的实际工作；描述改为：先依据已答内容完成实际工作并汇报，再仅对未答问题重问。Web：提问卡片出现导致会话容器变矮时，跟随最新内容的会话保持贴底，不被卡片遮挡。已随合并提交 `7c1e76046f5bc99e36951feb48145b9e2eb72b4b` 发布（含远程 origin 的 `1ee81f3b` 与另一会话的 Git 分支功能）：Runtime 镜像 `flowweave-openhands-runtime:1` = `bl-805bb3fe`（sha256:7ed73c05…），platform/web 镜像带 revision 标签，migration 退出码 0，runtime-provider/api/stream-api healthy，`runtime-replace` 后 `/server_info.build_git_sha=805bb3fe…`，公网 `/flowweave/`、`/agent`、`/agent/schedules` 均 200；发布前备份了 Agent 工作区 state。回退锚点：`rollback-89dd0d1b-pre` 标签。
+
+
+#### ENV-PUBLISH-01 Windows 开发栈发布与原环境恢复验收
+
+2026-12-19 00:41（UTC+8）。通过受管 Windows／WSL 只读预检，在服务器固定提交
+05bede98 上隔离实施并发布 6e5b2b21、f93efe9c、be013154、aa3cee54；未混入开发分支
+响应空间后续代码。受保护 Compose 更新 runtime-provider、api、stream-api、worker，
+最终四项 revision 为 aa3cee548f2e3d5739c1fd5ef4aba68227d39e41，三项 health 均 healthy、
+Worker running；数据库 head 保持 0219，无迁移或独立 Agent Runtime replacement。
+
+原 response_space_exclusive v1（44905b2c-d037-4325-bccf-e649b1d823e4）通过原 Setup
+Session 重新入队，同一版本 READY，原发布任务 SUCCEEDED／attempts=1；00:37:53 领取、
+00:38:05 完成，约 12 秒。manifest recovered=true，复用既有 5.56GB 镜像，digest 为
+sha256:ff0d3454c86c3b629132ae9fdbc22e9659effb8cab115296ae8174465cdc08e1。
+四包均为 1.58.2，source_commit／source_ref 均为 c281b6b0088fa4c33a4e9707f5b1ac5b8e0a06c5，
+归档 SHA-256 为 788cfb7e0b149330faf8b02e56d6555160b4e86375ebca1462d22a972d1d3a3b，
+完整契约探针通过。以该不可变镜像在无网络、无业务卷的临时容器启动真实 agent-server，
+/ready 返回 200；临时容器回收。最终 Provider 显式清空继承 entrypoint，保证此冻结镜像
+及历史镜像使用平台正式命令启动；后续新发布 commit 同时清空临时 ENTRYPOINT／CMD。
+
+发布前保留服务日志、平台回滚镜像和权限 600 的环境 HOME 压缩备份；实际认证卷与备份
+167 个普通文件逐文件哈希比较，变化／缺失均为 0，没有读取或输出凭据正文。原配置容器
+在恢复前未重建，成功后按原生命周期清理计算容器，环境认证卷保留。原 Agent Workspace
+容器 ID、image digest、StartedAt 均保持。没有要求用户重新认证或重建配置环境。
+
+最后追加启动入口回归后 33 项定向用例通过（含三项 HOME／启动命令测试），另四项发布
+流程和十项 Worker 测试此前通过；source lock 同步、定向 Ruff、Pyright 和 diff 检查通过。
+本机数据库集成夹具未运行，完整 E2E 未运行；实际发布、原认证文件完整性、契约及原生启动
+已在服务器验收。没有自动开始其他业务切片。

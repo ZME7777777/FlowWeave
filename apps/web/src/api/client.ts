@@ -1,7 +1,7 @@
 import { writableAgentPreset, writableGates } from '../utils/agentPresetWrite';
 import type { MarketSources, MarketSkillSearch, MarketSkill, CapabilityPackageFiles, CapabilityPackageFile, CapabilityPackageComparison, CapabilityPackageFileDiff, CapabilityAssetType, CapabilityDirectoryPage, CapabilityCollectionSort, CapabilitySort, RepositoryPage } from '../types';
 import type {
-  AuthUser, LdapDirectory, LdapUser, PlatformUser,
+  AuthUser, LdapDirectory, LdapUser, ModelCapability, PlatformUser,
   AgentProfileVersion, ArtifactInput, ArtifactVersion, ArtifactVersionPage, RuntimeArtifactAuditPage, CapabilityAsset, CapabilityImportResult, FlowDefinition, FlowRun, FlowRunAutomaticRecord, FlowRunAutomaticRecordUpdate, FlowRunAutomaticRecordWrite, FlowRunConversation, FlowRunRuntimeOverview, FlowRunRuntimeResource, FlowRunSummary, FlowWrite, MessageAttachmentInput, OpenHandsConversationEventBatch, McpSource, SkillSource, SkillVersionComparison,
   BlockedNodeDelete, BulkDeleteResult, CapabilityBulkDeleteResult, CodexDeviceAuthorization, CodexOAuthStatus, GateRemediationResult, ModelProtocol, ModelProvider, ModelProviderDiscoveryWrite, ModelProviderUsage, ModelProviderWrite, NodeAsset, NodeAssetWrite, NodeAttempt, FlowRunAutomaticRecordSummary, ProviderBulkDeleteResult,
   AgentAttachment, AgentConversation, AgentConversationAnnotation, AgentConversationContext, AgentConversationHead, AgentConversationInputReadiness, AgentConversationReference, AgentConversationSchedule, AgentConversationScheduleOccurrence, AgentPendingConfirmation, AgentWorkDirectory, AgentWorkDirectoryList, AgentWorkspace, AgentWorkspaceCapability, AgentWorkspaceDetails, AgentWorkspaceMcpReadiness, AgentWorkspaceReference, AgentWorkspaceRuntime, AutomaticRecordConfigDocument, CapabilityCollection, CapabilityCollectionWrite, Case, ContextBundleManifest, MarketplaceCatalog, NodeDirectory, NodeRun, OpenHandsConversationEvent, PluginSourceResolution, RunEvent, RuntimeConfirmationBatch, TerminalEnvironment, TerminalEnvironmentWrite, EnvironmentSetupSession, GatePolicy, WebsiteCredential, WebsiteCredentialWrite, FlowRunSchedule, FlowRunScheduleOccurrencePage, FlowRunScheduleWrite, FlowRunScheduleTemplate, FlowRunStepwiseRecord, FlowRunStepwiseRecordWrite, StepwiseNodeDraft, StepwiseRecordConfigDocument, StepwiseRuntimePortsWrite,
@@ -17,7 +17,7 @@ const ROOT = '/api/v1';
 const INTERACTIVE_REQUEST_TIMEOUT_MS = 15_000;
 export type AgentGitIdentity = { author: string; email: string; configured: boolean };
 const absoluteApiUrl = (path: string) => new URL(`${API_BASE}${ROOT}${path}`, window.location.origin);
-const notifyAuthenticationRequired = () => window.dispatchEvent(new Event('flowweave:auth-required'));
+const notifyAuthenticationRequired = () => window.dispatchEvent(new Event('talos:auth-required'));
 export const randomId = () => {
   if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
   const bytes = new Uint8Array(16);
@@ -53,7 +53,7 @@ async function responseError(response: Response): Promise<ApiError> {
     ENVIRONMENT_VERSION_IN_USE: '该环境版本仍被运行引用，暂时不能删除。',
     ENVIRONMENT_RUNTIME_INCOMPATIBLE: '该终端镜像缺少完整的冻结构建证据，无法安全启动运行。',
     RESOURCE_NOT_FOUND: '请求的资源不存在或已被删除，请刷新页面后重试。',
-    VERSION_CONFLICT: '数据已被其他操作修改，请刷新页面后重试。',
+    VERSION_CONFLICT: '该供应商版本已更新。请保留当前编辑内容并重试保存；若仍失败，请重新打开编辑窗口。',
     DATA_CONFLICT: '提交的数据与现有记录冲突，请检查是否存在重名或重复关联。',
     INVALID_COMMAND: '提交的数据不符合要求，请检查必填项和输入格式。',
     FLOW_GRAPH_INVALID: '流程配置无效，请检查节点、连线、端口映射和门禁设置。',
@@ -71,6 +71,7 @@ async function responseError(response: Response): Promise<ApiError> {
     MODEL_PROVIDER_CONNECTION_FAILED: '无法连接模型服务。请检查服务地址、网络和网关状态后重试。',
     MODEL_PROVIDER_UPSTREAM_UNAVAILABLE: '模型服务或其上游网关暂时不可用，请稍后重试。',
     MODEL_PROVIDER_RESPONSE_INVALID: '模型服务返回的模型列表无法识别。请检查该服务是否兼容 OpenAI 模型列表接口。',
+    MODEL_PROVIDER_MODEL_IN_USE: '该模型仍被 FlowRun 节点会话或自动运行引用。请先在对应运行记录中调整模型配置，再停用或移除。',
     EXECUTOR_UNAVAILABLE: '执行服务暂时不可用，请稍后重试。',
     AGENT_RUN_CAPACITY_EXCEEDED: '消息已保存，但 Agent 暂无可用运行容量。请点击继续，仅重试启动运行。',
     REQUEST_FAILED: '请求处理失败，请稍后重试。',
@@ -102,7 +103,7 @@ const ATTACHMENT_CHUNK_SIZE = 256 * 1024;
 type ResumableUpload = { upload_id: string; chunk_size: number; uploaded_parts: number[] };
 
 const resumableUploadSessions = new Map<string, ResumableUpload>();
-const resumableUploadStorageKey = (key: string) => `flowweave:attachment-upload:${key}`;
+const resumableUploadStorageKey = (key: string) => `talos:attachment-upload:${key}`;
 
 function savedResumableUpload(key: string): ResumableUpload | undefined {
   try {
@@ -186,9 +187,9 @@ async function uploadFormData<T = AgentAttachment>(createPath: string, operation
   for (let partNumber = 0, offset = 0; offset < file.size; partNumber += 1, offset += chunkSize) {
     if (completed.has(partNumber)) continue;
     const chunk = file.slice(offset, Math.min(offset + chunkSize, file.size));
-    await uploadAttachmentPartWithRetry(`${API_BASE}${ROOT}${operationPath.replace(/\/?$/, '')}/${encodeURIComponent(upload.upload_id)}/parts/${partNumber}${bindingQuery}`, chunk, file.name, offset, file.size, onProgress);
+    await uploadAttachmentPartWithRetry(`${API_BASE}${ROOT}${operationPath}/${encodeURIComponent(upload.upload_id)}/parts/${partNumber}${bindingQuery}`, chunk, file.name, offset, file.size, onProgress);
   }
-  const complete = await fetch(`${API_BASE}${ROOT}${operationPath.replace(/\/?$/, '')}/${encodeURIComponent(upload.upload_id)}/complete${bindingQuery}`, { method: 'POST', credentials: 'include' }).catch(() => { throw new ApiError('无法上传附件，请检查网络后重试。', 'NETWORK_ERROR', {}, 0); });
+  const complete = await fetch(`${API_BASE}${ROOT}${operationPath}/${encodeURIComponent(upload.upload_id)}/complete${bindingQuery}`, { method: 'POST', credentials: 'include' }).catch(() => { throw new ApiError('无法上传附件，请检查网络后重试。', 'NETWORK_ERROR', {}, 0); });
   if (!complete.ok) throw await responseError(complete);
   resumableUploadSessions.delete(sessionKey);
   saveResumableUpload(sessionKey, undefined);
@@ -316,6 +317,30 @@ const automaticNodePlansWrite = (nodePlans: FlowRunAutomaticRecordUpdate['node_p
 const attachmentReferences = (attachments: AgentAttachment[]) => attachments.map(({ path, image_data_url, filename, mime_type, byte_size }) =>
   image_data_url ? { path, image_data_url, filename, mime_type, byte_size } : { path, filename, mime_type, byte_size },
 );
+
+async function messageAttachmentReferences(attachments: AgentAttachment[], fileUrl: (path: string) => string) {
+  return Promise.all(attachmentReferences(attachments).map(async attachment => {
+    if (attachment.image_data_url || !attachment.mime_type.startsWith('image/')) return attachment;
+    // Draft and queue recovery retain only the authorized upload reference.
+    // Recover the image from the same host-scoped file route used for preview.
+    try {
+      const response = await fetch(fileUrl(attachment.path), { credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(45_000) });
+      if (response.status === 401) notifyAuthenticationRequired();
+      if (!response.ok) throw new Error('Attachment unavailable');
+      const file = await response.blob();
+      if (file.size !== attachment.byte_size || file.size === 0) throw new Error('Attachment size changed');
+      const image_data_url = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Image unavailable'));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(new Blob([file], { type: attachment.mime_type }));
+      });
+      return { ...attachment, image_data_url };
+    } catch {
+      throw new ApiError(`无法读取图片附件「${attachment.filename}」，请重新上传后发送。`, 'AGENT_ATTACHMENT_INVALID', {}, 422);
+    }
+  }));
+}
 const workspaceReferencePayload = (references: AgentWorkspaceReference[]) => references.map(({ path, kind, display_name, selection }) => ({ path, kind, display_name, ...(selection ? { selection } : {}) }));
 /** Reference text is display-only state. The API resolves the selected native
  * event again so a browser cannot substitute different material for an ID. */
@@ -328,9 +353,29 @@ const conversationReferencePayload = (references: AgentConversationReference[]) 
   };
 });
 export interface CaseCopyReport { copied: Array<{ item: string; reason: string }>; skipped: Array<{ item: string; reason: string }> }
-export interface CaseBundle { format: 'flowweave.case-bundle'; version: 1; exported_at?: string; cases: Array<Record<string, unknown>> }
+export interface CaseBundle { format: 'talos.case-bundle' | 'flowweave.case-bundle'; version: 1; exported_at?: string; cases: Array<Record<string, unknown>> }
 
 export const api = {
+  responseListenerBot: () => request<{ configured: boolean; app_id: string; secret_configured: boolean; enabled: boolean; row_version: number; can_manage: boolean }>('/response-spaces/listener-bot'),
+  saveResponseListenerBot: (value: { app_id: string; app_secret?: string; enabled: boolean; expected_row_version: number }) => request<{ configured: boolean; app_id: string; secret_configured: boolean; enabled: boolean; row_version: number; can_manage: boolean }>('/response-spaces/listener-bot', { method: 'PUT', body: JSON.stringify(value) }),
+  responseSessionLocator: (spaceId: string, bindingId: string) => request<{ space_id: string; binding_id: string; workspace_id: string; work_directory_id: string; role: string }>(`/response-spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(bindingId)}`),
+  responseAgentWorkspace: (signal?: AbortSignal) => request<AgentWorkspace>('/response-spaces/agent-workspace', { signal }),
+  responseSpaces: () => request<Array<{ id: string; name: string; status: 'ACTIVE' | 'PAUSED' | 'ARCHIVED'; row_version: number }>>('/response-spaces'),
+  responseSpace: (id: string) => request<{ id: string; name: string; status: 'ACTIVE' | 'PAUSED' | 'ARCHIVED'; row_version: number }>(`/response-spaces/${encodeURIComponent(id)}`),
+  createResponseSpace: (name: string) => request<{ id: string; name: string; status: string; row_version: number }>('/response-spaces', json('POST', { name })),
+  updateResponseSpace: (id: string, payload: { name: string; expected_row_version: number; status: 'ACTIVE' | 'PAUSED' | 'ARCHIVED' }) => request<{ id: string; name: string; status: 'ACTIVE' | 'PAUSED' | 'ARCHIVED'; row_version: number }>(`/response-spaces/${encodeURIComponent(id)}`, json('PUT', payload)),
+  responseTriggers: (spaceId: string) => request<Array<{ id: string; name: string; feishu_chat_id: string; bot_webhook_secret_ref: string | null; message_pattern: string; enabled: boolean; rule_version: number }>>(`/response-spaces/${encodeURIComponent(spaceId)}/triggers`),
+  createResponseWebhookSecret: (spaceId: string, value: string) => request<{ id: string; configured: boolean; row_version: number }>(`/response-spaces/${encodeURIComponent(spaceId)}/webhook-secrets`, json('POST', { value })),
+  createResponseTrigger: (spaceId: string, payload: { name: string; feishu_chat_id: string; bot_webhook_secret_ref: string | null; message_pattern: string }) => request<Record<string, unknown>>(`/response-spaces/${encodeURIComponent(spaceId)}/triggers`, json('POST', payload)),
+  updateResponseTrigger: (spaceId: string, triggerId: string, payload: { name: string; feishu_chat_id: string; bot_webhook_secret_ref: string | null; message_pattern: string }) => request<Record<string, unknown>>(`/response-spaces/${encodeURIComponent(spaceId)}/triggers/${encodeURIComponent(triggerId)}`, json('PUT', payload)),
+  setResponseTriggerEnabled: (spaceId: string, triggerId: string, enabled: boolean) => request<Record<string, unknown>>(`/response-spaces/${encodeURIComponent(spaceId)}/triggers/${encodeURIComponent(triggerId)}/enabled`, json('PATCH', { enabled })),
+  responseIssues: (spaceId: string) => request<{ items: Array<Record<string, unknown>>; next_after_number: number | null }>(`/response-spaces/${encodeURIComponent(spaceId)}/issues`),
+  responseEvents: (spaceId: string, state?: string) => request<{ items: Array<Record<string, unknown>>; next_cursor: string | null }>(`/response-spaces/${encodeURIComponent(spaceId)}/events${state ? `?state=${encodeURIComponent(state)}` : ''}`),
+  responseOriginalEvent: (spaceId: string, eventId: string) => request<Record<string, unknown>>(`/response-spaces/${encodeURIComponent(spaceId)}/events/${encodeURIComponent(eventId)}/original`),
+  responseIssueEvents: (spaceId: string, issueId: string, offset = 0) => request<{ items: Array<Record<string, unknown>>; next_offset: number | null; total: number }>(`/response-spaces/${encodeURIComponent(spaceId)}/issues/${encodeURIComponent(issueId)}/events?offset=${offset}`),
+  responseTriageSessions: (spaceId: string) => request<{ items: Array<Record<string, unknown>>; next_offset: number | null }>(`/response-spaces/${encodeURIComponent(spaceId)}/triage-sessions`),
+  responseFeishuConnection: (spaceId: string) => request<{ configured: boolean; id?: string; app_id?: string; enabled?: boolean; row_version?: number; callback_path?: string; verification_configured?: boolean; encrypt_key_configured?: boolean }>(`/response-spaces/${encodeURIComponent(spaceId)}/feishu-connection`),
+  saveResponseFeishuConnection: (spaceId: string, payload: { app_id: string; verification_token?: string; encrypt_key?: string; enabled: boolean; expected_row_version: number }) => request<{ configured: boolean; id: string; app_id: string; enabled: boolean; row_version: number; callback_path: string; verification_configured: boolean; encrypt_key_configured: boolean }>(`/response-spaces/${encodeURIComponent(spaceId)}/feishu-connection`, json('PUT', payload)),
   authMe: () => request<AuthUser>('/auth/me'),
   currentUserProfile: () => request<{ display_name: string | null; email: string | null }>('/auth/profile'),
   login: (username: string, password: string) =>
@@ -364,6 +409,9 @@ export const api = {
   agentWorkspaceRuntime: (id: string) => request<AgentWorkspaceRuntime>(`/agent-workspaces/${encodeURIComponent(id)}/runtime`),
   agentGitIdentity: (id: string) => request<AgentGitIdentity>(`/agent-workspaces/${encodeURIComponent(id)}/settings/git`),
   synchronizeAgentGitIdentity: (id: string) => request<AgentGitIdentity>(`/agent-workspaces/${encodeURIComponent(id)}/settings/git/synchronize`, json('POST')),
+  agentGitCredentialBindings: (id: string) => request<import('../types').AgentWorkspaceGitCredentialBinding[]>(`/agent-workspaces/${encodeURIComponent(id)}/settings/git/credentials`),
+  replaceAgentGitCredentialBindings: (id: string, bindings: Array<{ repository_url: string; token: string }>) =>
+    request<import('../types').AgentWorkspaceGitCredentialBinding[]>(`/agent-workspaces/${encodeURIComponent(id)}/settings/git/credentials`, json('PUT', { bindings })),
   agentWorkDirectories: (id: string, includeArchived = false) =>
     request<AgentWorkDirectoryList>(`/agent-workspaces/${encodeURIComponent(id)}/work-directories${includeArchived ? '?include_archived=true' : ''}`),
   createAgentWorkDirectory: (id: string, display_name: string, selected_paths: string[]) =>
@@ -440,11 +488,12 @@ export const api = {
     if (options.workDirectoryId) query.set('work_directory_id', options.workDirectoryId);
     return request<import('../types').WorkspaceGitCommitDetails>(`/agent-workspaces/${encodeURIComponent(id)}/workspace/git/commit?${query}`);
   },
-  agentWorkspaceGitDiff: (id: string, repositoryPath: string, commit: string, path: string, options: { bindingId?: string; workDirectoryId?: string } = {}) => {
+  agentWorkspaceGitDiff: (id: string, repositoryPath: string, commit: string, path: string, options: { bindingId?: string; workDirectoryId?: string; cursor?: string; signal?: AbortSignal } = {}) => {
     const query = new URLSearchParams({ repository_path: repositoryPath, commit, path });
     if (options.bindingId) query.set('binding_id', options.bindingId);
     if (options.workDirectoryId) query.set('work_directory_id', options.workDirectoryId);
-    return request<import('../types').WorkspaceGitFileDiff>(`/agent-workspaces/${encodeURIComponent(id)}/workspace/git/diff?${query}`);
+    if (options.cursor) query.set('cursor', options.cursor);
+    return request<import('../types').WorkspaceGitFileDiff>(`/agent-workspaces/${encodeURIComponent(id)}/workspace/git/diff?${query}`, { signal: options.signal });
   },
   agentWorkspaceFilePreview: async (id: string, path: string, options: { bindingId?: string; workDirectoryId?: string; draftAttachmentOwnerId?: string; includeHidden?: boolean } = {}, offset = 0, signal?: AbortSignal) => {
     const query = new URLSearchParams({ path });
@@ -503,7 +552,7 @@ export const api = {
   },
   deleteManagedAgentConversations: (workspaceId: string, binding_ids: string[], workDirectoryId?: string) => {
     const query = workDirectoryId ? `?work_directory_id=${encodeURIComponent(workDirectoryId)}` : '';
-    return request<import('../types').AgentConversationManagementDeleteResult>(`/agent-workspaces/${encodeURIComponent(workspaceId)}/conversation-management/delete${query}`, json('POST', { binding_ids }, crypto.randomUUID()));
+    return request<import('../types').AgentConversationManagementDeleteResult>(`/agent-workspaces/${encodeURIComponent(workspaceId)}/conversation-management/delete${query}`, json('POST', { binding_ids }, randomId()));
   },
   agentConversationDeletionJobs: (workspaceId: string, signal?: AbortSignal) =>
     request<{ items: import('../types').AgentConversationDeletionJob[] }>(`/agent-workspaces/${encodeURIComponent(workspaceId)}/conversation-management/deletion-jobs`, { signal }),
@@ -538,6 +587,32 @@ export const api = {
     if (workDirectoryId) query.set('work_directory_id', workDirectoryId);
     return request<import('../types').AgentConversationPage>(`/agent-workspaces/${encodeURIComponent(workspaceId)}/conversations?${query}`);
   },
+  personalAssistantConversations: () =>
+    request<import('../types').AgentConversationPage>('/personal-assistant/session-conversations'),
+  personalAssistantWorkspace: (signal?: AbortSignal) =>
+    request<AgentWorkspace>('/personal-assistant/workspace', { signal, timeoutMs: INTERACTIVE_REQUEST_TIMEOUT_MS }),
+  createPersonalAssistantConversation: (body: { title?: string; model_provider_id?: string }, idempotencyKey: string) =>
+    request<AgentConversation>('/personal-assistant/conversations', json('POST', body, idempotencyKey)),
+  personalAssistantConversationGroups: () =>
+    request<{ groups: Array<{ date: string; conversations: Array<{ id: string; display_title: string | null; lifecycle: string; unread: boolean; unread_origin: 'MANUAL' | 'SYSTEM' | null; origin: 'USER' | 'PROACTIVE'; conversation_kind: 'STANDARD' | 'DAILY_FOCUS'; created_at: string; last_message_at: string | null }> }> }>('/personal-assistant/conversations'),
+  personalAssistantProfile: () => request<import('../types').PersonalAssistantProfile>('/personal-assistant/profile'),
+  updatePersonalAssistantProfile: (body: Partial<import('../types').PersonalAssistantProfile>) =>
+    request<import('../types').PersonalAssistantProfile>('/personal-assistant/profile', json('PUT', body)),
+  backfillPersonalAssistantEvents: () =>
+    request<{ queued: number }>('/personal-assistant/events/historical-backfill', json('POST')),
+  personalAssistantMemories: (params: { query?: string; state?: 'valid' | 'invalidated'; fact_type?: 'world' | 'experience' | 'observation'; semantic?: boolean }) => {
+    const query = new URLSearchParams();
+    if (params.query) query.set('query', params.query);
+    if (params.state) query.set('state', params.state);
+    if (params.fact_type) query.set('fact_type', params.fact_type);
+    if (params.semantic) query.set('semantic', 'true');
+    return request<import('../types').PersonalAssistantMemoryPage>(`/personal-assistant/memories${query.size ? `?${query}` : ''}`);
+  },
+  attachPersonalAssistantConversation: (bindingId: string) =>
+    request<AgentConversation>(
+      `/personal-assistant/conversations/${encodeURIComponent(bindingId)}/attach`,
+      json('POST', {}),
+    ),
   pinnedAgentConversations: (workspaceId: string) =>
     request<import('../types').AgentConversation[]>(`/agent-workspaces/${encodeURIComponent(workspaceId)}/pinned-conversations`),
   sendAgentChildMessage: (parentId: string, childId: string, submissionId: string, content: string, attachments: AgentAttachment[] = [], references: AgentConversationReference[] = [], workspaceReferences: AgentWorkspaceReference[] = [], annotations: AgentConversationAnnotation[] = []) =>
@@ -595,20 +670,20 @@ export const api = {
     return request<import('../types').AgentConversationActivity>(`/agent-workspaces/${encodeURIComponent(workspaceId)}/conversation-activity${query}`);
   },
   startAgentConversationSearch: (workspaceId: string, query: string, workDirectoryIds?: string[], includeRoot = true) =>
-    request<import('../types').AgentConversationSearch>(`/agent-workspaces/${encodeURIComponent(workspaceId)}/conversation-searches`, json('POST', { query, work_directory_ids: workDirectoryIds, include_root: includeRoot })),
+    request<import('../types').AgentConversationSearch>(`/agent-workspaces/${encodeURIComponent(workspaceId)}/conversation-searches`, { ...json('POST', { query, work_directory_ids: workDirectoryIds, include_root: includeRoot }), timeoutMs: INTERACTIVE_REQUEST_TIMEOUT_MS }),
   agentConversationSearch: (workspaceId: string, searchId: string, cursor?: string) => {
     const query = new URLSearchParams({ limit: '20' });
     if (cursor) query.set('cursor', cursor);
-    return request<import('../types').AgentConversationSearch>(`/agent-workspaces/${encodeURIComponent(workspaceId)}/conversation-searches/${encodeURIComponent(searchId)}?${query}`);
+    return request<import('../types').AgentConversationSearch>(`/agent-workspaces/${encodeURIComponent(workspaceId)}/conversation-searches/${encodeURIComponent(searchId)}?${query}`, { timeoutMs: INTERACTIVE_REQUEST_TIMEOUT_MS });
   },
   addAgentConversationCapability: (workspaceId: string, bindingId: string, capability_version_id: string) =>
     request<AgentConversation>(`/agent-workspaces/${encodeURIComponent(workspaceId)}/conversations/${encodeURIComponent(bindingId)}/capabilities`, json('POST', { capability_version_id })),
   registerAgentConversationCapabilities: (workspaceId: string, bindingId: string, capability_version_ids: string[]) =>
     request<import('../types').AgentConversationCapabilityRegistration>(`/agent-workspaces/${encodeURIComponent(workspaceId)}/conversations/${encodeURIComponent(bindingId)}/capabilities/batch`, json('POST', { capability_version_ids })),
-  bootstrapAgentConversation: (workspaceId: string, conversation_id: string, model_provider_id: string, model_name: string, reasoning_effort: string | null, content: string, attachments: AgentAttachment[] = [], references: AgentConversationReference[] = [], workspace_references: AgentWorkspaceReference[] = [], work_directory_id?: string, capability_version_ids?: string[], credential_ids?: string[], idempotencyKey = conversation_id, annotations: AgentConversationAnnotation[] = [], goal_objective?: string) =>
-    request<{ conversation: AgentConversation; accepted: boolean; cursor?: string | null; event_id?: string | null }>(`/agent-workspaces/${encodeURIComponent(workspaceId)}/conversations`, json('POST', { conversation_id, model_provider_id, model_name, reasoning_effort, content, attachments: attachmentReferences(attachments), references: conversationReferencePayload(references), workspace_references: workspaceReferencePayload(workspace_references), work_directory_id, capability_version_ids, credential_ids, annotations, goal_objective }, idempotencyKey)),
-  createAgentSidebarConversation: (workspaceId: string, sourceBindingId: string, conversation_id: string, content: string, attachments: AgentAttachment[] = [], references: AgentConversationReference[] = []) =>
-    request<{ conversation: AgentConversation; accepted: boolean; cursor?: string | null; expires_at: string }>(`/agent-workspaces/${encodeURIComponent(workspaceId)}/conversations/${encodeURIComponent(sourceBindingId)}/sidebar`, json('POST', { conversation_id, content, attachments: attachmentReferences(attachments), references: conversationReferencePayload(references) }, conversation_id)),
+  bootstrapAgentConversation: async (workspaceId: string, conversation_id: string, model_provider_id: string, model_name: string, reasoning_effort: string | null, content: string, attachments: AgentAttachment[] = [], references: AgentConversationReference[] = [], workspace_references: AgentWorkspaceReference[] = [], work_directory_id?: string, capability_version_ids?: string[], credential_ids?: string[], idempotencyKey = conversation_id, annotations: AgentConversationAnnotation[] = [], goal_objective?: string) =>
+    request<{ conversation: AgentConversation; accepted: boolean; cursor?: string | null; event_id?: string | null }>(`/agent-workspaces/${encodeURIComponent(workspaceId)}/conversations`, json('POST', { conversation_id, model_provider_id, model_name, reasoning_effort, content, attachments: await messageAttachmentReferences(attachments, path => agentWorkspaceFileUrl(workspaceId, path, { workDirectoryId: work_directory_id, draftAttachmentOwnerId: conversation_id, includeHidden: true, download: false })), references: conversationReferencePayload(references), workspace_references: workspaceReferencePayload(workspace_references), work_directory_id, capability_version_ids, credential_ids, annotations, goal_objective }, idempotencyKey)),
+  createAgentSidebarConversation: (workspaceId: string, sourceBindingId: string, conversation_id: string, content: string, attachments: AgentAttachment[] = [], references: AgentConversationReference[] = [], annotations: AgentConversationAnnotation[] = []) =>
+    request<{ conversation: AgentConversation; accepted: boolean; cursor?: string | null; expires_at: string }>(`/agent-workspaces/${encodeURIComponent(workspaceId)}/conversations/${encodeURIComponent(sourceBindingId)}/sidebar`, json('POST', { conversation_id, content, attachments: attachmentReferences(attachments), references: conversationReferencePayload(references), annotations }, conversation_id)),
   agentSidebarConversation: (workspaceId: string, bindingId: string) =>
     request<{ binding_id: string; source_binding_id?: string; expires_at: string; expired: boolean }>(`/agent-workspaces/${encodeURIComponent(workspaceId)}/sidebars/${encodeURIComponent(bindingId)}`),
   agentSidebarConversationForSource: (workspaceId: string, sourceBindingId: string) =>
@@ -638,6 +713,8 @@ export const api = {
     if (diagnosticTrigger) query.set('diagnostic_trigger', diagnosticTrigger);
     return request<OpenHandsConversationEventBatch>(`/agent-workspaces/${encodeURIComponent(workspaceId)}/conversations/${encodeURIComponent(bindingId)}/events${query.size ? `?${query}` : ''}`, { signal, timeoutMs: INTERACTIVE_REQUEST_TIMEOUT_MS });
   },
+  agentConversationMessageIndex: (workspaceId: string, bindingId: string, historyCursor: string, signal?: AbortSignal) =>
+    request<import('../types').AgentConversationMessageIndex>(`/agent-workspaces/${encodeURIComponent(workspaceId)}/conversations/${encodeURIComponent(bindingId)}/message-index?history_cursor=${encodeURIComponent(historyCursor)}`, { signal, timeoutMs: INTERACTIVE_REQUEST_TIMEOUT_MS }),
   agentConversationHydration: (workspaceId: string, bindingId: string, signal?: AbortSignal, cursor?: string) =>
     request<import('../types').AgentConversationHydration>(`/agent-workspaces/${encodeURIComponent(workspaceId)}/conversations/${encodeURIComponent(bindingId)}/hydration${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`, { signal, timeoutMs: INTERACTIVE_REQUEST_TIMEOUT_MS }),
   agentConversationHead: (workspaceId: string, bindingId: string) =>
@@ -652,8 +729,10 @@ export const api = {
     request<{ cancelled: boolean }>(`/agent-workspaces/${encodeURIComponent(workspaceId)}/conversation-bootstraps/${encodeURIComponent(submissionId)}/cancel`, json('POST', {})),
   cancelAgentMessageSubmission: (workspaceId: string, bindingId: string, submissionId: string) =>
     request<{ cancelled: boolean }>(`/agent-workspaces/${encodeURIComponent(workspaceId)}/conversations/${encodeURIComponent(bindingId)}/messages/${encodeURIComponent(submissionId)}/cancel`, json('POST', {})),
-  sendAgentMessage: (workspaceId: string, bindingId: string, content: string, attachments: AgentAttachment[] = [], references: AgentConversationReference[] = [], workspace_references: AgentWorkspaceReference[] = [], annotations: AgentConversationAnnotation[] = [], idempotencyKey?: string, answered_question?: string) =>
-    request<{ accepted: boolean; cursor?: string | null; event_id?: string | null; compacted?: boolean; queued_during_turn?: boolean }>(`/agent-workspaces/${encodeURIComponent(workspaceId)}/conversations/${encodeURIComponent(bindingId)}/messages`, json('POST', { content, attachments: attachmentReferences(attachments), references: conversationReferencePayload(references), workspace_references: workspaceReferencePayload(workspace_references), annotations, ...(answered_question ? { answered_question } : {}) }, idempotencyKey)),
+  agentMessageSubmissionStatus: (workspaceId: string, bindingId: string, submissionId: string) =>
+    request<{ submission_id: string; phase: 'PREPARING' | 'DISPATCHING' | 'DELIVERED' | 'FAILED' | 'AMBIGUOUS' | 'CANCELLED'; event_id: string | null }>(`/agent-workspaces/${encodeURIComponent(workspaceId)}/conversations/${encodeURIComponent(bindingId)}/messages/${encodeURIComponent(submissionId)}`),
+  sendAgentMessage: async (workspaceId: string, bindingId: string, content: string, attachments: AgentAttachment[] = [], references: AgentConversationReference[] = [], workspace_references: AgentWorkspaceReference[] = [], annotations: AgentConversationAnnotation[] = [], idempotencyKey?: string, answered_question?: string) =>
+    request<{ accepted: boolean; cursor?: string | null; event_id?: string | null; compacted?: boolean; queued_during_turn?: boolean }>(`/agent-workspaces/${encodeURIComponent(workspaceId)}/conversations/${encodeURIComponent(bindingId)}/messages`, json('POST', { content, attachments: await messageAttachmentReferences(attachments, path => agentWorkspaceFileUrl(workspaceId, path, { bindingId, includeHidden: true, download: false })), references: conversationReferencePayload(references), workspace_references: workspaceReferencePayload(workspace_references), annotations, ...(answered_question ? { answered_question } : {}) }, idempotencyKey)),
   uploadAgentAttachment: (workspaceId: string, bindingId: string, file: File, onProgress?: UploadProgressHandler): Promise<AgentAttachment> =>
     uploadFormData(`/agent-workspaces/${encodeURIComponent(workspaceId)}/conversations/${encodeURIComponent(bindingId)}/attachments/uploads`, `/agent-workspaces/${encodeURIComponent(workspaceId)}/attachments/uploads`, file, { filename: file.name, mime_type: file.type, total_size: file.size }, onProgress, bindingId),
   uploadAgentWorkspaceAttachment: (workspaceId: string, file: File, workDirectoryId?: string, conversationId?: string, onProgress?: UploadProgressHandler): Promise<AgentAttachment> =>
@@ -683,8 +762,8 @@ export const api = {
     request<{ accepted: boolean }>(`/agent-workspaces/${encodeURIComponent(workspaceId)}/conversations/${encodeURIComponent(bindingId)}/goal`, json('POST', { action, ...(action === 'START' ? { objective, max_iterations } : {}) })),
   forkAgentConversation: (workspaceId: string, bindingId: string, event_id: string) =>
     request<AgentConversation>(`/agent-workspaces/${encodeURIComponent(workspaceId)}/conversations/${encodeURIComponent(bindingId)}/fork`, json('POST', { event_id }, true)),
-  rerunAgentMessage: (workspaceId: string, bindingId: string, eventId: string, content: string, attachments: AgentAttachment[] = [], references: AgentConversationReference[] = [], workspace_references: AgentWorkspaceReference[] = [], annotations: AgentConversationAnnotation[] = []) =>
-    request<{ accepted: boolean; cursor?: string | null; event_id?: string | null }>(`/agent-workspaces/${encodeURIComponent(workspaceId)}/conversations/${encodeURIComponent(bindingId)}/messages/${encodeURIComponent(eventId)}/rerun`, json('POST', { content, attachments: attachmentReferences(attachments), references: conversationReferencePayload(references), workspace_references: workspaceReferencePayload(workspace_references), annotations })),
+  rerunAgentMessage: async (workspaceId: string, bindingId: string, eventId: string, content: string, attachments: AgentAttachment[] = [], references: AgentConversationReference[] = [], workspace_references: AgentWorkspaceReference[] = [], annotations: AgentConversationAnnotation[] = []) =>
+    request<{ accepted: boolean; cursor?: string | null; event_id?: string | null }>(`/agent-workspaces/${encodeURIComponent(workspaceId)}/conversations/${encodeURIComponent(bindingId)}/messages/${encodeURIComponent(eventId)}/rerun`, json('POST', { content, attachments: await messageAttachmentReferences(attachments, path => agentWorkspaceFileUrl(workspaceId, path, { bindingId, includeHidden: true, download: false })), references: conversationReferencePayload(references), workspace_references: workspaceReferencePayload(workspace_references), annotations })),
   interruptAgentConversation: (workspaceId: string, bindingId: string) =>
     request<{ accepted: boolean }>(`/agent-workspaces/${encodeURIComponent(workspaceId)}/conversations/${encodeURIComponent(bindingId)}/interrupt`, json('POST')),
   agentConversationInputReadiness: (workspaceId: string, bindingId: string) =>
@@ -713,7 +792,7 @@ export const api = {
     request<Case>(`/cases/${encodeURIComponent(id)}/path`, json('PUT', { expected_row_version, cards })),
   saveCaseSessionConfig: (id: string, expected_row_version: number, config: import('../types').CaseSessionConfig) =>
     request<Case>(`/cases/${encodeURIComponent(id)}/session-config`, json('PUT', { expected_row_version, ...config })),
-  deleteCase: (id: string) => request<void>(`/cases/${encodeURIComponent(id)}`, json('DELETE', undefined, true)),
+  deleteCase: (id: string) => request<{ deleted: boolean; stopping: boolean }>(`/cases/${encodeURIComponent(id)}`, json('DELETE', undefined, true)),
   deleteCaseControlConversation: (id: string, bindingId?: string) => request<void>(`/cases/${encodeURIComponent(id)}/control-conversation${bindingId ? `?binding_id=${encodeURIComponent(bindingId)}` : ''}`, json('DELETE', undefined, true)),
   case: (id: string) => request<Case>(`/cases/${encodeURIComponent(id)}`),
   caseArtifactMaterials: (id: string, offset = 0, limit = 50) =>
@@ -839,6 +918,9 @@ export const api = {
     request<{ deleted_ids: string[] }>('/website-credentials', json('DELETE', { ids })),
 
   providers: () => request<ModelProvider[]>('/model-providers'),
+  provider: (id: string) => request<ModelProvider>(`/model-providers/${encodeURIComponent(id)}`),
+  modelCapabilities: () => request<ModelCapability[]>('/model-capabilities'),
+  setModelVision: (model_name: string, supports_vision: boolean | null) => request<ModelCapability>('/model-capabilities/vision', json('PUT', { model_name, supports_vision })),
   createProvider: (body: ModelProviderWrite) => request<ModelProvider>('/model-providers', json('POST', body)),
   updateProvider: (id: string, body: ModelProviderWrite) => request<ModelProvider>(`/model-providers/${id}`, json('PUT', body)),
   setPrimaryProvider: (id: string, primary: boolean) => request<ModelProvider>(`/model-providers/${id}/primary`, json(primary ? 'POST' : 'DELETE')),
@@ -1313,8 +1395,8 @@ export const nodeSessionApi = {
   },
   create: (flowRunId: string, attemptId: string, title: string | undefined, model_provider_id: string, model_name: string, reasoning_effort: string | null, idempotencyKey = randomId(), work_directory_id?: string) =>
     request<import('../types').AgentConversation>(nodeSessionBase(flowRunId, attemptId), json('POST', { title, model_provider_id, model_name, reasoning_effort, work_directory_id }, idempotencyKey)),
-  bootstrap: (flowRunId: string, attemptId: string, content: string, model_provider_id: string, model_name: string, reasoning_effort: string | null, attachments: AgentAttachment[] = [], references: AgentConversationReference[] = [], workspace_references: AgentWorkspaceReference[] = [], work_directory_id?: string, idempotencyKey = randomId(), annotations: AgentConversationAnnotation[] = [], goal_objective?: string) =>
-    request<{ conversation: import('../types').AgentConversation; accepted: boolean; cursor?: string | null; event_id?: string | null }>(`${nodeSessionBase(flowRunId, attemptId)}/bootstrap`, json('POST', { conversation_id: idempotencyKey, content, attachments: attachmentReferences(attachments), references: conversationReferencePayload(references), workspace_references: workspaceReferencePayload(workspace_references), model_provider_id, model_name, reasoning_effort, work_directory_id, annotations, goal_objective }, idempotencyKey)),
+  bootstrap: async (flowRunId: string, attemptId: string, content: string, model_provider_id: string, model_name: string, reasoning_effort: string | null, attachments: AgentAttachment[] = [], references: AgentConversationReference[] = [], workspace_references: AgentWorkspaceReference[] = [], work_directory_id?: string, idempotencyKey = randomId(), annotations: AgentConversationAnnotation[] = [], goal_objective?: string) =>
+    request<{ conversation: import('../types').AgentConversation; accepted: boolean; cursor?: string | null; event_id?: string | null }>(`${nodeSessionBase(flowRunId, attemptId)}/bootstrap`, json('POST', { conversation_id: idempotencyKey, content, attachments: await messageAttachmentReferences(attachments, path => nodeSessionApi.file(flowRunId, attemptId, path, undefined, work_directory_id, idempotencyKey, false, false, 0, true)), references: conversationReferencePayload(references), workspace_references: workspaceReferencePayload(workspace_references), model_provider_id, model_name, reasoning_effort, work_directory_id, annotations, goal_objective }, idempotencyKey)),
   get: (flowRunId: string, attemptId: string, bindingId: string) =>
     request<import('../types').AgentConversation>(`${nodeSessionBase(flowRunId, attemptId)}/${encodeURIComponent(bindingId)}`),
   update: (flowRunId: string, attemptId: string, bindingId: string, title: string) =>
@@ -1330,6 +1412,8 @@ export const nodeSessionApi = {
     if (diagnosticTrigger) query.set('diagnostic_trigger', diagnosticTrigger);
     return request<import('../types').OpenHandsConversationEventBatch>(`${nodeSessionBase(flowRunId, attemptId)}/${encodeURIComponent(bindingId)}/events${query.size ? `?${query}` : ''}`, { signal, timeoutMs: INTERACTIVE_REQUEST_TIMEOUT_MS });
   },
+  messageIndex: (flowRunId: string, attemptId: string, bindingId: string, historyCursor: string, signal?: AbortSignal) =>
+    request<import('../types').AgentConversationMessageIndex>(`${nodeSessionBase(flowRunId, attemptId)}/${encodeURIComponent(bindingId)}/message-index?history_cursor=${encodeURIComponent(historyCursor)}`, { signal, timeoutMs: INTERACTIVE_REQUEST_TIMEOUT_MS }),
   hydration: (flowRunId: string, attemptId: string, bindingId: string, signal?: AbortSignal, cursor?: string) =>
     request<import('../types').AgentConversationHydration>(`${nodeSessionBase(flowRunId, attemptId)}/${encodeURIComponent(bindingId)}/hydration${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`, { signal, timeoutMs: INTERACTIVE_REQUEST_TIMEOUT_MS }),
   head: (flowRunId: string, attemptId: string, bindingId: string) =>
@@ -1348,8 +1432,10 @@ export const nodeSessionApi = {
     request<import('../types').AgentConversationDeleteResult>(`${nodeSessionBase(flowRunId, attemptId)}/${encodeURIComponent(bindingId)}`, json('DELETE', undefined, true)),
   cancelMessageSubmission: (flowRunId: string, attemptId: string, bindingId: string, submissionId: string) =>
     request<{ cancelled: boolean }>(`${nodeSessionBase(flowRunId, attemptId)}/${encodeURIComponent(bindingId)}/messages/${encodeURIComponent(submissionId)}/cancel`, json('POST', {})),
-  message: (flowRunId: string, attemptId: string, bindingId: string, content: string, attachments: AgentAttachment[] = [], references: AgentConversationReference[] = [], workspace_references: AgentWorkspaceReference[] = [], idempotencyKey = randomId(), annotations: AgentConversationAnnotation[] = [], answered_question?: string) =>
-    request<{ accepted: boolean; cursor?: string | null; event_id?: string | null; compacted?: boolean; queued_during_turn?: boolean }>(`${nodeSessionBase(flowRunId, attemptId)}/${encodeURIComponent(bindingId)}/messages`, json('POST', { content, attachments: attachmentReferences(attachments), references: conversationReferencePayload(references), workspace_references: workspaceReferencePayload(workspace_references), annotations, ...(answered_question ? { answered_question } : {}) }, idempotencyKey)),
+  messageSubmissionStatus: (flowRunId: string, attemptId: string, bindingId: string, submissionId: string) =>
+    request<{ submission_id: string; phase: 'PREPARING' | 'DISPATCHING' | 'DELIVERED' | 'FAILED' | 'AMBIGUOUS' | 'CANCELLED'; event_id: string | null }>(`${nodeSessionBase(flowRunId, attemptId)}/${encodeURIComponent(bindingId)}/messages/${encodeURIComponent(submissionId)}`),
+  message: async (flowRunId: string, attemptId: string, bindingId: string, content: string, attachments: AgentAttachment[] = [], references: AgentConversationReference[] = [], workspace_references: AgentWorkspaceReference[] = [], idempotencyKey = randomId(), annotations: AgentConversationAnnotation[] = [], answered_question?: string) =>
+    request<{ accepted: boolean; cursor?: string | null; event_id?: string | null; compacted?: boolean; queued_during_turn?: boolean }>(`${nodeSessionBase(flowRunId, attemptId)}/${encodeURIComponent(bindingId)}/messages`, json('POST', { content, attachments: await messageAttachmentReferences(attachments, path => nodeSessionApi.file(flowRunId, attemptId, path, bindingId, undefined, undefined, false, false, 0, true)), references: conversationReferencePayload(references), workspace_references: workspaceReferencePayload(workspace_references), annotations, ...(answered_question ? { answered_question } : {}) }, idempotencyKey)),
   pendingConfirmation: (flowRunId: string, attemptId: string, bindingId: string) =>
     request<import('../types').AgentPendingConfirmation>(`${nodeSessionBase(flowRunId, attemptId)}/${encodeURIComponent(bindingId)}/pending-confirmation`),
   decideConfirmation: (flowRunId: string, attemptId: string, bindingId: string, expected_pending_digest: string, accept: boolean, reason: string) =>
@@ -1377,8 +1463,8 @@ export const nodeSessionApi = {
     request<import('../types').AgentConversation>(`${nodeSessionBase(flowRunId, attemptId)}/${encodeURIComponent(bindingId)}/fork`, json('POST', { event_id }, true)),
   migrate: (flowRunId: string, attemptId: string, bindingId: string, model_provider_id: string, model_name?: string | null, reasoning_effort?: string | null) =>
     request<import('../types').AgentConversation>(`${nodeSessionBase(flowRunId, attemptId)}/${encodeURIComponent(bindingId)}/streaming-migration`, json('POST', { model_provider_id, model_name, reasoning_effort }, true)),
-  rerun: (flowRunId: string, attemptId: string, bindingId: string, eventId: string, content: string, attachments: AgentAttachment[] = [], references: AgentConversationReference[] = [], workspace_references: AgentWorkspaceReference[] = [], annotations: AgentConversationAnnotation[] = []) =>
-    request<{ accepted: boolean; cursor?: string | null; event_id?: string | null }>(`${nodeSessionBase(flowRunId, attemptId)}/${encodeURIComponent(bindingId)}/messages/${encodeURIComponent(eventId)}/rerun`, json('POST', { content, attachments: attachmentReferences(attachments), references: conversationReferencePayload(references), workspace_references: workspaceReferencePayload(workspace_references), annotations })),
+  rerun: async (flowRunId: string, attemptId: string, bindingId: string, eventId: string, content: string, attachments: AgentAttachment[] = [], references: AgentConversationReference[] = [], workspace_references: AgentWorkspaceReference[] = [], annotations: AgentConversationAnnotation[] = []) =>
+    request<{ accepted: boolean; cursor?: string | null; event_id?: string | null }>(`${nodeSessionBase(flowRunId, attemptId)}/${encodeURIComponent(bindingId)}/messages/${encodeURIComponent(eventId)}/rerun`, json('POST', { content, attachments: await messageAttachmentReferences(attachments, path => nodeSessionApi.file(flowRunId, attemptId, path, bindingId, undefined, undefined, false, false, 0, true)), references: conversationReferencePayload(references), workspace_references: workspaceReferencePayload(workspace_references), annotations })),
   mcpReadiness: (flowRunId: string, attemptId: string, capabilityVersionId: string) => request<import('../types').AgentSessionMcpReadiness>(`${nodeSessionBase(flowRunId, attemptId)}/capabilities/${encodeURIComponent(capabilityVersionId)}/mcp-readiness`, json('POST')),
   addCapability: (flowRunId: string, attemptId: string, bindingId: string, capability_version_id: string) => request<import('../types').AgentConversation>(`${nodeSessionBase(flowRunId, attemptId)}/${encodeURIComponent(bindingId)}/capabilities`, json('POST', { capability_version_id })),
   registerCapabilities: (flowRunId: string, attemptId: string, bindingId: string, capability_version_ids: string[]) => request<import('../types').AgentConversationCapabilityRegistration>(`${nodeSessionBase(flowRunId, attemptId)}/${encodeURIComponent(bindingId)}/capabilities/batch`, json('POST', { capability_version_ids })),
@@ -1450,11 +1536,12 @@ export const nodeSessionApi = {
     if (workDirectoryId) query.set('work_directory_id', workDirectoryId);
     return request<import('../types').WorkspaceGitCommitDetails>(`${nodeSessionBase(flowRunId, attemptId)}/workspace/git/commit?${query}`);
   },
-  gitDiff: (flowRunId: string, attemptId: string, repositoryPath: string, commit: string, path: string, bindingId?: string, workDirectoryId?: string) => {
+  gitDiff: (flowRunId: string, attemptId: string, repositoryPath: string, commit: string, path: string, bindingId?: string, workDirectoryId?: string, cursor?: string, signal?: AbortSignal) => {
     const query = new URLSearchParams({ repository_path: repositoryPath, commit, path });
     if (bindingId) query.set('binding_id', bindingId);
     if (workDirectoryId) query.set('work_directory_id', workDirectoryId);
-    return request<import('../types').WorkspaceGitFileDiff>(`${nodeSessionBase(flowRunId, attemptId)}/workspace/git/diff?${query}`);
+    if (cursor) query.set('cursor', cursor);
+    return request<import('../types').WorkspaceGitFileDiff>(`${nodeSessionBase(flowRunId, attemptId)}/workspace/git/diff?${query}`, { signal });
   },
   deleteWorkspaceFile: (flowRunId: string, attemptId: string, path: string, options: { bindingId?: string; workDirectoryId?: string } = {}) => {
     const query = new URLSearchParams();
@@ -1548,3 +1635,19 @@ export function caseMaterialFileUrl(caseId: string, value: string, download = fa
   if (download) url.searchParams.set('download', 'true');
   return url.toString();
 }
+
+export interface ResponseAgentConfig {
+  model_provider_id: string; model_name: string; reasoning_effort: string | null;
+  instructions: string; capability_version_ids: string[]; credential_ids: string[];
+}
+export const responseConfigurationApi = {
+  read: (spaceId: string, role: 'triage' | 'handler') => request<{ configuration: Partial<ResponseAgentConfig>; row_version: number }>(`/response-spaces/${encodeURIComponent(spaceId)}/configuration/${role}`),
+  save: (spaceId: string, role: 'triage' | 'handler', expected_row_version: number, configuration: ResponseAgentConfig) => request<{ row_version: number }>(`/response-spaces/${encodeURIComponent(spaceId)}/configuration/${role}`, json('PUT', { expected_row_version, configuration })),
+};
+
+export const responseEvidenceApi = {
+  list: (spaceId: string, issueId: string, afterVersion: number) => request<{
+    items: Array<{ id: string; version: number; title: string; change_kind: string; source_event_id: string | null; requires_attention: boolean; attention_version: number | null; detail_json: Record<string, unknown>; created_at: string }>;
+    next_after_version: number | null;
+  }>(`/response-spaces/${encodeURIComponent(spaceId)}/issues/${encodeURIComponent(issueId)}/evidence?after_version=${afterVersion}`),
+};

@@ -20,7 +20,7 @@ function capabilityLineageIdentity(item: CapabilityChoice): string {
 }
 
 
-type DraftCredentialEntry = WebsiteCredential & Partial<Pick<AgentConversationCredentialSyncEntry, 'sync_state' | 'inherited_from_binding_id'>>;
+type DraftCredentialEntry = WebsiteCredential & Partial<Pick<AgentConversationCredentialSyncEntry, 'sync_state' | 'inherited_from_binding_id' | 'registered_in_runtime'>>;
 
 
 export function CapabilityManager({ workspaceId, bindingId, conversationCapabilities, draftCapabilityIds, draftCredentialIds, configurationPreset = false, capabilitiesOnly = false, onDraftCapabilityIdsChange, onClose, onCreateEnhancedConversation, onDraftCredentialIdsChange, onSaveConfiguration, childParentId, credentialSyncDisabled = false, capabilityRegistrationDisabled = false, onChildConversationChange }: {
@@ -90,10 +90,10 @@ export function CapabilityManager({ workspaceId, bindingId, conversationCapabili
   });
   useEffect(() => {
     if (credentialSelectionInitialized.current) return;
-    if (bindingId && credentialQuery.data) {
+    if (bindingId && credentialQuery.data && !credentialQuery.isFetching) {
       credentialSelectionInitialized.current = true;
       setSelectedCredentialIds(credentialQuery.data.credentials
-        .filter(item => item.sync_state === 'NEW' || item.sync_state === 'MODIFIED' || item.inherited_from_binding_id)
+        .filter(item => item.sync_state === 'NEW' || item.sync_state === 'MODIFIED' || item.inherited_from_binding_id || item.registered_in_runtime)
         .map(item => item.id));
     } else if (!bindingId && credentialCatalogQuery.data) {
       credentialSelectionInitialized.current = true;
@@ -101,7 +101,7 @@ export function CapabilityManager({ workspaceId, bindingId, conversationCapabili
         draftCredentialIds ?? credentialCatalogQuery.data.map(credential => credential.id),
       );
     }
-  }, [bindingId, credentialCatalogQuery.data, credentialQuery.data, draftCredentialIds]);
+  }, [bindingId, credentialCatalogQuery.data, credentialQuery.data, credentialQuery.isFetching, draftCredentialIds]);
   const frozenCreationOnlyIds = useMemo(() => new Set(
     (conversationCapabilities ?? [])
       .filter(item => item.capability_type === 'CONTEXT' || item.capability_type === 'AGENT_DEFINITION' || item.capability_type === 'HOOK')
@@ -242,13 +242,18 @@ export function CapabilityManager({ workspaceId, bindingId, conversationCapabili
         const [id, status] = unavailable;
         const capability = byId.get(id);
         const reason = status.error_kind === 'timeout' ? '连接超时' : status.error_kind === 'connection' ? '无法连接' : '暂时不可用';
-        throw new Error(`MCP「${capability?.capability_key ?? '未命名'}」${reason}，请重新检测后再保存。`);
+        // Unavailable MCP assets should not block saving configuration updates
+        // for other capabilities; the frozen conversation version stays untouched.
+        console.warn(`MCP「${capability?.capability_key ?? '未命名'}」${reason}，本次保存保持会话冻结版本。`);
       }
       if (!bindingId) return selectedIds;
       const loaded = new Set((conversationCapabilities ?? []).map(item => item.id));
       const pending = selectedIds.filter(id => !loaded.has(id));
       if (!pending.length) return undefined;
-      return api.registerConversationCapabilities(workspaceId, bindingId, pending);
+      const readyMcpIds = new Set(readiness.filter(([, status]) => status.state === 'READY').map(([id]) => id));
+      const pendingReady = pending.filter(id => byId.get(id)?.capability_type !== 'MCP' || readyMcpIds.has(id));
+      if (!pendingReady.length) return undefined;
+      return api.registerConversationCapabilities(workspaceId, bindingId, pendingReady);
     },
     onMutate: () => setRegistrationFailure(null),
     onSuccess: value => {
@@ -282,7 +287,11 @@ export function CapabilityManager({ workspaceId, bindingId, conversationCapabili
     },
     onSuccess: value => {
       setSelectedCredentialIds([]);
-      queryClient.setQueryData(host.queryKey('credential-sync', workspaceId, bindingId, childParentId), value);
+      const queryKey = host.queryKey('credential-sync', workspaceId, bindingId, childParentId);
+      queryClient.setQueryData(queryKey, value);
+      if (credentialQuery.data?.credentials.some(item => item.registered_in_runtime)) {
+        void queryClient.invalidateQueries({ queryKey, exact: true });
+      }
     },
   });
   useEscapeClose(() => { if (!save.isPending && !credentialSync.isPending) onClose(); });
@@ -307,7 +316,9 @@ export function CapabilityManager({ workspaceId, bindingId, conversationCapabili
   };
   const busy = save.isPending || credentialSync.isPending;
   const credentialEntries = (bindingId ? credentialQuery.data?.credentials : credentialCatalogQuery.data) as DraftCredentialEntry[] | undefined;
-  const credentialLoading = bindingId ? credentialQuery.isLoading : credentialCatalogQuery.isLoading;
+  const credentialLoading = bindingId
+    ? credentialQuery.isLoading || (!credentialSelectionInitialized.current && credentialQuery.isFetching)
+    : credentialCatalogQuery.isLoading;
   const credentialError = bindingId ? credentialQuery.error : credentialCatalogQuery.error;
   const selectableCredentialIds = (credentialEntries ?? []).filter(item => !bindingId || item.sync_state !== 'CURRENT').map(item => item.id);
   const allCredentialsSelected = selectableCredentialIds.length > 0 && selectableCredentialIds.every(id => selectedCredentialIds.includes(id));
@@ -332,9 +343,10 @@ export function CapabilityManager({ workspaceId, bindingId, conversationCapabili
           <div className="agent-capability-list">{credentialLoading ? <p>正在读取认证信息…</p> : credentialError ? <p>{credentialError instanceof Error ? credentialError.message : '认证信息暂不可用。'}</p> : credentialEntries?.length ? credentialEntries.map(credential => {
             const selected = selectedCredentialIds.includes(credential.id);
             const current = Boolean(bindingId && credential.sync_state === 'CURRENT');
-            const state = !bindingId ? '默认' : credential.sync_state === 'CURRENT' ? '已同步' : credential.inherited_from_binding_id ? '已继承' : credential.sync_state === 'NEW' ? '有新增' : credential.sync_state === 'MODIFIED' ? '有修改' : '未记录';
+            const state = !bindingId ? '默认' : current ? '已同步' : credential.inherited_from_binding_id ? '已继承' : credential.registered_in_runtime ? '已注册 · 版本未确认' : credential.sync_state === 'NEW' ? '有新增' : credential.sync_state === 'MODIFIED' ? '有修改' : '未记录';
             const stateClass = bindingId ? credential.sync_state?.toLocaleLowerCase() ?? 'unrecorded' : 'default';
-            return <button type="button" key={credential.id} className={`${selected || current ? 'selected' : ''}${current ? ' locked' : ''}`} disabled={current || busy} aria-pressed={selected || current} aria-label={current ? `${credential.name}（已同步）` : undefined} title={current ? '该认证已同步到当前会话。' : credential.inherited_from_binding_id ? '已从父会话继承认证变量，同步后可确认当前认证版本。' : undefined} onClick={() => toggleCredential(credential)}><i className="agent-selection-checkbox" aria-hidden="true">{selected || current ? <Check size={12}/> : null}</i><span className="agent-capability-icon credential" aria-hidden="true"><ShieldAlert size={16}/></span><span className="agent-capability-copy"><b>{credential.name}</b><small>{credential.target_host}{credential.target_path} · {credential.auth_type === 'TOKEN' ? 'Token' : '用户名密码'}</small></span><em className={`agent-credential-sync-state ${stateClass}`}>{state}</em></button>;
+            const hint = current ? '该认证已同步到当前会话。' : credential.inherited_from_binding_id ? '已从父会话继承认证变量，同步后可确认当前认证版本。' : credential.registered_in_runtime ? '当前会话已注册这些认证变量，同步后可确认使用的是最新版本。' : undefined;
+            return <button type="button" key={credential.id} className={`${selected || current ? 'selected' : ''}${current ? ' locked' : ''}`} disabled={current || busy} aria-pressed={selected || current} aria-label={current ? `${credential.name}（已同步）` : undefined} title={hint} onClick={() => toggleCredential(credential)}><i className="agent-selection-checkbox" aria-hidden="true">{selected || current ? <Check size={12}/> : null}</i><span className="agent-capability-icon credential" aria-hidden="true"><ShieldAlert size={16}/></span><span className="agent-capability-copy"><b>{credential.name}</b><small>{credential.target_host}{credential.target_path} · {credential.auth_type === 'TOKEN' ? 'Token' : '用户名密码'}</small></span><em className={`agent-credential-sync-state ${stateClass}`}>{state}</em></button>;
           }) : <p>当前没有可用认证信息。</p>}</div>
         </div>
         {credentialSync.error && <div className="agent-capability-error"><p>{credentialSync.error.message}</p></div>}

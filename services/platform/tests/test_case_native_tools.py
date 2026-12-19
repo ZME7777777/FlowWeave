@@ -12,29 +12,29 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from sqlalchemy import select, text
 
-from flowweave.modules.agent_sessions.application import conversations
-from flowweave.modules.agent_sessions.infrastructure.models import (
+from talos.modules.agent_sessions.application import conversations
+from talos.modules.agent_sessions.infrastructure.models import (
     AgentConversationBinding,
     AgentConversationCapability,
 )
-from flowweave.modules.agent_workspaces.infrastructure.models import AgentWorkDirectoryVersion
-from flowweave.modules.cases.application import context_tools, native_tools
-from flowweave.modules.cases.infrastructure.models import (
+from talos.modules.agent_workspaces.infrastructure.models import AgentWorkDirectoryVersion
+from talos.modules.cases.application import context_tools, native_tools
+from talos.modules.cases.infrastructure.models import (
     Case,
     CaseControlRound,
     CaseStage,
     CaseToolGrant,
 )
-from flowweave.modules.catalog.application import capability_imports
-from flowweave.modules.catalog.infrastructure.models import (
+from talos.modules.catalog.application import capability_imports
+from talos.modules.catalog.infrastructure.models import (
     CapabilityBlob,
 )
-from flowweave.modules.users.application.security import tenant_user
-from flowweave.modules.users.infrastructure.models import User
-from flowweave.shared.artifact_store import artifact_store_context
-from flowweave.shared.credentials_crypto import decrypt_secret
-from flowweave.shared.errors import DomainError
-from flowweave.shared.settings import settings_context
+from talos.modules.users.application.security import tenant_user
+from talos.modules.users.infrastructure.models import User
+from talos.shared.artifact_store import artifact_store_context
+from talos.shared.credentials_crypto import decrypt_secret
+from talos.shared.errors import DomainError
+from talos.shared.settings import settings_context
 
 
 def publish_case_tools(
@@ -407,7 +407,7 @@ def test_grant_migration_enforces_rls_and_cascades_without_deleting_native_histo
 
 
 def test_tool_credential_literals_are_redacted(native_case):
-    from flowweave.shared.secret_redaction import redact_secret_text
+    from talos.shared.secret_redaction import redact_secret_text
 
     token = native_case.token
     assert token not in redact_secret_text("unexpected " + token + " error")
@@ -479,7 +479,7 @@ def run_locked_case_probe(g, tmp_path, contract, action_args=None):
 
     import uvicorn
 
-    from flowweave.runtime.workspace import materialize_agent_workspace_capability_marketplace
+    from talos.runtime.workspace import materialize_agent_workspace_capability_marketplace
 
     executable = os.getenv("CASE_MCP_NATIVE_PYTHON")
     if not executable:
@@ -551,7 +551,7 @@ def run_locked_case_probe(g, tmp_path, contract, action_args=None):
 def test_native_recovery_rejects_grantless_or_mismatched_existing_tools(
     native_case, monkeypatch, configured
 ):
-    from flowweave.runtime.base import RuntimeHandle
+    from talos.runtime.base import RuntimeHandle
 
     g = native_case
     checked = []
@@ -577,7 +577,7 @@ def test_native_recovery_rejects_grantless_or_mismatched_existing_tools(
 
 @pytest.mark.parametrize("method", ["initialize", "tools/list", "ping", "tools/call"])
 def test_case_catalog_probe_lists_tools_but_never_authorizes_a_read(native_case, method):
-    from flowweave.modules.cases.application import native_probe
+    from talos.modules.cases.application import native_probe
 
     g = native_case
     token = native_probe.issue(native_tools.CONTEXT, g.owner, g.version.id)
@@ -592,7 +592,7 @@ def test_case_catalog_probe_lists_tools_but_never_authorizes_a_read(native_case,
 
 
 def test_case_catalog_probe_is_bound_to_one_server_user_and_time(native_case, monkeypatch):
-    from flowweave.modules.cases.application import native_probe
+    from talos.modules.cases.application import native_probe
 
     g = native_case
     token = native_probe.issue(native_tools.CONTEXT, g.owner, g.version.id)
@@ -613,7 +613,7 @@ def test_case_catalog_probe_is_bound_to_one_server_user_and_time(native_case, mo
 
 
 def test_case_mcp_servers_are_builtin_and_never_user_configurable():
-    from flowweave.modules.catalog.application.capability_repository import is_builtin_capability
+    from talos.modules.catalog.application.capability_repository import is_builtin_capability
 
     for contract in (native_tools.CONTEXT, native_tools.FLOWS, native_tools.MATERIALS):
         assert is_builtin_capability("MCP", contract.server_name)

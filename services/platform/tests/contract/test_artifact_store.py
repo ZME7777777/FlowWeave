@@ -6,8 +6,8 @@ from typing import Any
 
 import pytest
 
-from flowweave.shared.application.artifact_store import ArtifactStorePort
-from flowweave.shared.infrastructure.artifact_store import LocalArtifactStore, S3ArtifactStore
+from talos.shared.application.artifact_store import ArtifactStorePort
+from talos.shared.infrastructure.artifact_store import LocalArtifactStore, S3ArtifactStore
 
 
 class MissingObject(Exception):

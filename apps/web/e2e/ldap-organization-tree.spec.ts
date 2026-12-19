@@ -153,12 +153,12 @@ test('platform directory edits local account profile without permission switches
   await page.goto('/');
   await page.getByRole('button', { name: '账户与设置' }).click();
   await page.getByRole('menuitem', { name: '用户管理' }).click();
-  await page.locator('button.ldap-org-select[title="FlowWeave 平台"]').click();
+  await page.locator('button.ldap-org-select[title="Talos 平台"]').click();
   const table = page.locator('.ldap-user-table');
   await expect(table).toContainText('flowweave');
   await expect(table.getByRole('checkbox')).toHaveCount(0);
   await expect(table.getByText('默认允许')).toHaveCount(2);
-  await expect(page.getByRole('button', { name: /展开 FlowWeave/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /展开 Talos/ })).toHaveCount(0);
   await page.getByRole('button', { name: '编辑 flowweave 的资料' }).click();
   const dialog = page.getByRole('dialog', { name: '编辑账户资料' });
   await expect(dialog.getByRole('textbox', { name: '姓名', exact: true })).toHaveValue('');

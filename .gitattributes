@@ -1,0 +1,3 @@
+# Talos builds and runs in WSL/Linux. Keep all repository text canonical
+# in the working tree as LF so Windows Git cannot create a second EOL view.
+* text=auto eol=lf

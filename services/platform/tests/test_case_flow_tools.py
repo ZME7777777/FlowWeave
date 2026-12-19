@@ -8,17 +8,17 @@ import pytest
 from sqlalchemy import select, text
 from test_case_native_tools import native_case  # noqa: F401
 
-from flowweave.modules.cases.application import native_tools, service
-from flowweave.modules.cases.infrastructure.models import (
+from talos.modules.cases.application import native_tools, service
+from talos.modules.cases.infrastructure.models import (
     CaseArtifactReference,
     CaseControlPlan,
     CaseFlowRun,
     CaseFlowToolGrant,
     CaseStage,
 )
-from flowweave.modules.flows.infrastructure.models import FlowDefinition
-from flowweave.modules.model_providers.infrastructure.models import ModelProvider, ProviderModel
-from flowweave.modules.runs.infrastructure.models import (
+from talos.modules.flows.infrastructure.models import FlowDefinition
+from talos.modules.model_providers.infrastructure.models import ModelProvider, ProviderModel
+from talos.modules.runs.infrastructure.models import (
     ArtifactVersion,
     CandidateOutputSet,
     FlowRun,
@@ -27,9 +27,9 @@ from flowweave.modules.runs.infrastructure.models import (
     NodeRun,
     RunSnapshot,
 )
-from flowweave.modules.users.application.security import tenant_user
-from flowweave.shared.credentials_crypto import encrypt_secret
-from flowweave.shared.errors import DomainError
+from talos.modules.users.application.security import tenant_user
+from talos.shared.credentials_crypto import encrypt_secret
+from talos.shared.errors import DomainError
 
 
 @pytest.fixture
@@ -874,7 +874,7 @@ def test_partial_configuration_failure_rolls_back_inputs_but_preserves_audit(
 
 def test_flow_grant_rls_and_revocation(flow_case, db_session_factory):
     g = flow_case
-    from flowweave.shared.secret_redaction import redact_secret_text
+    from talos.shared.secret_redaction import redact_secret_text
 
     assert g.flow_token not in redact_secret_text("failure " + g.flow_token)
     with tenant_user(str(uuid4())), db_session_factory() as other:
@@ -934,7 +934,7 @@ def test_concurrent_native_copy_requests_create_one_execution(flow_case):
 
 @pytest.mark.parametrize("drift", ["round", "runtime", "frozen_version", "directory"])
 def test_flow_grant_revalidates_current_coordinator(flow_case, drift):
-    from flowweave.modules.agent_sessions.infrastructure.models import AgentConversationCapability
+    from talos.modules.agent_sessions.infrastructure.models import AgentConversationCapability
 
     g = flow_case
     args = action(g)
@@ -958,7 +958,7 @@ def test_flow_grant_revalidates_current_coordinator(flow_case, drift):
 
 
 def test_savepoint_compensates_only_failed_action_and_retains_outer_audit(flow_case, monkeypatch):
-    from flowweave.shared.application.transactions import (
+    from talos.shared.application.transactions import (
         register_commit_action,
         register_rollback_action,
     )
@@ -1050,7 +1050,7 @@ def test_migration_enforces_flow_grant_rls_and_cascade(flow_case):
 def test_pending_action_from_replaced_coordinator_cannot_be_executed_via_api(
     flow_case, monkeypatch
 ):
-    from flowweave.shared.schemas import CaseControlPlanWrite
+    from talos.shared.schemas import CaseControlPlanWrite
 
     g = flow_case
     args = action(g)
@@ -1211,9 +1211,9 @@ def test_case_files_use_the_case_owner_when_written_without_a_request_principal(
 
     from types import SimpleNamespace
 
-    from flowweave.modules.cases.application import service as case_service
-    from flowweave.modules.users.application import security
-    from flowweave.modules.users.application.security import current_user_id
+    from talos.modules.cases.application import service as case_service
+    from talos.modules.users.application import security
+    from talos.modules.users.application.security import current_user_id
 
     g = native_case
     seen: list[str] = []
@@ -1446,7 +1446,7 @@ def test_stepwise_final_stage_is_completed_by_the_agent_with_accepted_artifact_e
 def test_create_execution_copy_accepts_a_copy_name() -> None:
     """The coordinator names the first copy it creates, exactly like later copies."""
 
-    from flowweave.modules.cases.application.flow_tools import FlowActionArguments
+    from talos.modules.cases.application.flow_tools import FlowActionArguments
 
     args = FlowActionArguments.model_validate(
         {
@@ -1467,7 +1467,7 @@ def test_copy_name_is_still_rejected_for_unrelated_actions() -> None:
     import pytest
     from pydantic import ValidationError
 
-    from flowweave.modules.cases.application.flow_tools import FlowActionArguments
+    from talos.modules.cases.application.flow_tools import FlowActionArguments
 
     with pytest.raises(ValidationError, match="copy_name"):
         FlowActionArguments.model_validate(
@@ -1533,7 +1533,7 @@ def test_tool_result_describes_the_plan_after_the_session_replaced_its_row(flow_
 
     import inspect
 
-    from flowweave.modules.cases.application import flow_tools
+    from talos.modules.cases.application import flow_tools
 
     source = inspect.getsource(flow_tools.manage_flow)
     assert "db.get(CaseControlPlan, plan_id)" in source
@@ -1713,7 +1713,7 @@ def test_undeclared_gate_failure_leaves_the_coordinator_free_to_rerun(flow_case)
 
 
 def test_node_session_projection_pairs_results_by_action_id_only():
-    from flowweave.modules.cases.application.flow_tools import project_session_events
+    from talos.modules.cases.application.flow_tools import project_session_events
 
     events = [
         {"id": "u1", "event_type": "MESSAGE", "payload": {"source": "user", "content": "收集异常"}},
@@ -1749,10 +1749,84 @@ def test_node_session_projection_pairs_results_by_action_id_only():
 
 
 def test_answered_question_round_trips_through_the_message_envelope():
-    from flowweave.modules.agent_sessions.application import conversations as c
+    from talos.modules.agent_sessions.application import conversations as c
 
     prompt, _ = c._message_payload("先灰度", (), answered_question="是否发布到生产？")
     assert c.project_answered_question(prompt) == "是否发布到生产？"
     assert c._project_conversation_references(prompt)[0] == "先灰度"
     plain, _ = c._message_payload("先灰度", ())
     assert plain == "先灰度" and c.project_answered_question(plain) is None
+
+
+def _rerun_sessions(g, monkeypatch):
+    """Two NodeRuns of one node key (original + rerun), each with its own native binding."""
+    from talos.modules.agent_sessions.application import flow_node_conversations
+    from talos.modules.agent_sessions.infrastructure.models import AgentConversationBinding
+
+    stepwise(g)
+    created = []
+    for sequence in (1, 2):
+        node = NodeRun(
+            flow_run_id=g.execution.id,
+            flow_node_snapshot_key="first",
+            sequence_no=sequence,
+            state="ACCEPTED" if sequence == 1 else "ACTIVE",
+            created_from="STEPWISE_DRAFT_START",
+        )
+        g.db.add(node)
+        g.db.flush()
+        attempt = NodeAttempt(
+            node_run_id=node.id,
+            attempt_no=1,
+            snapshot_id=g.execution.active_snapshot_id,
+            state="ACCEPTED" if sequence == 1 else "EXECUTING",
+            agent_preset_json=g.preset,
+            gate_policies_json=[],
+        )
+        g.db.add(attempt)
+        g.db.flush()
+        binding = AgentConversationBinding(
+            host_kind="FLOW_NODE",
+            host_id=g.execution.id,
+            conversation_scope_id=attempt.id,
+            runtime_session_id=str(uuid4()),
+            openhands_conversation_id=str(uuid4()),
+            flow_run_id=g.execution.id,
+            node_run_id=node.id,
+            node_attempt_id=attempt.id,
+            working_directory="/runtime/workspace/project",
+            lifecycle="ACTIVE",
+            create_idempotency_key=f"attempt-runtime:{attempt.id}",
+        )
+        g.db.add(binding)
+        g.db.flush()
+        created.append((node, attempt, binding))
+    g.db.commit()
+    monkeypatch.setattr(
+        flow_node_conversations,
+        "read_node_conversation_events",
+        lambda db, **kwargs: {"events": [], "next_cursor": None},
+    )
+    return created
+
+
+def test_node_session_resolves_the_rerun_attempts_own_node_run(flow_case, monkeypatch):
+    g = flow_case
+    (old_node, old_attempt, old_binding), (new_node, new_attempt, new_binding) = _rerun_sessions(
+        g, monkeypatch
+    )
+    for attempt, node, binding in (
+        (new_attempt, new_node, new_binding),
+        (old_attempt, old_node, old_binding),
+    ):
+        view = projection(
+            rpc(g, "read_case_node_session", {"flow_node_key": "first", "attempt_id": attempt.id})
+        )
+        assert "error_code" not in view, view
+        assert view["node_run_id"] == node.id and view["binding_id"] == binding.id
+    latest = projection(rpc(g, "read_case_node_session", {"flow_node_key": "first"}))
+    assert latest["node_run_id"] == new_node.id and latest["attempt_id"] == new_attempt.id
+    foreign = projection(
+        rpc(g, "read_case_node_session", {"flow_node_key": "second", "attempt_id": new_attempt.id})
+    )
+    assert foreign["error_code"] == "VERSION_CONFLICT"

@@ -2,14 +2,14 @@ from pathlib import Path
 
 import pytest
 
-from flowweave.modules.agent_workspaces.application import workspace as workspace_service
-from flowweave.modules.agent_workspaces.application.workspace import (
+from talos.modules.agent_workspaces.application import workspace as workspace_service
+from talos.modules.agent_workspaces.application.workspace import (
     _authorized_directory,
     _decode_directory_cursor,
     _directory_cursor,
     list_directory,
 )
-from flowweave.shared.errors import DomainError
+from talos.shared.errors import DomainError
 
 
 def test_authorized_directory_accepts_only_the_visible_scope(tmp_path: Path) -> None:
@@ -60,22 +60,22 @@ def test_directory_listing_reads_only_direct_children_and_pages(
     runtime_root = "/runtime/workspace/project"
 
     monkeypatch.setattr(
-        "flowweave.modules.agent_workspaces.application.workspace._workspace", lambda *_: None
+        "talos.modules.agent_workspaces.application.workspace._workspace", lambda *_: None
     )
     monkeypatch.setattr(
-        "flowweave.modules.agent_workspaces.application.workspace._working_directory",
+        "talos.modules.agent_workspaces.application.workspace._working_directory",
         lambda *_args, **_kwargs: (runtime_root, None),
     )
     monkeypatch.setattr(
-        "flowweave.modules.agent_workspaces.application.workspace._file_scope_roots",
+        "talos.modules.agent_workspaces.application.workspace._file_scope_roots",
         lambda *_args, **_kwargs: (runtime_root,),
     )
     monkeypatch.setattr(
-        "flowweave.modules.agent_workspaces.application.workspace._project_root",
+        "talos.modules.agent_workspaces.application.workspace._project_root",
         lambda *_: project,
     )
     monkeypatch.setattr(
-        "flowweave.modules.agent_workspaces.application.workspace._runtime_root",
+        "talos.modules.agent_workspaces.application.workspace._runtime_root",
         lambda *_: runtime_root,
     )
 

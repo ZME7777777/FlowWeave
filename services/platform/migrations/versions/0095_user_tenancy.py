@@ -14,7 +14,7 @@ down_revision = "0094_attempt_owned_runtimes"
 branch_labels = None
 depends_on = None
 
-_FLOWWEAVE_USER_ID = "00000000-0000-0000-0000-000000000001"
+_TALOS_USER_ID = "00000000-0000-0000-0000-000000000001"
 
 _OWNER_UNIQUES = (
     ("flow_definitions", ("name",), "uq_flow_definition_owner_name", ("owner_user_id", "name")),
@@ -263,7 +263,7 @@ def _add_owner(table: str) -> None:
     op.execute(
         sa.text(
             f'UPDATE "{table}" SET owner_user_id = :owner WHERE owner_user_id IS NULL'
-        ).bindparams(owner=_FLOWWEAVE_USER_ID)
+        ).bindparams(owner=_TALOS_USER_ID)
     )
     op.alter_column(table, "owner_user_id", nullable=False)
     op.create_index(f"ix_{table}_owner_user_id", table, ["owner_user_id"])
@@ -345,7 +345,7 @@ def upgrade() -> None:
     op.execute(
         sa.text(
             "UPDATE background_tasks SET owner_user_id = :owner WHERE owner_user_id IS NULL"
-        ).bindparams(owner=_FLOWWEAVE_USER_ID)
+        ).bindparams(owner=_TALOS_USER_ID)
     )
     op.alter_column("background_tasks", "owner_user_id", nullable=False)
     op.create_index("ix_background_tasks_owner_user_id", "background_tasks", ["owner_user_id"])

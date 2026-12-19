@@ -3,7 +3,7 @@
 import ast
 from pathlib import Path
 
-from flowweave.modules.cases import public
+from talos.modules.cases import public
 
 
 def test_router_only_uses_names_exported_by_the_case_facade() -> None:

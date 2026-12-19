@@ -8,7 +8,7 @@ COPY package.json pnpm-workspace.yaml pnpm-lock.yaml ./
 COPY apps/admin-web/package.json apps/admin-web/package.json
 RUN pnpm install --frozen-lockfile
 COPY apps/admin-web apps/admin-web
-RUN pnpm --filter @flowweave/admin-web build
+RUN pnpm --filter @talos/admin-web build
 
 FROM nginx:1.28.0-alpine3.21@sha256:30f1c0d78e0ad60901648be663a710bdadf19e4c10ac6782c235200619158284
 COPY --from=build /workspace/apps/admin-web/dist /usr/share/nginx/html

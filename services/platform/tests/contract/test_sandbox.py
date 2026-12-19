@@ -6,11 +6,11 @@ from typing import Any
 
 import pytest
 
-from flowweave.modules.gates.application.executor import execute_gate
-from flowweave.shared.application.sandbox import SandboxExecution, SandboxLanguage
-from flowweave.shared.infrastructure import sandbox as sandbox_module
-from flowweave.shared.infrastructure.sandbox import DockerSandbox, ProcessSandbox
-from flowweave.shared.sandbox import sandbox_context
+from talos.modules.gates.application.executor import execute_gate
+from talos.shared.application.sandbox import SandboxExecution, SandboxLanguage
+from talos.shared.infrastructure import sandbox as sandbox_module
+from talos.shared.infrastructure.sandbox import DockerSandbox, ProcessSandbox
+from talos.shared.sandbox import sandbox_context
 
 
 class RecordingSandbox:

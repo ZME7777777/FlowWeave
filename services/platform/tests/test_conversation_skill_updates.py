@@ -5,19 +5,19 @@ import pytest
 from sqlalchemy import select
 from test_agent_workspaces import _ready_workspace_for_conversation
 
-from flowweave.modules.agent_sessions.application import conversations, flow_node_conversations
-from flowweave.modules.agent_sessions.application.runtime_config import config_from_binding
-from flowweave.modules.agent_sessions.infrastructure.models import (
+from talos.modules.agent_sessions.application import conversations, flow_node_conversations
+from talos.modules.agent_sessions.application.runtime_config import config_from_binding
+from talos.modules.agent_sessions.infrastructure.models import (
     AgentConversationBinding,
     AgentConversationCapability,
 )
-from flowweave.modules.users.application.security import FLOWWEAVE_USER_ID, tenant_user
-from flowweave.runtime.base import RuntimeProvider
-from flowweave.runtime.dependencies import runtime_context
-from flowweave.runtime.mock import MockRuntime
-from flowweave.shared.artifact_store import artifact_store_context
-from flowweave.shared.errors import DomainError
-from flowweave.shared.settings import settings_context
+from talos.modules.users.application.security import TALOS_USER_ID, tenant_user
+from talos.runtime.base import RuntimeProvider
+from talos.runtime.dependencies import runtime_context
+from talos.runtime.mock import MockRuntime
+from talos.shared.artifact_store import artifact_store_context
+from talos.shared.errors import DomainError
+from talos.shared.settings import settings_context
 
 
 @pytest.mark.parametrize("host", ["workspace", "node"])
@@ -72,7 +72,7 @@ def test_registered_skill_updates_keep_current_projection_and_immutable_history(
     )
     runtime = Runtime()
     with (
-        tenant_user(FLOWWEAVE_USER_ID),
+        tenant_user(TALOS_USER_ID),
         settings_context(settings),
         artifact_store_context(container.artifact_store),
         db_session_factory() as db,

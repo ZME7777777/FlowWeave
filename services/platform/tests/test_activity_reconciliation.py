@@ -2,11 +2,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from flowweave.modules.agent_sessions.application.activity_reconciliation import (
+from talos.modules.agent_sessions.application.activity_reconciliation import (
     read_activity_completion,
 )
-from flowweave.runtime.base import RuntimeHandle
-from flowweave.shared.errors import DomainError
+from talos.runtime.base import RuntimeHandle
+from talos.shared.errors import DomainError
 
 
 @pytest.fixture(autouse=True)

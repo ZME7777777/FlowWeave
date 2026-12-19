@@ -1,6 +1,7 @@
 import { expect, test, type Page, type Route, type WebSocketRoute } from '@playwright/test';
 
 const now = '2026-09-12T09:30:00Z';
+const previewPng = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLzwwAAAABJRU5ErkJggg==', 'base64');
 const nestedMarkdownSource = [
   '```markdown',
   '# 内层标题',
@@ -1193,8 +1194,9 @@ test('Agent session renders a completed long Markdown reply without manual expan
   await expect(page.getByText('完整 Markdown 内容', { exact: false })).toBeVisible();
   const table = page.locator('.conversation-markdown-table-scroll table');
   await expect(table).toBeVisible();
-  await expect(table.getByRole('columnheader', { name: '选择' })).toHaveCSS('white-space', 'nowrap');
-  await expect(table.locator('td').first()).toHaveCSS('white-space', 'nowrap');
+  await expect(table).toHaveCSS('table-layout', 'fixed');
+  await expect(table.getByRole('columnheader', { name: '选择' })).toHaveCSS('overflow-wrap', 'anywhere');
+  await expect(table.locator('td').first()).toHaveCSS('overflow-wrap', 'anywhere');
   await expect(page.locator('.conversation-markdown-table-scroll')).toHaveCSS('overflow-x', 'auto');
   const nestedSourceBlock = page.locator('.conversation-code-block').filter({ hasText: '外层源码的后续内容' });
   await expect(nestedSourceBlock).toHaveCount(1);
@@ -1345,21 +1347,38 @@ test('Existing conversation composers keep text and attachments isolated', async
     lifecycle: 'ACTIVE', streaming_callback_ready: true, write_available: true, execution_status: 'idle',
     created_at: now, updated_at: now,
   }));
+  const attachmentPath = (bindingId: string) => `/runtime/workspace/project/.uploads/${bindingId}.png`;
 
   await page.routeWebSocket('**/agent-workspaces/**/stream', () => undefined);
   await page.route('**/api/v1/**', async route => {
     const request = route.request();
-    const path = new URL(request.url()).pathname;
+    const { pathname: path, searchParams } = new URL(request.url());
     if (path.endsWith('/auth/me')) return authenticated ? json(route, user) : json(route, { error: { code: 'AUTHENTICATION_REQUIRED', message: '请先登录' } }, 401);
     if (path.endsWith('/auth/login') && request.method() === 'POST') { authenticated = true; return json(route, user); }
     if (path.endsWith('/agent-workspaces/default')) return json(route, workspace);
     if (path.endsWith('/runtime')) return json(route, { state: 'ACTIVE', write_available: true, updated_at: now });
     if (path.endsWith('/conversations') && request.method() === 'GET') return json(route, { items: conversations, next_cursor: null });
-    if (path.endsWith('/attachments') && request.method() === 'POST') {
+    if (path.endsWith('/attachments/uploads') && request.method() === 'POST') {
+      const bindingId = path.split('/').at(-3)!;
+      return json(route, { upload_id: bindingId, chunk_size: 262_144, uploaded_parts: [] }, 201);
+    }
+    if (path.endsWith('/parts/0') && request.method() === 'PUT') return route.fulfill({ status: 200 });
+    if (path.endsWith('/complete') && request.method() === 'POST') {
       const bindingId = path.split('/').at(-2)!;
       return json(route, {
-        filename: `${bindingId}.txt`, mime_type: 'text/plain', byte_size: 8,
-        path: `/runtime/workspace/project/uploads/${bindingId}.txt`,
+        filename: `${bindingId}.png`, mime_type: 'image/png', byte_size: previewPng.length,
+        path: attachmentPath(bindingId), image_data_url: `data:image/png;base64,${previewPng.toString('base64')}`,
+      }, 201);
+    }
+    if (path.endsWith('/workspace/file') && searchParams.get('include_hidden') === 'true'
+      && conversations.some(({ id }) => searchParams.get('binding_id') === id && searchParams.get('path') === attachmentPath(id))) {
+      return route.fulfill({ status: 200, contentType: 'image/png', body: previewPng });
+    }
+    if (path.endsWith('/hydration')) {
+      return json(route, {
+        events: { events: [], next_cursor: null, history_cursor: null, result: { status: 'COMPLETED' } },
+        context: { model_name: 'test-model', window_tokens: 128_000, used_tokens: 1_024, usage_current: true },
+        readiness: { ready: true, execution_status: 'idle' },
       });
     }
     if (path.endsWith('/events')) return json(route, { events: [], next_cursor: null, history_cursor: null, result: { status: 'COMPLETED' } });
@@ -1380,11 +1399,12 @@ test('Existing conversation composers keep text and attachments isolated', async
   await login(page);
   await page.goto('/agent/conversations/composer-scope-a');
   const composer = page.getByLabel('发送 Agent 消息');
-  const attachment = (name: string) => page.locator('.agent-composer .agent-attachments').getByText(name, { exact: true });
+  const attachment = (name: string) => page.locator('.agent-composer').getByTitle(`预览附件：${name}.png`);
+  const imageA = attachment('composer-scope-a').locator('img');
 
   await composer.fill('只属于会话 A 的草稿');
-  await page.getByLabel('上传附件').setInputFiles({ name: 'composer-scope-a.txt', mimeType: 'text/plain', buffer: Buffer.from('scope-a') });
-  await expect(attachment('composer-scope-a.txt')).toBeVisible();
+  await page.getByLabel('上传附件').setInputFiles({ name: 'composer-scope-a.png', mimeType: 'image/png', buffer: previewPng });
+  await expect(imageA).toHaveJSProperty('naturalWidth', 1);
 
   await page.getByRole('button', { name: '输入会话 B', exact: true }).click();
   await expect(page).toHaveURL(/\/agent\/conversations\/composer-scope-b$/);
@@ -1392,18 +1412,24 @@ test('Existing conversation composers keep text and attachments isolated', async
   await expect(page.locator('.agent-composer .agent-attachments')).toHaveCount(0);
 
   await composer.fill('只属于会话 B 的草稿');
-  await page.getByLabel('上传附件').setInputFiles({ name: 'composer-scope-b.txt', mimeType: 'text/plain', buffer: Buffer.from('scope-b') });
-  await expect(attachment('composer-scope-b.txt')).toBeVisible();
+  await page.getByLabel('上传附件').setInputFiles({ name: 'composer-scope-b.png', mimeType: 'image/png', buffer: previewPng });
+  await expect(attachment('composer-scope-b')).toBeVisible();
 
   await page.getByRole('button', { name: '输入会话 A', exact: true }).click();
   await expect(composer).toHaveValue('只属于会话 A 的草稿');
-  await expect(attachment('composer-scope-a.txt')).toBeVisible();
-  await expect(attachment('composer-scope-b.txt')).toHaveCount(0);
+  await expect(imageA).toHaveJSProperty('naturalWidth', 1);
+  await expect(attachment('composer-scope-b')).toHaveCount(0);
+
+  // A reload removes the in-memory upload response and forces the file API path.
+  await page.reload();
+  await expect(composer).toHaveValue('只属于会话 A 的草稿');
+  await expect(imageA).toHaveAttribute('src', /\/workspace\/file\?/);
+  await expect(imageA).toHaveJSProperty('naturalWidth', 1);
 
   await page.getByRole('button', { name: '输入会话 B', exact: true }).click();
   await expect(composer).toHaveValue('只属于会话 B 的草稿');
-  await expect(attachment('composer-scope-b.txt')).toBeVisible();
-  await expect(attachment('composer-scope-a.txt')).toHaveCount(0);
+  await expect(attachment('composer-scope-b').locator('img')).toHaveJSProperty('naturalWidth', 1);
+  await expect(attachment('composer-scope-a')).toHaveCount(0);
 });
 
 
@@ -1646,7 +1672,7 @@ test('A recovered gateway error does not split the process into two blocks', asy
   const events = [
     { id: 'user-1', event_type: 'MESSAGE', payload: { source: 'user', parent_id: '__root__', content: '继续', timestamp: now } },
     action('act-1', 'user-1', '检查凭据配置'), result('obs-1', 'act-1'),
-    // A transient gateway failure that FlowWeave recovers from by resuming.
+    // A transient gateway failure that Talos recovers from by resuming.
     { id: 'gateway-error', event_type: 'ERROR', payload: { source: 'environment', source_type: 'ConversationErrorEvent', parent_id: 'obs-1', content: 'BadGatewayError', error_code: 'BadGatewayError', classification: { kind: 'transient', retryable: true }, timestamp: now } },
     // After the resume the new action is parented on the error event.
     action('act-2', 'gateway-error', '重新读取仓库配置'), result('obs-2', 'act-2'),
@@ -2080,15 +2106,14 @@ test('Sidebar chat keeps a selected conversation reference on its first message'
   };
   const other = { ...source, id: 'sidebar-reference-other', display_title: '其他引用来源会话' };
   const sidebar = { ...source, id: 'sidebar-reference-draft', display_title: '侧边临时聊天' };
-  const selectedText = '这段文字应作为侧边提问的会话引用。';
+  const selectedText = 'SELECT id\nFROM example\nLIMIT 10;';
   const sourceHydration = {
     events: {
       events: [
-        { id: 'sidebar-reference-source-event', event_type: 'MESSAGE', payload: { source: 'agent', parent_id: '__root__', content: selectedText, timestamp: now } },
-        { id: 'sidebar-reference-followup', event_type: 'MESSAGE', payload: { source: 'user', parent_id: 'sidebar-reference-source-event', content: '继续展开', timestamp: now } },
-        { id: 'sidebar-reference-latest', event_type: 'MESSAGE', payload: { source: 'agent', parent_id: 'sidebar-reference-followup', content: Array.from({ length: 240 }, (_, index) => `后续内容 ${index}：这是一段足够长的正式回复，用来确保引用来源已经滚出可视区域。`).join('\n\n'), timestamp: now } },
+        { id: 'sidebar-reference-source-user', event_type: 'MESSAGE', payload: { source: 'user', parent_id: '__root__', content: '给出查询示例', timestamp: now } },
+        { id: 'sidebar-reference-source-event', event_type: 'MESSAGE', payload: { source: 'agent', parent_id: 'sidebar-reference-source-user', content: `\`\`\`sql\n${selectedText}\n\`\`\`\n\n${Array.from({ length: 240 }, (_, index) => `后续内容 ${index}：这是一段足够长的正式回复，用来确保引用来源已经滚出可视区域。`).join('\n\n')}`, timestamp: now } },
       ],
-      next_cursor: 'sidebar-reference-latest', history_cursor: null, result: { status: 'COMPLETED' },
+      next_cursor: 'sidebar-reference-source-event', history_cursor: null, result: { status: 'COMPLETED' },
     },
     context: { model_name: 'test-model', window_tokens: 128_000, used_tokens: 0, usage_current: true },
     readiness: { ready: true, execution_status: 'idle' },
@@ -2127,15 +2152,13 @@ test('Sidebar chat keeps a selected conversation reference on its first message'
   const sidebarPane = page.getByRole('region', { name: '侧边聊天' });
   await expect(sidebarPane).toBeVisible();
   await expect(sidebarPane.getByLabel('已添加的会话引用')).toHaveCount(0);
-  const sourceMessage = page.locator('[data-conversation-event-id="sidebar-reference-source-event"]');
+  const sourceMessage = page.locator('[data-conversation-event-id="sidebar-reference-source-event"] pre code');
   await expect(sourceMessage).toContainText(selectedText);
   await sourceMessage.scrollIntoViewIfNeeded();
   await sourceMessage.evaluate(element => {
-    const content = element.querySelector('p');
-    if (!content) throw new Error('Expected assistant message content');
     const selection = window.getSelection();
     const range = document.createRange();
-    range.selectNodeContents(content);
+    range.selectNodeContents(element);
     selection?.removeAllRanges();
     selection?.addRange(range);
     const surface = element.closest('.conversation-surface');
@@ -2165,12 +2188,13 @@ test('Sidebar chat keeps a selected conversation reference on its first message'
 
   await expect.poll(() => firstMessage).toMatchObject({
     content: '请解释这段内容',
-    references: [{ source_binding_id: source.id, source_event_id: 'sidebar-reference-source-event', selection: { compact_start: 0, compact_end: selectedText.replace(/\s+/g, '').length } }],
+    references: [],
+    annotations: [{ anchor_kind: 'CONVERSATION_TEXT', anchor: { source_binding_id: source.id, event_id: 'sidebar-reference-source-event', quote: selectedText }, comment: '' }],
   });
-  await expect(sidebarPane.locator('.conversation-message-reference')).toHaveCount(1);
+  await expect(sidebarPane.locator('.conversation-message-annotation')).toHaveCount(1);
   await mainSurface.evaluate(element => { element.scrollTop = element.scrollHeight; });
   await expect(sourceMessage).not.toBeInViewport();
-  await sidebarPane.locator('.conversation-message-reference').click();
+  await sidebarPane.locator('.conversation-message-annotation').click();
   await expect(sourceMessage).toBeInViewport();
   await expect(page.locator('.agent-workbench-main .conversation-reference-highlights i').first()).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`/agent/conversations/${source.id}$`));
@@ -2460,10 +2484,10 @@ test('Conversation attachments open in a preview dialog before the file sidebar'
     created_at: now, updated_at: now,
   };
   const attachment = {
-    filename: '需求说明.txt', mime_type: 'text/plain', byte_size: 24,
-    path: '/runtime/workspace/project/.uploads/requirements.txt',
+    filename: 'requirements.json', mime_type: 'application/json', byte_size: 36,
+    path: '/runtime/workspace/project/.uploads/attachment-preview-conversation-object--requirements.json',
   };
-  const hiddenPreviewRequests: string[] = [];
+  const attachmentContent = JSON.stringify({ description: '弹窗内可直接阅读附件内容' });
 
   await page.routeWebSocket('**/agent-workspaces/**/stream', () => undefined);
   await page.route('**/api/v1/**', async route => {
@@ -2477,14 +2501,26 @@ test('Conversation attachments open in a preview dialog before the file sidebar'
     if (path.endsWith('/conversations') && request.method() === 'GET') return json(route, { items: [conversation], next_cursor: null });
     if (path.endsWith('/events') || path.endsWith('/hydration')) {
       const eventPage = {
-      events: [{ id: 'attachment-user', event_type: 'MESSAGE', payload: { source: 'user', parent_id: '__root__', content: '请查看附件', attachments: [attachment], timestamp: now } }],
-      next_cursor: 'attachment-user', history_cursor: null, result: { status: 'COMPLETED' },
+        events: [
+          { id: 'attachment-user', event_type: 'MESSAGE', payload: { source: 'user', parent_id: '__root__', content: '请查看附件', attachments: [attachment], timestamp: now } },
+          { id: 'attachment-assistant', event_type: 'MESSAGE', payload: { source: 'agent', parent_id: 'attachment-user', content: `[查看原始附件](${attachment.path})`, timestamp: now } },
+        ],
+        next_cursor: 'attachment-assistant', history_cursor: null, result: { status: 'COMPLETED' },
       };
       return json(route, path.endsWith('/hydration') ? { events: eventPage, context: { model_name: 'test-model', window_tokens: 128_000, used_tokens: 1_024, usage_current: true }, readiness: { ready: true, execution_status: 'idle' } } : eventPage);
     }
-    if (path.endsWith('/file') && url.searchParams.get('preview') === 'true') {
-      hiddenPreviewRequests.push(url.searchParams.get('include_hidden') ?? '');
-      return route.fulfill({ status: 200, contentType: 'text/plain', headers: { 'X-Preview-Total-Bytes': '36' }, body: '弹窗内可直接阅读附件内容' });
+    if (path.endsWith('/workspace/file') && url.searchParams.get('path') === attachment.path) {
+      if (url.searchParams.get('include_hidden') !== 'true' || url.searchParams.get('binding_id') !== conversation.id) {
+        return json(route, { error: { code: 'AGENT_WORKSPACE_PATH_INVALID', message: '文件路径不在工作区范围内' } }, 422);
+      }
+      const download = url.searchParams.get('download') === 'true';
+      return route.fulfill({
+        contentType: attachment.mime_type,
+        headers: download
+          ? { 'Content-Disposition': `attachment; filename="${attachment.filename}"` }
+          : { 'X-Preview-Total-Bytes': String(Buffer.byteLength(attachmentContent)) },
+        body: attachmentContent,
+      });
     }
     if (path.endsWith('/work-directories')) return json(route, { root: { kind: 'ROOT', display_name: '根工作区', working_directory: '/runtime/workspace/project' }, items: [] });
     if (path.endsWith('/workspace')) return json(route, {
@@ -2502,28 +2538,34 @@ test('Conversation attachments open in a preview dialog before the file sidebar'
   await page.goto('/');
   await login(page);
   await page.goto('/agent/conversations/attachment-preview-conversation');
-  const attachmentButton = page.getByRole('button', {
-    name: '需求说明.txt text/plain · 24 B',
-  });
-  await attachmentButton.click();
+  const attachmentButton = page.getByRole('button', { name: 'requirements.json application/json · 36 B' });
+  const attachmentLink = page.getByRole('link', { name: '查看原始附件' });
+  await attachmentLink.click();
 
   const preview = page.getByRole('dialog', { name: '文件预览' });
   await expect(preview).toBeVisible();
-  await expect(preview.getByText('弹窗内可直接阅读附件内容')).toBeVisible();
-  await expect.poll(() => hiddenPreviewRequests).toContain('true');
+  await expect(preview.getByText('弹窗内可直接阅读附件内容', { exact: false })).toBeVisible({ timeout: 3_000 });
+  await expect(preview.getByRole('heading', { name: attachment.filename })).toBeVisible();
   await expect(page.locator('.agent-workspace-drawer')).not.toHaveClass(/tools-open/);
+  const downloadEvent = page.waitForEvent('download');
+  await preview.getByRole('link', { name: '下载' }).click();
+  const download = await downloadEvent;
+  expect(download.suggestedFilename()).toBe(attachment.filename);
+  expect(await download.failure()).toBeNull();
 
   await preview.getByRole('button', { name: '全屏预览' }).click();
   await expect(preview).toHaveClass(/fullscreen/);
   await page.keyboard.press('Escape');
   await expect(preview).toBeHidden();
 
-  await attachmentButton.click();
+  await attachmentLink.click();
   await expect(preview).toBeVisible();
   await preview.getByRole('button', { name: '在文件标签页打开' }).click();
   await expect(preview).toBeHidden();
   await expect(page.locator('.agent-workspace-drawer')).toHaveClass(/tools-open/);
   await expect(page.getByRole('button', { name: '隐藏隐藏文件和目录' })).toHaveAttribute('aria-pressed', 'true');
+  await attachmentButton.click();
+  await expect(preview.getByText('弹窗内可直接阅读附件内容', { exact: false })).toBeVisible();
 });
 
 test('Workspace file references open in a preview dialog', async ({ page }) => {
@@ -3186,7 +3228,7 @@ test('Empty Agent workspace creates a recoverable draft while editing a new sess
   const composer = page.getByLabel('发送 Agent 消息');
   await expect(composer).toBeEditable();
   await composer.fill('空工作区中的未发送草稿');
-  const storageValue = await page.evaluate(() => Object.entries(localStorage).find(([key]) => key.startsWith('flowweave:agent-conversation-draft:v2:agent-workspace:empty-draft-workspace:root'))?.[1] ?? '');
+  const storageValue = await page.evaluate(() => Object.entries(localStorage).find(([key]) => key.startsWith('talos:agent-conversation-draft:v2:agent-workspace:empty-draft-workspace:root'))?.[1] ?? '');
   expect(storageValue).toContain('空工作区中的未发送草稿');
 
   await page.reload();
@@ -3377,7 +3419,7 @@ test('New conversation draft remains isolated and can be resumed after switching
     title: '竞态会话 B',
   };
   await page.evaluate(reference => {
-    const key = Object.keys(localStorage).find(item => item.startsWith('flowweave:agent-conversation-draft:v2:agent-workspace:draft-race-workspace:root'));
+    const key = Object.keys(localStorage).find(item => item.startsWith('talos:agent-conversation-draft:v2:agent-workspace:draft-race-workspace:root'));
     if (!key) throw new Error('Expected new-conversation draft recovery');
     const recovery = JSON.parse(localStorage.getItem(key) ?? '{}');
     recovery.references = [reference];
@@ -3448,7 +3490,7 @@ test('First message removes the matching recoverable draft from the conversation
   await login(page);
   const draftId = '10000000-0000-4000-8000-000000000099';
   await page.evaluate(({ key, value }) => localStorage.setItem(key, JSON.stringify(value)), {
-    key: `flowweave:agent-conversation-draft:v2:agent-workspace:${workspace.id}:root`,
+    key: `talos:agent-conversation-draft:v2:agent-workspace:${workspace.id}:root`,
     value: {
       draft: { id: draftId, displayName: '根工作区', capabilityVersionIds: [] },
       content: '发送这个草稿', attachments: [], references: [], workspaceReferences: [], annotations: [],
@@ -3535,6 +3577,86 @@ test('First message keeps the new conversation visible while its routed read is 
   await expect(page.locator('.agent-workbench-empty')).toHaveCount(0);
 
   releaseConversationRead?.();
+});
+
+
+test('Pending first-message bootstrap stays reopenable and does not steal a later selection', async ({ page }) => {
+  let authenticated = false;
+  let releaseBootstrap: (() => void) | undefined;
+  const bootstrapResponse = new Promise<void>(resolve => { releaseBootstrap = resolve; });
+  const workspace = { id: 'bootstrap-selection-workspace', display_name: '首条消息选择工作区', desired_state: 'RUNNING', updated_at: now };
+  const existingConversation = {
+    id: 'bootstrap-existing', display_title: '保持选中的会话', title_state: 'MANUAL' as const,
+    lifecycle: 'ACTIVE' as const, streaming_callback_ready: true, write_available: true, execution_status: 'idle',
+    model_provider_id: 'bootstrap-provider', model_name: 'bootstrap-model', reasoning_effort: null,
+    created_at: now, updated_at: now,
+  };
+  const createdConversation = {
+    id: 'bootstrap-created', display_title: '延迟创建的会话', title_state: 'PENDING' as const,
+    lifecycle: 'ACTIVE' as const, streaming_callback_ready: true, write_available: true, execution_status: 'running',
+    model_provider_id: 'bootstrap-provider', model_name: 'bootstrap-model', reasoning_effort: null,
+    created_at: now, updated_at: now,
+  };
+
+  await page.routeWebSocket('**/agent-workspaces/**/stream', () => undefined);
+  await page.route('**/api/v1/**', async route => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith('/auth/me')) return authenticated
+      ? json(route, user)
+      : json(route, { error: { code: 'AUTHENTICATION_REQUIRED', message: '请先登录' } }, 401);
+    if (path.endsWith('/auth/login') && request.method() === 'POST') { authenticated = true; return json(route, user); }
+    if (path.endsWith('/agent-workspaces/default')) return json(route, workspace);
+    if (path.endsWith('/runtime')) return json(route, { state: 'ACTIVE', write_available: true, updated_at: now });
+    if (path.endsWith('/conversations') && request.method() === 'GET') return json(route, { items: [existingConversation], next_cursor: null });
+    if (path.endsWith('/conversations') && request.method() === 'POST') {
+      await bootstrapResponse;
+      return json(route, { conversation: createdConversation, accepted: true, cursor: 'bootstrap-created-event' }, 201);
+    }
+    if (path.endsWith('/conversations/bootstrap-existing') && request.method() === 'GET') return json(route, existingConversation);
+    if (path.endsWith('/conversations/bootstrap-created') && request.method() === 'GET') return json(route, createdConversation);
+    if (path.endsWith('/events')) return json(route, {
+      events: [], next_cursor: null, history_cursor: null, result: { status: 'COMPLETED' },
+    });
+    if (path.endsWith('/work-directories')) return json(route, {
+      root: { kind: 'ROOT', display_name: '根工作区', working_directory: '/runtime/workspace/project' }, items: [],
+    });
+    if (path.endsWith('/workspace')) return json(route, {
+      root: '/runtime/workspace/project', scope: { kind: 'ROOT', display_name: '根工作区' },
+      working_directory: '/runtime/workspace/project', work_directory: null, files: [], repositories: [],
+      runtime: {}, ide: { workspace_path: '/runtime/workspace/project', gateway: { supported: false, status: '不可用', note: '' } },
+    });
+    if (path.endsWith('/pending-confirmation')) return json(route, { pending: false });
+    if (path.endsWith('/input-readiness')) return json(route, { ready: true, execution_status: 'idle' });
+    if (path.endsWith('/context')) return json(route, { model_name: 'bootstrap-model', window_tokens: 128_000, used_tokens: 0, usage_current: true });
+    if (path.endsWith('/model-providers')) return json(route, [{
+      id: 'bootstrap-provider', name: '首条消息模型', connection_state: 'CONNECTED', models: [{ model_name: 'bootstrap-model', enabled: true, is_default: true }],
+    }]);
+    if (path.endsWith('/capabilities') || path.endsWith('/capability-collections')) return json(route, []);
+    return json(route, { error: { code: 'RESOURCE_NOT_FOUND', message: 'not found' } }, 404);
+  });
+
+  await page.goto('/');
+  await login(page);
+  await page.goto('/agent');
+  const composer = page.getByLabel('发送 Agent 消息');
+  await composer.fill('等待创建完成的首条消息');
+  await page.getByLabel('发送消息').click();
+
+  const pendingDraft = page.getByRole('button', { name: /等待创建完成的首条消息，正在创建会话/ });
+  await expect(pendingDraft).toBeVisible();
+  await page.getByRole('button', { name: '保持选中的会话', exact: true }).click();
+  await expect(page).toHaveURL(/\/agent\/conversations\/bootstrap-existing$/);
+
+  await pendingDraft.click();
+  await expect(page).toHaveURL(/\/agent$/);
+  await expect(page.getByRole('button', { name: '新会话配置', exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: '保持选中的会话', exact: true }).click();
+  await expect(page).toHaveURL(/\/agent\/conversations\/bootstrap-existing$/);
+  releaseBootstrap?.();
+  await expect(page.getByRole('button', { name: '延迟创建的会话', exact: true })).toBeVisible();
+  await expect(page).toHaveURL(/\/agent\/conversations\/bootstrap-existing$/);
 });
 
 
@@ -4621,7 +4743,8 @@ test('Opening an unread conversation keeps it read when an older list request fi
   await expect(unreadMarker).toHaveCount(0);
 });
 
-test('Conversation sidebar opens an activity session without changing its scroll position or groups', async ({ page }) => {
+for (const searchOnly of [true, false]) {
+test(searchOnly ? 'Native conversation search opens and highlights a formal result' : 'Conversation sidebar opens an activity session without changing its scroll position or groups', async ({ page }) => {
   let authenticated = false;
   const runningConversationPossiblyStuck = true;
   const workspace = { id: 'sidebar-workspace', display_name: '侧栏工作区', desired_state: 'RUNNING', updated_at: now };
@@ -4662,6 +4785,7 @@ test('Conversation sidebar opens an activity session without changing its scroll
     })),
     {
       id: 'sidebar-search-target', display_title: '搜索目标会话', title_state: 'MANUAL', lifecycle: 'ACTIVE',
+      archived_at: searchOnly ? now : null,
       streaming_callback_ready: true, write_available: true, execution_status: 'idle',
       created_at: '2026-09-12T08:30:00Z', updated_at: '2026-09-12T08:30:00Z',
     },
@@ -4671,8 +4795,10 @@ test('Conversation sidebar opens an activity session without changing its scroll
   const workDirectoryRenameWrites: Array<{ id: string; display_name: string }> = [];
   const search = {
     id: 'sidebar-search', query: '精准定位', state: 'SUCCEEDED',
+    next_cursor: searchOnly ? 'next-search-page' : null,
     hits: [{
       binding_id: 'sidebar-search-target', event_id: 'sidebar-search-event', title: '搜索目标会话',
+      archived_at: searchOnly ? now : null,
       source: 'agent', timestamp: '2026-09-12T08:30:00Z', content: '这是需要精准定位的搜索内容。',
     }],
   };
@@ -4713,8 +4839,19 @@ test('Conversation sidebar opens an activity session without changing its scroll
         next_cursor: null,
       });
     }
+    if (path.endsWith('/conversations/sidebar-search-target/restore') && request.method() === 'POST') {
+      const target = conversations.find(item => item.id === 'sidebar-search-target')!;
+      target.archived_at = null;
+      return json(route, target);
+    }
     if (path.endsWith('/conversation-searches') && request.method() === 'POST') return json(route, search);
-    if (path.endsWith('/conversation-searches/sidebar-search')) return json(route, search);
+    if (path.endsWith('/conversation-searches/sidebar-search')) {
+      if (new URL(request.url()).searchParams.has('cursor')) {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        return json(route, { ...search, hits: Array.from({ length: 12 }, (_, index) => ({ ...search.hits[0], event_id: `next-page-${index}`, title: `下一页结果 ${index}`, content: '精准定位 '.repeat(70) })), next_cursor: null });
+      }
+      return json(route, search);
+    }
     if (path.endsWith('/events')) {
       const bindingId = path.split('/').at(-2)!;
       const eventId = bindingId === 'sidebar-search-target' ? 'sidebar-search-event' : `${bindingId}-event`;
@@ -4748,6 +4885,67 @@ test('Conversation sidebar opens an activity session without changing its scroll
 
   await page.goto('/');
   await login(page);
+  await page.goto('/agent/conversations/sidebar-root-unread');
+
+  // Verify search directly before the unrelated sidebar layout assertions.
+  await page.getByRole('button', { name: '搜索会话' }).click();
+  await page.getByLabel('搜索会话内容').fill('精准定位');
+  await page.getByLabel('搜索会话内容').press('Enter');
+  if (searchOnly) {
+    const results = page.locator('.agent-conversation-search-results');
+    await expect(results.getByRole('button', { name: /搜索目标会话/ })).toBeVisible();
+    await results.evaluate(element => { element.scrollTop = element.scrollHeight; });
+    await results.dispatchEvent('wheel', { deltaY: 20 });
+    const arc = results.locator('.search-pull-arc');
+    const pullRegion = results.locator('.search-pull-more');
+    await expect.poll(async () => Number(await arc.getAttribute('data-progress'))).toBeGreaterThan(0);
+    const cancelled = await results.evaluate(element => !element.dispatchEvent(new WheelEvent('wheel', { deltaY: -5, cancelable: true, bubbles: true })));
+    expect(cancelled).toBe(true);
+    await page.waitForTimeout(500);
+    await expect.poll(async () => Number(await arc.getAttribute('data-progress'))).toBe(0);
+    await expect.poll(async () => pullRegion.evaluate(element => element.getBoundingClientRect().height)).toBe(0);
+    await expect(page.locator('.search-pull-more')).not.toBeVisible();
+    for (let i = 0; i < 8; i++) await results.dispatchEvent('wheel', { deltaY: 600 });
+    await page.waitForTimeout(500);
+    await expect(page.locator('.search-orbit-particles')).toHaveCount(0);
+    await expect.poll(async () => pullRegion.evaluate(element => element.getBoundingClientRect().height)).toBe(0);
+    await results.dispatchEvent('touchstart', { touches: [{ identifier: 1, clientY: 700, clientX: 0 }] });
+    for (let i = 0; i < 15; i++) {
+      await page.waitForTimeout(55);
+      await results.dispatchEvent('touchmove', { touches: [{ identifier: 1, clientY: 670 - i * 30, clientX: 0 }] });
+    }
+    await expect(arc).toHaveAttribute('data-ready', 'true');
+    await expect.poll(async () => pullRegion.evaluate(element => element.getBoundingClientRect().height)).toBeGreaterThan(110);
+    await page.waitForTimeout(500);
+    await expect(page.locator('.search-orbit-particles')).toHaveCount(0);
+    await results.dispatchEvent('touchmove', { touches: [{ identifier: 1, clientY: 330, clientX: 0 }] });
+    await expect(arc).toHaveAttribute('data-ready', 'false');
+    await expect(arc).toBeVisible();
+    await expect(page.locator('.search-orbit-particles')).toHaveCount(0);
+    for (let i = 0; i < 5; i++) {
+      await page.waitForTimeout(55);
+      await results.dispatchEvent('touchmove', { touches: [{ identifier: 1, clientY: 300 - i * 30, clientX: 0 }] });
+    }
+    await results.dispatchEvent('touchend', { touches: [] });
+    await expect(page.locator('.search-orbit-particles path')).toHaveCount(8);
+    const readingTop = await results.evaluate(element => element.scrollTop);
+    await expect(page.locator('.search-pull-more')).toHaveCount(0);
+    await expect(results.getByRole('button', { name: /下一页结果 0 / })).toHaveCount(1);
+    await expect.poll(async () => results.evaluate(element => element.scrollTop)).toBe(readingTop);
+    expect(await results.evaluate(element => element.scrollHeight - element.clientHeight - element.scrollTop)).toBeGreaterThan(200);
+  }
+  await page.getByRole('dialog').getByRole('button', { name: /搜索目标会话/ }).click();
+  await expect(page).toHaveURL(/\/agent\/conversations\/sidebar-search-target$/);
+  await expect(page.locator('[data-conversation-event-id="sidebar-search-event"]')).toHaveClass(/conversation-search-target/);
+  if (searchOnly) {
+    await expect(page.getByRole('button', { name: '恢复会话' })).toBeVisible();
+    await page.getByRole('button', { name: '恢复会话' }).click();
+    await expect(page.getByRole('alertdialog')).toContainText('其他会话保持归档');
+    await page.getByRole('alertdialog').getByRole('button', { name: '恢复并继续', exact: true }).click();
+    await expect(page.getByRole('button', { name: '恢复会话' })).toHaveCount(0);
+    await expect(page.locator('[data-conversation-binding-id="sidebar-search-target"]')).toBeVisible();
+    return;
+  }
   await page.goto('/agent/conversations/sidebar-root-unread');
 
   const sidebarList = page.locator('.agent-workbench-list');
@@ -4883,6 +5081,7 @@ test('Conversation sidebar opens an activity session without changing its scroll
   await expect(page).toHaveURL(/\/agent\/conversations\/sidebar-search-target$/);
   await expect(page.locator('[data-conversation-event-id="sidebar-search-event"]')).toHaveClass(/conversation-search-target/);
 });
+}
 
 test('Agent session exits the first-screen gate when hydration never settles', async ({ page }) => {
   let authenticated = false;

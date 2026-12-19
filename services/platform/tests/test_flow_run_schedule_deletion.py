@@ -1,17 +1,17 @@
 from sqlalchemy import select
 
-from flowweave.modules.orchestration.application import service
-from flowweave.modules.runs.infrastructure.models import (
+from talos.modules.orchestration.application import service
+from talos.modules.runs.infrastructure.models import (
     FlowRun,
     FlowRunSchedule,
     FlowRunScheduleOccurrence,
     NodeAttempt,
     NodeRun,
 )
-from flowweave.modules.tasks.infrastructure.models import BackgroundTask
-from flowweave.shared.artifact_store import artifact_store_context
-from flowweave.shared.domain.enums import AttemptState, FlowRunState, NodeRunState
-from flowweave.shared.settings import settings_context
+from talos.modules.tasks.infrastructure.models import BackgroundTask
+from talos.shared.artifact_store import artifact_store_context
+from talos.shared.domain.enums import AttemptState, FlowRunState, NodeRunState
+from talos.shared.settings import settings_context
 
 
 def test_deleting_schedule_queues_existing_record_cleanup_and_final_removal(

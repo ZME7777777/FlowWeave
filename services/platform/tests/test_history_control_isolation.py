@@ -10,8 +10,8 @@ from types import SimpleNamespace
 import pytest
 from starlette.requests import Request
 
-from flowweave.modules.agent_sessions.presentation import history_mcp as mcp
-from flowweave.shared.http import run_blocking_control
+from talos.modules.agent_sessions.presentation import history_mcp as mcp
+from talos.shared.http import run_blocking_control
 
 
 @pytest.fixture(autouse=True)

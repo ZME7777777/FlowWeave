@@ -12,21 +12,21 @@ import anyio
 import pytest
 from fastapi.testclient import TestClient
 
-from flowweave.bootstrap import runtime_provider as controller_module
-from flowweave.bootstrap.runtime_provider import (
+from talos.bootstrap import runtime_provider as controller_module
+from talos.bootstrap.runtime_provider import (
     RuntimeProviderSpec,
     TerminalStartWrite,
     create_app,
 )
-from flowweave.modules.environments.infrastructure import docker as environments_docker
-from flowweave.modules.sandboxes.infrastructure.docker import (
+from talos.modules.environments.infrastructure import docker as environments_docker
+from talos.modules.sandboxes.infrastructure.docker import (
     DockerObservation,
     DockerResourceUsage,
     DockerSandboxProvider,
     backend_name,
 )
-from flowweave.shared.errors import DomainError
-from flowweave.shared.infrastructure import docker_controller as docker_controller_module
+from talos.shared.errors import DomainError
+from talos.shared.infrastructure import docker_controller as docker_controller_module
 
 _API_KEY = "controller-api-test-key-with-at-least-32-bytes"
 _WORKER_KEY = "controller-worker-test-key-with-at-least-32-bytes"
@@ -170,6 +170,17 @@ def test_docker_usage_keeps_cpu_and_memory_when_writable_layer_size_is_unknown()
     assert usage.memory_usage_bytes == 512 * 1024**2
     assert usage.storage_usage_bytes is None
     assert usage.storage_limit is None
+
+
+def test_docker_usage_accepts_compose_binary_storage_limit() -> None:
+    usage = DockerSandboxProvider._usage_from_local(
+        '{"CPUPerc":"3.87%","MemUsage":"3.821GiB / 4GiB"}',
+        '{"SizeRw":77824,"HostConfig":{"StorageOpt":{"size":"4g"}}}',
+    )
+
+    assert usage.cpu_usage_percent == 3.87
+    assert usage.storage_usage_bytes == 77824
+    assert usage.storage_limit == "4g"
 
 
 def test_admin_observability_samples_usage_concurrently(monkeypatch) -> None:

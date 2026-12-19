@@ -4,7 +4,7 @@ import pytest
 from sqlalchemy import inspect, text
 from sqlalchemy.orm import Session
 
-from flowweave.shared.application.uow import SqlAlchemyUnitOfWork
+from talos.shared.application.uow import SqlAlchemyUnitOfWork
 
 
 def test_postgresql_schema_has_core_constraints_and_indexes(db_session_factory) -> None:
@@ -52,7 +52,7 @@ def test_async_uow_is_the_declared_transaction_boundary() -> None:
 
 @pytest.mark.asyncio
 async def test_run_event_trigger_notifies_after_commit(container, db_session_factory) -> None:
-    from flowweave.shared.models import FlowDefinition, FlowRun, RunEvent
+    from talos.shared.models import FlowDefinition, FlowRun, RunEvent
 
     with db_session_factory() as db:
         flow = FlowDefinition(
@@ -88,8 +88,8 @@ async def test_run_event_trigger_notifies_after_commit(container, db_session_fac
 
 
 def test_run_event_cursor_compensation_and_bounded_batches(db_session_factory) -> None:
-    from flowweave.modules.orchestration.application.service import events
-    from flowweave.shared.models import FlowDefinition, FlowRun, RunEvent
+    from talos.modules.orchestration.application.service import events
+    from talos.shared.models import FlowDefinition, FlowRun, RunEvent
 
     with db_session_factory() as db:
         flow = FlowDefinition(
@@ -140,8 +140,8 @@ async def test_slow_sse_consumer_does_not_block_fast_cursor_compensation(
     from functools import partial
     from time import monotonic
 
-    from flowweave.modules.orchestration.public import run_events_after
-    from flowweave.shared.models import FlowDefinition, FlowRun, RunEvent
+    from talos.modules.orchestration.public import run_events_after
+    from talos.shared.models import FlowDefinition, FlowRun, RunEvent
 
     event_count = 40
     batch_limit = 5
@@ -225,11 +225,11 @@ def test_attempt_confirmation_cas_allows_only_one_transaction(
 
     from sqlalchemy import func, select
 
-    from flowweave.modules.orchestration.application.service import confirm_start
-    from flowweave.shared.domain.errors import DomainError
-    from flowweave.shared.models import BackgroundTask, HumanAction, RunEvent
-    from flowweave.shared.schemas import AttemptStartWrite
-    from flowweave.shared.settings import settings_context
+    from talos.modules.orchestration.application.service import confirm_start
+    from talos.shared.domain.errors import DomainError
+    from talos.shared.models import BackgroundTask, HumanAction, RunEvent
+    from talos.shared.schemas import AttemptStartWrite
+    from talos.shared.settings import settings_context
 
     asset_response = client.post(
         "/api/v1/node-assets",

@@ -1,6 +1,6 @@
 # 本地启动
 
-本指南用于在本机运行完整 FlowWeave 开发栈。所有命令均从仓库根目录执行。
+本指南用于在 Windows 开发主机运行完整 Talos 开发栈。所有命令均从仓库根目录执行。
 
 ## 前置条件
 
@@ -17,7 +17,7 @@ cp .env.example .env
 
 最少需要在 `.env` 中完成以下配置：
 
-1. 将 `FLOWWEAVE_RUNTIME_HOST_WORKSPACE_ROOT` 改为 Docker daemon 可见的绝对路径，例如 `$PWD/var/workspaces` 展开后的绝对值。
+1. 将 `TALOS_RUNTIME_HOST_WORKSPACE_ROOT` 改为 Docker daemon 可见的绝对路径，例如 `$PWD/var/workspaces` 展开后的绝对值。
 2. 设置两个不同且长度至少 32 字符的 `DOCKER_CONTROLLER_API_KEY` 与 `DOCKER_CONTROLLER_WORKER_API_KEY`。
 3. 明确设置 `SANDBOX_RUNTIME_NETWORK_MODE=egress` 或 `isolated`。
 

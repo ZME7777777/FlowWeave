@@ -1,5 +1,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
 
+import { exerciseTerminalSelection, prepareTerminalClipboard, terminalSelectionOutput } from './terminalSelection';
+
 const now = '2026-10-29T01:00:00Z';
 function version(number: number) {
   return { id: `version-${number}`, environment_id: 'environment-1', version_no: number, parent_version_id: number > 1 ? `version-${number - 1}` : null,
@@ -244,3 +246,50 @@ test('FlowRun reference jumps to the Runs tab, expands the flow and scrolls to t
   await expect(page.locator('.flow-run-tree-run').filter({ hasText: 'Run #1 ·' })).toBeInViewport();
 
 });
+
+for (const platform of ['MacIntel', 'Win32'] as const) {
+  test(`environment terminal supports native selection and clears successful copies (${platform})`, async ({ page }) => {
+    await prepareTerminalClipboard(page, platform);
+    await setup(page, { active: true });
+    let dimensions = { cols: 80, rows: 24 };
+    const inputs: string[] = [];
+    await page.routeWebSocket('**/environment-setup-sessions/*/terminal*', socket => {
+      const url = new URL(socket.url());
+      dimensions = { cols: Number(url.searchParams.get('columns')), rows: Number(url.searchParams.get('rows')) };
+      socket.onMessage(message => {
+        const payload = JSON.parse(String(message));
+        if (payload.type === 'input') inputs.push(payload.data);
+        if (payload.type === 'resize') dimensions = { cols: payload.columns, rows: payload.rows };
+      });
+      socket.send(terminalSelectionOutput);
+    });
+    await page.getByRole('button', { name: '继续配置', exact: true }).click();
+    await exerciseTerminalSelection(page, page.locator('.terminal-screen .xterm-screen'), () => dimensions, inputs);
+  });
+}
+
+for (const platform of ['MacIntel', 'Win32'] as const) {
+  test(`FlowRun terminal supports native selection and clears successful copies (${platform})`, async ({ page }) => {
+    await prepareTerminalClipboard(page, platform);
+    let dimensions = { cols: 80, rows: 24 };
+    const inputs: string[] = [];
+    await page.route('**/api/v1/auth/me', route => json(route, { id: 'terminal-manager', username: 'manager', role: 'USER' }));
+    await page.routeWebSocket('**/*terminal*', socket => {
+      socket.onMessage(message => {
+        const payload = JSON.parse(String(message));
+        if (payload.type === 'input') inputs.push(payload.data);
+        if (payload.type === 'resize') dimensions = { cols: payload.columns, rows: payload.rows };
+      });
+      socket.send(terminalSelectionOutput);
+    });
+    await page.goto('/?terminalRun=selection-test');
+    await expect(page.locator('.agent-terminal-status')).toContainText('已连接');
+    const terminal = page.locator('.agent-runtime-terminal');
+    await exerciseTerminalSelection(page, terminal.locator('.xterm-screen'), () => dimensions, inputs);
+    await terminal.locator('.xterm-screen').click({ position: { x: 20, y: 8 }, clickCount: 2 });
+    await expect(terminal.locator('.xterm-selection > div')).not.toHaveCount(0);
+    await terminal.locator('.xterm-screen').click({ position: { x: 20, y: 8 }, button: 'right' });
+    await page.getByRole('menuitem', { name: '复制当前行', exact: true }).click();
+    await expect(terminal.locator('.xterm-selection > div')).toHaveCount(0);
+  });
+}

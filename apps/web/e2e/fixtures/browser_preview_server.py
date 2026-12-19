@@ -14,12 +14,12 @@ import uvicorn
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 
-from flowweave.bootstrap import api as bootstrap
-from flowweave.bootstrap.settings import Settings
-from flowweave.modules.agent_workspaces.presentation import router as browser
-from flowweave.modules.users.application import service as users
-from flowweave.modules.users.application.security import Principal, digest_session_token
-from flowweave.shared.infrastructure.browser_proxy import BrowserFetchPool
+from talos.bootstrap import api as bootstrap
+from talos.bootstrap.settings import Settings
+from talos.modules.agent_workspaces.presentation import router as browser
+from talos.modules.users.application import service as users
+from talos.modules.users.application.security import Principal, digest_session_token
+from talos.shared.infrastructure.browser_proxy import BrowserFetchPool
 
 PRINCIPAL = Principal("preview-user", "preview-user", "USER", True)
 COOKIE = "isolated-browser-preview-test-session"

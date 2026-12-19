@@ -5,8 +5,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from flowweave.modules.runs.infrastructure import event_listener
-from flowweave.shared.errors import DomainError
+from talos.modules.runs.infrastructure import event_listener
+from talos.shared.errors import DomainError
 
 
 class _FakeListenConnection:

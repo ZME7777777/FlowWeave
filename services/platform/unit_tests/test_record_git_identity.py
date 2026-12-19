@@ -6,14 +6,14 @@ import pytest
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session
 
-from flowweave.modules.orchestration.application import service
-from flowweave.modules.runs.application.git_settings import record_git_identity
-from flowweave.modules.users.application.security import tenant_user
-from flowweave.modules.users.infrastructure.models import User
-from flowweave.runtime.base import RuntimeAgentSpec
-from flowweave.runtime.request import build_runtime_request
-from flowweave.shared.models import FlowRun, NodeRun, RunSnapshot
-from flowweave.shared.schemas import AutomaticRunDraftWrite, StepwiseRunRecordWrite
+from talos.modules.orchestration.application import service
+from talos.modules.runs.application.git_settings import record_git_identity
+from talos.modules.users.application.security import tenant_user
+from talos.modules.users.infrastructure.models import User
+from talos.runtime.base import RuntimeAgentSpec
+from talos.runtime.request import build_runtime_request
+from talos.shared.models import FlowRun, NodeRun, RunSnapshot
+from talos.shared.schemas import AutomaticRunDraftWrite, StepwiseRunRecordWrite
 
 
 @pytest.fixture
@@ -91,7 +91,7 @@ def test_new_records_freeze_current_profile_and_runtime_uses_it(records, monkeyp
     other = db.get(FlowRun, second["id"])
     assert record_git_identity(other) == original
     db.get(User, "owner").display_name = "Later Profile"
-    from flowweave.shared.schemas import AutomaticRunDraftUpdateWrite
+    from talos.shared.schemas import AutomaticRunDraftUpdateWrite
 
     service.update_automatic_run_draft(
         db,
@@ -104,9 +104,9 @@ def test_new_records_freeze_current_profile_and_runtime_uses_it(records, monkeyp
     db.expire_all()
     assert record_git_identity(db.get(FlowRun, first.id)) == original
     assert record_git_identity(db.get(FlowRun, other.id)) == original
-    monkeypatch.setattr("flowweave.runtime.request.credentials_for_agent", lambda _db: ({}, ""))
+    monkeypatch.setattr("talos.runtime.request.credentials_for_agent", lambda _db: ({}, ""))
     monkeypatch.setattr(
-        "flowweave.runtime.request.node_attempt_workspace_context",
+        "talos.runtime.request.node_attempt_workspace_context",
         lambda _db, **kwargs: SimpleNamespace(
             runtime_working_directory="/runtime/workspace/project/" + kwargs["flow_run_id"]
         ),
@@ -131,7 +131,7 @@ def test_new_records_freeze_current_profile_and_runtime_uses_it(records, monkeyp
 
 def test_copy_and_import_freeze_current_profile_without_exporting_identity(records):
     db = records
-    from flowweave.shared.schemas import (
+    from talos.shared.schemas import (
         AutomaticRecordConfigExportWrite,
         AutomaticRecordConfigImportWrite,
         AutomaticRunCopyWrite,

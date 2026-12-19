@@ -14,20 +14,20 @@ import httpx
 import pytest
 from pydantic import SecretStr, ValidationError
 
-from flowweave.bootstrap.settings import Settings
-from flowweave.runtime.base import RuntimeHandle
-from flowweave.runtime.child_creation import (
+from talos.bootstrap.settings import Settings
+from talos.runtime.base import RuntimeHandle
+from talos.runtime.child_creation import (
     NativeChildConfiguration,
     NativeChildLaunchRequest,
     verify_child_configuration,
 )
-from flowweave.runtime.child_governance import (
+from talos.runtime.child_governance import (
     NativeChildPreparationOverrides,
     NativeChildStaticSecret,
 )
-from flowweave.runtime.mock import MockRuntime
-from flowweave.runtime.openhands import OpenHandsRuntime
-from flowweave.shared.errors import DomainError
+from talos.runtime.mock import MockRuntime
+from talos.runtime.openhands import OpenHandsRuntime
+from talos.shared.errors import DomainError
 
 
 @pytest.fixture

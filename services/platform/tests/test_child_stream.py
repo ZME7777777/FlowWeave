@@ -9,10 +9,10 @@ import pytest
 import test_child_sessions as child_fixtures
 from starlette.websockets import WebSocketDisconnect
 
-from flowweave.modules.agent_sessions.infrastructure.models import AgentConversationBinding
-from flowweave.modules.users.application.security import tenant_user
-from flowweave.runtime.base import RuntimeEvent, RuntimeEventBatch, RuntimeInputReadiness
-from flowweave.shared.errors import DomainError
+from talos.modules.agent_sessions.infrastructure.models import AgentConversationBinding
+from talos.modules.users.application.security import tenant_user
+from talos.runtime.base import RuntimeEvent, RuntimeEventBatch, RuntimeInputReadiness
+from talos.shared.errors import DomainError
 
 parent_graph = child_fixtures.parent_graph
 parent_profile = child_fixtures.parent_profile
@@ -65,10 +65,10 @@ def test_open_child_stream_revalidates_before_forwarding_late_frames(native_stre
         assert socket.receive_json()["seq"] == 7
         with x.g.sessions() as db:
             if revocation == "session-fence":
-                from flowweave.modules.agent_workspaces.infrastructure.models import (
+                from talos.modules.agent_workspaces.infrastructure.models import (
                     AgentWorkspaceRuntime,
                 )
-                from flowweave.shared.models import FlowRunRuntime
+                from talos.shared.models import FlowRunRuntime
 
                 cls = AgentWorkspaceRuntime if x.g.kind == "AGENT_WORKSPACE" else FlowRunRuntime
                 db.get(cls, x.g.runtime_id).status = "RECONNECTING"
@@ -141,7 +141,7 @@ def test_child_hydration_marks_incremental_only_for_a_native_ancestor(
 def test_idle_child_stream_rechecks_authority_without_waiting_for_a_native_frame(
     native_stream, monkeypatch
 ):
-    from flowweave.shared import runtime_stream
+    from talos.shared import runtime_stream
 
     x, _, closed, _, _ = native_stream
     sleep = asyncio.sleep

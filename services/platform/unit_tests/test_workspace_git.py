@@ -13,13 +13,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from flowweave.modules.agent_workspaces.application import workspace
-from flowweave.runtime.base import RuntimeHandle
-from flowweave.runtime.dependencies import runtime_context
-from flowweave.runtime.openhands import OpenHandsRuntime
-from flowweave.runtime.workspace_git import WORKSPACE_GIT_SCRIPT
-from flowweave.shared.errors import DomainError
-from flowweave.shared.schemas import WorkspaceGitSwitchWrite
+from talos.bootstrap.settings import Settings
+from talos.modules.agent_workspaces.application import workspace
+from talos.runtime.base import RuntimeHandle
+from talos.runtime.dependencies import runtime_context
+from talos.runtime.openhands import OpenHandsRuntime
+from talos.runtime.workspace_git import WORKSPACE_GIT_SCRIPT
+from talos.shared.errors import DomainError
+from talos.shared.schemas import WorkspaceGitSwitchWrite
+from talos.shared.settings import settings_context
 
 
 def git(repository, *args):
@@ -65,6 +67,74 @@ def operation(repository, action="switch", **values):
         check=True,
     )
     return json.loads(result.stdout)
+
+
+def test_git_commit_diff_streams_bounded_pages_with_signed_cursors(tmp_path, monkeypatch):
+    user_id = "00000000-0000-0000-0000-000000000001"
+    user_root = tmp_path / "users" / user_id
+    repository = user_root / "repo"
+    repository.mkdir(parents=True)
+    git(repository, "init", "--initial-branch=main")
+    git(repository, "config", "user.name", "FlowWeave Test")
+    git(repository, "config", "user.email", "test@example.invalid")
+    (repository / "large.txt").write_text("base\n")
+    git(repository, "add", ".")
+    git(repository, "commit", "-m", "base")
+    (repository / "large.txt").write_text("first\n" + "same\n" * 12_000 + "last\n")
+    git(repository, "commit", "-am", "large change")
+    commit = git(repository, "rev-parse", "HEAD")
+    repository_path = "/runtime/workspace/project/users/test/repo"
+    monkeypatch.setattr(
+        workspace,
+        "_authorized_repository",
+        lambda *_args: (repository, repository_path),
+    )
+
+    with settings_context(Settings(credentials_master_key="test-git-diff-cursor-key-0123456789")):
+        pages = [workspace.git_file_diff(
+            user_root, "/runtime/workspace/project/users/test", (repository_path,),
+            repository_path, commit, "large.txt", page_size=12 * 1024,
+        )]
+        while pages[-1]["next_cursor"]:
+            pages.append(workspace.git_file_diff(
+                user_root, "/runtime/workspace/project/users/test", (repository_path,),
+                repository_path, commit, "large.txt", pages[-1]["next_cursor"], 12 * 1024,
+            ))
+        combined = "".join(page["diff"] for page in pages)
+        assert len(pages) > 1
+        assert pages[-1]["next_cursor"] is None
+        assert combined.count("+same") == 12_000
+        assert "+last" in combined
+        assert max(len(page["diff"].encode()) for page in pages) <= 512 * 1024
+
+        cursor = pages[0]["next_cursor"]
+        assert cursor
+        corrupted = cursor[:-1] + ("A" if cursor[-1] != "A" else "B")
+        with pytest.raises(DomainError, match="分页标识"):
+            workspace.git_file_diff(
+                user_root, "/runtime/workspace/project/users/test", (repository_path,),
+                repository_path, commit, "large.txt", corrupted, 12 * 1024,
+            )
+
+
+def test_unmerged_path_has_one_working_entry_and_a_two_way_diff(repository):
+    path = repository / "file.txt"
+    path.write_text("ours\n")
+    git(repository, "commit", "-am", "ours")
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        git(repository, "-c", "merge.conflictStyle=merge", "merge", "feature/中文")
+    assert error.value.returncode == 1
+
+    runtime = "/runtime/workspace/project"
+    scope = (repository, runtime, (runtime,), runtime)
+    changes = workspace.git_working_changes(*scope)
+    assert changes["staged"] == []
+    assert changes["unstaged"] == [{"path": path.name, "status": "U"}]
+
+    diff = workspace.git_working_file_diff(*scope, "UNSTAGED", path.name)
+    assert diff["conflicted"] is True
+    assert "@@ -1 +1,5 @@" in diff["diff"]
+    assert "+<<<<<<< HEAD\n ours\n+=======\n+feature\n+>>>>>>> " in diff["diff"]
 
 
 def test_switch_local_branch_preserves_unrelated_edits_and_disables_hooks(repository):
@@ -271,7 +341,7 @@ def test_adapter_reports_errors_without_exposing_git_output(monkeypatch, error):
 
 @pytest.mark.parametrize("host", ["agent_workspaces", "agent_sessions"])
 def test_branch_routes_forward_the_exact_authorized_host_and_scope(monkeypatch, host):
-    router = importlib.import_module(f"flowweave.modules.{host}.presentation.router")
+    router = importlib.import_module(f"talos.modules.{host}.presentation.router")
     application = (
         router.workspace
         if host == "agent_workspaces"

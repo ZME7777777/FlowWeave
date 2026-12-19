@@ -1,60 +1,49 @@
-# FlowWeave 协作指南
+# Talos 协作指南
 
-本文件适用于整个 FlowWeave 仓库，并补充上级
+本文件适用于整个 Talos 仓库，并补充上级
 `/Users/zhengmengen/WorkSpace/AGENTS.md`。若目标目录存在更近的 `AGENTS.md`，优先遵守离目标文件最近的说明。
 
 
 ## Agent 工作区浏览器界面
 
 - 浏览器地址栏由 `apps/web/src/components/agent-session/AgentSessionWorkbench.tsx` 的 `WorkspaceBrowser` 渲染；新工作区标签页本身就是浏览器，不要在启动页重复提供“浏览器”工具卡片。
-- 浏览器与启动页视觉样式集中于 `apps/web/src/pages/agent-workbench.css`；修改后至少运行 `pnpm --filter @flowweave/web typecheck`，并运行 `agent-conversation-schedules.spec.ts` 中对应的定向端到端用例。
+- 浏览器与启动页视觉样式集中于 `apps/web/src/pages/agent-workbench.css`；修改后至少运行 `pnpm --filter @talos/web typecheck`，并运行 `agent-conversation-schedules.spec.ts` 中对应的定向端到端用例。
 
-## 远程部署与私有配置
+## Windows 本地开发部署
 
-生产服务器地址、域名、账号、SSH 配置、部署根目录、网络拓扑和运行时路径都不得提交到 Git，亦不得写入公开文档、Issue、PR、聊天记录或构建日志。将此类信息仅保存在本机受权限保护且被 Git 忽略的 `.local/remote-deploy.env` 中；从 `deploy/remote-deploy.env.example` 创建该文件。
+Talos 当前只部署到用户管理的 Windows 开发主机。Docker Engine 运行在该主机的 WSL 中；已恢复的服务使用 WSL 受保护目录内的 `docker-compose.yaml` 与 `.env`，而不是仓库的 `infra/compose.yaml` 或工作树 `.env`。`infra/compose.yaml` 只用于没有待恢复持久数据的全新本地栈，绝不可用它覆盖恢复后的 WSL 栈。
 
-任何远程部署、发布、远端镜像、生产、SSH 或远端排障，先完整读取 `docs/deployment.md` 和 `docs/local-build-and-deploy.md`，然后运行：
+部署前完整阅读 `docs/deployment.md` 和 `docs/local-build-and-deploy.md`。在 Windows 主机本机执行时，使用工作树中的 `.local/windows-wsl-deploy.env` 和 `scripts/deploy-wsl-web.sh`。从另一台开发机或 Codex 会话发起时，先读取 Git 忽略的 `.local/windows-wsl-control.env`，再执行：
 
 ```bash
-scripts/verify-remote-deploy.sh --config .local/remote-deploy.env \
-  --commit <已提交的完整或短 SHA> --scope <web|platform|runtime|other>
+scripts/verify-windows-wsl-deploy.sh --config .local/windows-wsl-control.env
 ```
 
-预检必须复述从本地配置读取的目标、部署根、主 Compose/env、构建/镜像目录、可选 stream-api Compose/env、发布范围和 commit，并通过只读 SSH 验证其 Compose 拓扑。未提供有效本地配置，或声明入口未通过预检时停止，不得猜测 SSH 别名、目标环境、Compose 入口或 stream-api 所属项目。普通部署严禁 `docker compose down -v`、删除 volume/Workspace、覆盖远端 Compose 或环境文件。`make rebuild-deploy` 和 `infra/compose.yaml` 仅用于本地；绝不可当作远端部署入口。
+该预检只通过已配置的 SSH 目标检查 Windows、WSL、工作树和运行配置是否可用，不会拉取、构建或重启服务。若配置缺失、目标不可达或工作树不干净，停止并向用户说明；不得猜测 SSH 目标、Windows/WSL 路径、Compose 入口，也不得自行 `reset --hard`、`clean` 或覆盖文件。只有用户明确要求部署且预检通过后，才按文档对相应服务执行更新。
 
-### 受管内部服务器的配置变更
+更新 API 时，必须从同一工作树同步更新并 recreate `stream-api`；不得以 orphan 或 `--remove-orphans` 忽略它。发生故障时先保留日志和数据库错误状态，再仅回滚受影响服务；禁止使用删除 volume、清空 Workspace、`reset --hard` 或 `clean -f` 代替回滚。
 
-仅当请求人在当前会话明确确认目标是其受管内部服务器，并明确授权本次变更时，发布人员可以在已通过预检的唯一目标上更新服务器侧 Compose 或环境文件。该例外仅用于让已提交版本新增或变更的服务可部署，且必须同时满足：
-
-- 先在服务器侧为原 Compose 和环境文件创建带时间戳、权限保持不变的备份；绝不将其复制到仓库、日志或聊天中。
-- Compose 改动必须是明确的服务级补丁，沿用已验证的网络、卷、镜像命名和健康检查约定；不得用本地 `infra/compose.yaml` 覆盖远端文件，或改变无关服务。
-- 新增密钥只能在目标服务器通过安全随机源生成并直接写入受保护环境文件；不得回显、记录、提交或在任何 URL／镜像层中传递明文。密钥变更只限本次新增服务所需变量。
-- 修改后必须先运行 `docker compose config --quiet`，再按受影响服务执行构建、迁移、健康检查和路由验证；若任一步失败，保留日志并从刚创建的备份仅恢复本次触及的文件或服务。
-- 即使适用本例外，仍禁止删除卷、工作区或持久数据，禁止 `docker compose down -v`、`--remove-orphans`、`docker system prune`、`reset --hard` 或任何未经单独明确授权的清理操作。
-
-远程 Compose、环境文件、持久数据路径和私有入口均为服务器侧资产，不得复制进仓库。更新 API 时，必须从同一已提交版本同步更新并 recreate `stream-api`；不得以 orphan 或 `--remove-orphans` 忽略它。发生故障时先保留日志和数据库错误状态，再仅回滚受影响服务；禁止使用删除 volume、清空 Workspace、`reset --hard` 或 `clean -f` 代替回滚。
-
-普通 `web`／`platform` 发布必须按 `docs/deployment.md` 使用 `make remote-release-prepare` 的 commit-bound 最小上下文，并在健康、版本与路由验收后执行 `make remote-release-finish`，保留最近三份成功上下文、最近 24 小时的受管上下文、所有实际路径引用和每仓库一个回滚镜像，避免继续创建无人管理的源码副本和 tar 包。该收尾只回收受管发布上下文与精确平台／Web 历史 image tags，不得扩大为共享 BuildKit、卷、Workspace 或数据库备份清理；Runtime 发布继续遵守独立预检与活跃会话门禁。
+这是局域网开发环境，不需要生产发布审批。真实局域网地址、端口和路径只保存在 Git 忽略的本机控制配置中；`.env`、密码、令牌和密钥仍不得提交、回显到日志或写入镜像。普通重建仍禁止 `docker compose down -v`、删除 volume 或工作区；任何清理持久数据的操作必须先获得明确授权。
 
 ## OpenHands-first 架构原则
 
-- FlowWeave 的产品设计、用户流程和业务边界是需求来源；OpenHands 是 Agent 执行能力的实现依赖，不是产品能力清单。
-- FlowWeave 是控制面，只负责能力治理、不可变版本冻结、权限、策略、审批、审计、资源隔离和业务投影。
+- Talos 的产品设计、用户流程和业务边界是需求来源；OpenHands 是 Agent 执行能力的实现依赖，不是产品能力清单。
+- Talos 是控制面，只负责能力治理、不可变版本冻结、权限、策略、审批、审计、资源隔离和业务投影。
 - Tool、Skill、Plugin、MCP、Hook、Agent Definition、Task 子 Agent、Condenser、Memory、Critic、Fork 和 ACP 等执行能力应由 OpenHands 正式类型、事件、API 和生命周期实现。
 - 不得用提示词、私有控制 JSON、文本约定、私有 HTTP 或平台自建执行器模拟 OpenHands 已提供的能力。
-- FlowWeave 显式传入的 Runtime 能力必须可追溯到固定 version、digest、blob/hash 和 Snapshot Runtime Manifest，明文 Secret 不得持久化进入 Runtime。OpenHands 原生的 HOME/项目 ambient Plugin 发现明确允许，它不是 FlowWeave 冻结 Plugin 的替代事实源，也不得用私有字段或源码补丁禁用。
+- Talos 显式传入的 Runtime 能力必须可追溯到固定 version、digest、blob/hash 和 Snapshot Runtime Manifest，明文 Secret 不得持久化进入 Runtime。OpenHands 原生的 HOME/项目 ambient Plugin 发现明确允许，它不是 Talos 冻结 Plugin 的替代事实源，也不得用私有字段或源码补丁禁用。
 - 事件关联必须使用 OpenHands 正式的 `id`、`parent_id`、`action_id`、`tool_call_id`、cursor 等字段，不得按事件顺序、名称或文本猜测。
 - 平台内置 MCP 使用治理／业务双视图：在能力仓库中以只读 `is_builtin` 项展示并允许通过固定 Environment Version 执行正式 MCP 连接与工具目录探针，但不得出现在普通会话、定时预设、FlowRun 节点或其他用户可配置能力候选中，也不得通过直接版本 ID、编辑、删除或普通导入绕过；只能由对应平台业务生命周期按需装配。
 
 
 ## OpenHands 源码与镜像基线
 
-OpenHands `baseline` 是 FlowWeave 的持续集成基线：先合并已验证的 upstream `main`，再在同一 `baseline` 分支追加经审计的 FlowWeave Runtime 扩展。当前上游锚点为 `ce5716a3c0a955a85bb0cc4dcfaa94d5fefcda50`，四包发布版本为 `1.58.2`；实际 Runtime 身份始终以 `baseline` 的固定 commit、归档 SHA-256 和 source lock 为准，而非假定等于上游锚点或浮动分支 HEAD。
+OpenHands `baseline` 是 Talos 的持续集成基线：先合并已验证的 upstream `main`，再在同一 `baseline` 分支追加经审计的 Talos Runtime 扩展。当前上游锚点为 `ce5716a3c0a955a85bb0cc4dcfaa94d5fefcda50`，四包发布版本为 `1.58.2`；实际 Runtime 身份始终以 `baseline` 的固定 commit、归档 SHA-256 和 source lock 为准，而非假定等于上游锚点或浮动分支 HEAD。
 
-- SDK 源码工作树可在 `baseline` 分支实施最小、可测试的 FlowWeave 扩展；不得直接修改 `main`，不得基于浮动上游提交构建，也不得在镜像构建期施加未进入 `baseline` 提交的源码补丁。
-- 每次合并上游后必须重新验证所有 FlowWeave 扩展；发生冲突时保留扩展的明确契约、更新其测试，并以新的 `baseline` commit、不可变归档和镜像 provenance 锁定。
+- SDK 源码工作树可在 `baseline` 分支实施最小、可测试的 Talos 扩展；不得直接修改 `main`，不得基于浮动上游提交构建，也不得在镜像构建期施加未进入 `baseline` 提交的源码补丁。
+- 每次合并上游后必须重新验证所有 Talos 扩展；发生冲突时保留扩展的明确契约、更新其测试，并以新的 `baseline` commit、不可变归档和镜像 provenance 锁定。
 - 每次推进或发布受治理的 baseline，必须同步更新独立 Agent Workspace Runtime：更新 source lock／归档／构建身份，验证固定镜像，再在正式活跃会话门禁通过后通过平台 replacement 更新既有 generation。仅更新 SDK、镜像 tag、Web／API／Worker 或 Provider 不算完成。验收必须核对实际运行容器的 image digest、四包版本、`/server_info.build_git_sha`、provenance 与本次 source lock 一致，并验证本次变更所需 capability 及原会话恢复；运行中会话阻止切换时记录待完成项，不能声称已同步。流程 Environment Version 保持不可变，不因此改写既有 FlowRun 的冻结镜像。详见 `docs/deployment.md` 的独立 Agent Runtime 基线同步流程。
-- FlowWeave 适配器只能消费这些扩展提供的正式 OpenHands 路由、类型和事件生命周期；不得用平台侧重算、完整历史或模型 usage 统计伪造当前 View 指标。
+- Talos 适配器只能消费这些扩展提供的正式 OpenHands 路由、类型和事件生命周期；不得用平台侧重算、完整历史或模型 usage 统计伪造当前 View 指标。
 
 - SDK 源码：`/Users/zhengmengen/WorkSpace/openhands/software-agent-sdk-total-tokens-1.47`（`baseline`）
 - 历史兼容基线：`v1.42.0` / `f09e03eac772290feeb51b7d7390ffaefeca1a09`
@@ -73,7 +62,7 @@ git -C /Users/zhengmengen/WorkSpace/openhands/software-agent-sdk-total-tokens-1.
   openhands-agent-server openhands-sdk openhands-tools openhands-workspace
 ```
 
-证据优先级从强到弱为：固定源码构建的实际镜像及可执行探针、固定 commit 源码和测试、FlowWeave source lock 与适配代码、历史兼容源码和镜像、版本明确匹配的官方文档。不得凭记忆或浮动 `main` 推断契约。
+证据优先级从强到弱为：固定源码构建的实际镜像及可执行探针、固定 commit 源码和测试、Talos source lock 与适配代码、历史兼容源码和镜像、版本明确匹配的官方文档。不得凭记忆或浮动 `main` 推断契约。
 
 ## FlowRun Runtime 重构恢复方式
 
@@ -114,7 +103,7 @@ git -C /Users/zhengmengen/WorkSpace/openhands/software-agent-sdk-total-tokens-1.
 - 所有弹窗、浮层和菜单除原有操作或关闭按钮外，均须支持点击外部区域和按 `Escape` 关闭。
 - 每个 Tab 必须保有独立页面快照；切换至其他 Tab 后再返回时，应恢复离开时的页面状态，不得重置。
 - 所有使用 `Command` 或 `Option` 的快捷键，必须同时提供 Windows 对应的 `Ctrl` 或 `Alt` 快捷键支持。
-- 产品页面不得直接呈现浏览器默认样式的文本域、下拉框或选择框。原生 `<textarea>` 可作为稳定的内部编辑实现（尤其是会话输入、IME、多行编辑和无障碍场景），但必须通过 FlowWeave 自定义组件或样式提供一致的视觉、焦点、尺寸、快捷键和可达性交互；不得因形式上的替换而破坏已验证的编辑体验。筛选、配置和表单选择器仍禁止使用原生 `<select>`、`<option>` 或浏览器默认下拉界面。
+- 产品页面不得直接呈现浏览器默认样式的文本域、下拉框或选择框。原生 `<textarea>` 可作为稳定的内部编辑实现（尤其是会话输入、IME、多行编辑和无障碍场景），但必须通过 Talos 自定义组件或样式提供一致的视觉、焦点、尺寸、快捷键和可达性交互；不得因形式上的替换而破坏已验证的编辑体验。筛选、配置和表单选择器仍禁止使用原生 `<select>`、`<option>` 或浏览器默认下拉界面。
 - 对可多选且有详情入口的资源列表：点击标题/名称仅打开该资源的详情页面或详情弹窗；点击行内其他非交互区域仅切换该行复选框。复选框、标题、菜单、链接和行操作必须阻止事件冒泡，避免选择与详情打开同时发生；键盘 `Space` 用于选择、`Enter` 用于打开详情。
 - 设计新的功能或页面前，先参考仓库内已有设计；既有界面经过反复打磨，默认应继承本节的全部准则。
 
@@ -156,7 +145,7 @@ git -C /Users/zhengmengen/WorkSpace/openhands/software-agent-sdk-total-tokens-1.
 - 连续运行草稿保存使用乐观锁 `expected_row_version`。前端遇到 `VERSION_CONFLICT` 时可仅对同一未启动草稿读取最新详情后，以用户当前编辑的严格写入载荷重试一次；不得回显详情中的冻结审计字段，也不得吞掉其他错误或无限重试。
 - 普通消息 POST 成功与 OpenHands 正式用户事件进入浏览器事件窗口之间存在短暂竞态；在当前 binding 收到服务端返回的 `cursor` 对应正式事件前，`AgentSessionWorkbench` 必须保留“正在提交消息”状态并抑制陈旧 `monitoring.possibly_stuck`，确认后立即恢复真实监控显示。该确认门控必须有界，并在失败、切换 binding 或超时后清除。
 - 临时侧边聊天必须由服务端 `AgentSidebarConversation` 以主会话 binding 关联，并在一小时 TTL 到期后由后台任务删除 OpenHands 原生会话、绑定私有记录和附件；浏览器已取得的事件可继续阅读，但后续发送必须以 `AGENT_SIDEBAR_CONVERSATION_EXPIRED` 拒绝。临时 binding 不得出现在普通会话列表、活动列表或搜索投影中；侧栏首条消息可携带主会话的正式事件引用，主会话元数据只作为受限系统上下文。
-- 认证管理、大模型管理，以及 FlowRun 的配置、运行记录和运行时资源按 FlowWeave 用户隔离；流程定义、节点能力和目录保持共享。历史认证、模型提供商和 FlowRun 记录迁移给 `FLOWWEAVE_USER_ID`；流程执行仅可解析当前用户可见的认证和模型提供商，禁止共享流程复用其他用户凭据。
+- 认证管理、大模型管理，以及 FlowRun 的配置、运行记录和运行时资源按 Talos 用户隔离；流程定义、节点能力和目录保持共享。历史认证、模型提供商和 FlowRun 记录迁移给 `FLOWWEAVE_USER_ID`；流程执行仅可解析当前用户可见的认证和模型提供商，禁止共享流程复用其他用户凭据。
 - 会话列表的整条会话内容区是统一的原生拖拽源：拖入发送框时添加会话引用，拖到同一工作区的其他会话位置时调整顺序；不得使用独立排序把手或拆分拖拽命中区。
 - 账户菜单打开的设置页面由 `App.tsx` 的会话级 `openSettingsViews` 管理；每个设置视图至多一个临时标签，关闭当前标签时优先选择右侧、否则左侧相邻标签，关闭最后一个则回到节点资产。仅当 `.context-tabs` 存在时显示固定导航与临时标签间的分隔线；其布局需保留标题收缩、图标模式与横向滚动能力。
 - OpenHands interruption has a distinct formal `STATE` / `InterruptEvent` emitted after the native conversation transitions to `PAUSED`; synthetic `AgentErrorEvent` records only repair unmatched tool calls. In `AgentSessionWorkbench`, an `InterruptEvent` descended from the active user turn must take precedence over residual tool activity when resolving a native `paused` readiness state. Do not treat arbitrary `AgentErrorEvent` values as terminal because they are recoverable.
@@ -184,9 +173,9 @@ git -C /Users/zhengmengen/WorkSpace/openhands/software-agent-sdk-total-tokens-1.
 - Case 阶段的 `CaseStage.flow_run_id` 是已完整配置的运行模板，Case 永不直接启动它；`current_execution_flow_run_id` 指向由模板复制的当前独立执行记录。0163 之前的直接阶段绑定迁移时必须移到 `current_execution_flow_run_id` 并清空模板字段，绝不可把历史执行误作可复用模板。逐步模板必须是子逐步记录，且从起点可达的所有节点都已有完整草稿；复制保留全图草稿，但下游实际启动仍须等待所有直接前驱接受。逐步节点重跑必须创建新的 NodeRun/Attempt 和新的原生会话 Binding，但重用同一 FlowRun 节点工作目录；旧 Binding、会话事件、工作区内容和执行记录必须保留，绝不可覆盖或删除。
 - 逐步运行的前驱节点重跑窗口只在其所有直接后继仍是未物化的待启动草稿时开放；后继一旦已有 NodeRun 即不可回退。工作台通过双击符合条件的已接受前驱节点重新进入编辑，保存草稿后左侧记录按钮必须显示“重跑”；实际重跑继续创建新的 NodeRun/Attempt/Binding，保留原会话和工作区历史。
 
-## FlowWeave 会话网关重连
+## Talos 会话网关重连
 
 - OpenHands 对同一会话的原生继续入口是 `POST /api/conversations/{conversation_id}/run`；`OpenHandsRuntime.run()` 必须只允许 `idle`、`paused` 和经正式可恢复错误分类的 `error` 状态，绝不能重启 `finished` 会话。
-- FlowWeave 仅对正式 `ConversationErrorEvent` 中 `classification.kind === "transient"` 且 `retryable === true` 的网关/网络错误自动重连：包括模型网关 `502/503/504`、连接中断、超时和空响应；`quota`（额度耗尽）、`rate_limit`、认证、配置、上下文和内容策略错误一律不自动重连。总尝试次数是 3，包含收到的首次失败，因此最多调用原生 `/run` 2 次；每次继续后必须等待新的非终态正式事件，不能仅以 HTTP 接受响应判定成功。
+- Talos 仅对正式 `ConversationErrorEvent` 中 `classification.kind === "transient"` 且 `retryable === true` 的网关/网络错误自动重连：包括模型网关 `502/503/504`、连接中断、超时和空响应；`quota`（额度耗尽）、`rate_limit`、认证、配置、上下文和内容策略错误一律不自动重连。总尝试次数是 3，包含收到的首次失败，因此最多调用原生 `/run` 2 次；每次继续后必须等待新的非终态正式事件，不能仅以 HTTP 接受响应判定成功。
 - OpenHands 单次模型请求的 `num_retries` 同样是总尝试次数，当前固定为 3，包含第一次请求；流式模型重试进度上限也必须保持为 `3/3`。
 - 工作台重连时维持原会话与事件树，暂时抑制该可恢复错误的终态渲染，并在思考区和发送框显示“正在尝试重连（n/3）”；收到正式进展事件后恢复常规渲染，耗尽后才显示原始终态错误。

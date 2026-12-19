@@ -9,6 +9,7 @@ import { useProductDialog } from '../components/ProductDialogContext';
 import { SettingsManagementLayout, SettingsResourceRow } from '../components/SettingsManagementLayout';
 import { EnvironmentVersionsPanel } from '../components/EnvironmentVersionsPanel';
 import { Pagination } from '../components/Pagination';
+import { attachTerminalInteraction } from '../components/terminalInteraction';
 import { useEscapeClose } from '../components/useEscapeClose';
 import type { EnvironmentSetupSession, TerminalEnvironment } from '../types';
 
@@ -91,61 +92,7 @@ function TerminalPanel({ session, visible, publishError, onClose, onUnavailable,
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(host);
-    let removeForcedSelectionListeners: (() => void) | undefined;
-    const terminalCellForMouseEvent = (event: MouseEvent) => {
-      const screen = host.querySelector<HTMLElement>('.xterm-screen');
-      if (!screen) return undefined;
-      const bounds = screen.getBoundingClientRect();
-      if (!bounds.width || !bounds.height) return undefined;
-      const column = Math.max(0, Math.min(term.cols - 1, Math.floor((event.clientX - bounds.left) * term.cols / bounds.width)));
-      const viewportRow = Math.max(0, Math.min(term.rows - 1, Math.floor((event.clientY - bounds.top) * term.rows / bounds.height)));
-      return { column, row: term.buffer.active.viewportY + viewportRow };
-    };
-    const forceTextSelection = (event: MouseEvent) => {
-      // The persistent tmux session enables mouse reporting for scrollback.
-      // When it is active, xterm forwards a normal drag to the PTY and tmux
-      // clears the browser selection on mouseup. Keep ordinary left drags in
-      // xterm's public selection API, just as the Agent workspace terminal.
-      if (event.button !== 0 || event.shiftKey || term.modes.mouseTrackingMode === 'none') return;
-      const start = terminalCellForMouseEvent(event);
-      if (!start) return;
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      const document = host.ownerDocument;
-      let selecting = false;
-      const updateSelection = (current: MouseEvent) => {
-        const end = terminalCellForMouseEvent(current);
-        if (!end) return;
-        const startOffset = start.row * term.cols + start.column;
-        const endOffset = end.row * term.cols + end.column;
-        const first = startOffset <= endOffset ? start : end;
-        term.select(first.column, first.row, Math.abs(endOffset - startOffset));
-      };
-      const removeListeners = () => {
-        document.removeEventListener('mousemove', moveSelection, true);
-        document.removeEventListener('mouseup', finishSelection, true);
-        removeForcedSelectionListeners = undefined;
-      };
-      const moveSelection = (current: MouseEvent) => {
-        current.preventDefault();
-        current.stopImmediatePropagation();
-        if (!selecting && Math.hypot(current.clientX - event.clientX, current.clientY - event.clientY) > 2) selecting = true;
-        if (selecting) updateSelection(current);
-      };
-      const finishSelection = (current: MouseEvent) => {
-        current.preventDefault();
-        current.stopImmediatePropagation();
-        if (selecting) updateSelection(current);
-        else term.focus();
-        removeListeners();
-      };
-      removeForcedSelectionListeners?.();
-      removeForcedSelectionListeners = removeListeners;
-      document.addEventListener('mousemove', moveSelection, true);
-      document.addEventListener('mouseup', finishSelection, true);
-    };
-    const terminalScreen = host.querySelector<HTMLElement>('.xterm-screen');
-    terminalScreen?.addEventListener('mousedown', forceTextSelection, { capture: true });
+    const interaction = attachTerminalInteraction(term, host);
     // Capture above xterm's canvas so a nested element cannot prevent this
     // terminal-only browser-menu suppression; retain terminal propagation.
     const document = host.ownerDocument;
@@ -206,7 +153,7 @@ function TerminalPanel({ session, visible, publishError, onClose, onUnavailable,
         setConnected(false);
         if (disposed || event.code === 1000) return;
         if (event.code === 4401) {
-          window.dispatchEvent(new Event('flowweave:auth-required'));
+          window.dispatchEvent(new Event('talos:auth-required'));
           return;
         }
         if (event.code === 4404 || event.code === 4409) {
@@ -242,8 +189,7 @@ function TerminalPanel({ session, visible, publishError, onClose, onUnavailable,
       if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
       if (resizeFrame !== undefined) window.cancelAnimationFrame(resizeFrame);
       observer.disconnect();
-      removeForcedSelectionListeners?.();
-      terminalScreen?.removeEventListener('mousedown', forceTextSelection, true);
+      interaction.dispose();
       document.removeEventListener('contextmenu', suppressBrowserContextMenu, true);
       input.dispose();
       socket.current?.close(1000);
@@ -266,7 +212,7 @@ function TerminalPanel({ session, visible, publishError, onClose, onUnavailable,
   return <div className="environment-terminal-backdrop" style={{ display: visible ? undefined : 'none' }}><section className="environment-terminal-dialog">
     <header><div><span className="eyebrow">ISOLATED SETUP SESSION</span><h2><Terminal size={20}/>环境配置终端</h2><small>{connected ? '已连接 · 关闭视图后连接仍保持' : reconnecting ? '连接中断，正在自动重连…' : '连接中…'}</small></div><button className="ghost" title="仅隐藏当前窗口，不会断开终端或终止任务" onClick={onClose}><X size={16}/>关闭视图</button></header>
     <div className="terminal-screen"><div ref={terminalHost} className="terminal-screen-body" aria-label="环境终端，点击后输入命令"/></div>
-    <p className="terminal-help">点击黑色区域后直接输入。关闭视图只会隐藏窗口，终端连接及其中的任务会继续运行；再次点击“继续配置”将回到同一个终端。支持 Enter、Backspace、方向键、Ctrl+C 和粘贴；终端失焦时按 Esc 关闭视图，聚焦时 Esc 会发送给终端程序。发布会保留容器文件系统中的认证信息、缓存和命令历史，请仅在受信任环境中使用和分发镜像。</p>
+    <p className="terminal-help">点击黑色区域后直接输入。关闭视图只会隐藏窗口，终端连接及其中的任务会继续运行；再次点击“继续配置”将回到同一个终端。支持拖选、双击选词、三击选行；Command/Ctrl+C 复制后取消选中，无选区时 Ctrl+C 中断命令，支持粘贴；终端失焦时按 Esc 关闭视图，聚焦时 Esc 会发送给终端程序。发布会保留容器文件系统中的认证信息、缓存和命令历史，请仅在受信任环境中使用和分发镜像。</p>
     {(error || publishError) && <p className="error">{error || publishError}</p>}
     <footer><button className="danger" disabled={busy} onClick={() => void stop()}><Square size={14}/>停止并丢弃</button><button className="primary" disabled={busy || !connected} onClick={() => setPublishingOptions(true)}><Save size={14}/>{busy ? '处理中…' : '发布环境版本'}</button></footer>
     {publishingOptions && <PublishEnvironmentDialog busy={busy} onCancel={() => setPublishingOptions(false)} onPublish={(description, capabilities) => void publish(description, capabilities)}/>}

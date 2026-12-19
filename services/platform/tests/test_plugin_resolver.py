@@ -7,9 +7,9 @@ from typing import Any
 
 import pytest
 
-from flowweave.shared.application.plugin_resolver import PluginResolveBundle, PluginResolveRequest
-from flowweave.shared.infrastructure import plugin_resolver as resolver_module
-from flowweave.shared.infrastructure.plugin_resolver import (
+from talos.shared.application.plugin_resolver import PluginResolveBundle, PluginResolveRequest
+from talos.shared.infrastructure import plugin_resolver as resolver_module
+from talos.shared.infrastructure.plugin_resolver import (
     DockerPluginResolver,
     validate_direct_plugin_resolution,
     validate_plugin_git_source,

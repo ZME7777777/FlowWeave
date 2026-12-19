@@ -102,7 +102,7 @@ function openNodeSession(
   // entry. The node-session route is browser-addressable, but Back should
   // return to this exact Attempt rather than lose Zustand's transient state.
   window.history.replaceState({
-    flowweaveFlowRun: {
+    talosFlowRun: {
       runId: returnContext?.runId ?? flowRunId,
       nodeRunId,
       attemptId,
@@ -112,8 +112,8 @@ function openNodeSession(
     },
   }, '', window.location.href);
   window.history.pushState({
-    flowweaveNodeSession: true,
-    flowweaveFlowRun: {
+    talosNodeSession: true,
+    talosFlowRun: {
       runId: returnContext?.runId ?? flowRunId,
       nodeRunId,
       attemptId,
@@ -135,7 +135,7 @@ type CopyTarget =
 type SelectionModifiers = { extend: boolean; range: boolean };
 type ExportTarget = 'download' | 'clipboard';
 
-const configExportFilename = (config: RecordConfigDocument) => `${config.format === 'flowweave.stepwise-record-config' ? 'flowweave-stepwise-records' : 'flowweave-continuous-records'}-${new Date().toISOString().slice(0, 10)}.json`;
+const configExportFilename = (config: RecordConfigDocument) => `${['talos.stepwise-record-config', 'flowweave.stepwise-record-config'].includes(config.format) ? 'talos-stepwise-records' : 'talos-continuous-records'}-${new Date().toISOString().slice(0, 10)}.json`;
 
 function downloadConfigDocument(config: RecordConfigDocument): void {
   const url = URL.createObjectURL(new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' }));
@@ -1947,7 +1947,7 @@ export function WorkbenchPage({ location }: { location?: FlowRunLocation }) {
     const path = withDeploymentBase(flowRunPath({ runId: selectedRunId, mode, recordId }));
     if (window.location.pathname === path) return;
     const selection = useWorkbenchStore.getState();
-    const state = { flowweaveFlowRun: {
+    const state = { talosFlowRun: {
       runId: selectedRunId, mode,
       automaticRecordId: mode === 'AUTOMATIC' ? recordId : undefined,
       stepwiseRecordId: mode === 'MANUAL' ? recordId : undefined,
@@ -1961,9 +1961,9 @@ export function WorkbenchPage({ location }: { location?: FlowRunLocation }) {
   }, [mode, selectedAutomaticId, selectedRunId, selectedStepwiseId]);
   const [launchSlot, setLaunchSlot] = useState<HTMLElement | null>(null);
   const returnToRuns = () => {
-    const source = window.history.state?.flowweaveReturn as { path?: unknown; view?: unknown } | undefined;
+    const source = window.history.state?.talosReturn as { path?: unknown; view?: unknown } | undefined;
     if (typeof source?.path === 'string' && source.path.startsWith('/') && source.view === 'cases') {
-      const state = { flowweaveReturn: source };
+      const state = { talosReturn: source };
       useWorkbenchStore.setState({ view: 'cases', selectedRunId: undefined, selectedNodeRunId: undefined, selectedAttemptId: undefined });
       window.history.pushState(state, '', withDeploymentBase(source.path));
       window.dispatchEvent(new PopStateEvent('popstate', { state }));
@@ -2493,7 +2493,7 @@ export function WorkbenchPage({ location }: { location?: FlowRunLocation }) {
     } finally { setManualBusyId(undefined); }
   };
   const importStepwiseRecords = async (config: RecordConfigDocument) => {
-    if (config.format !== 'flowweave.stepwise-record-config') {
+    if (config.format !== 'talos.stepwise-record-config' && config.format !== 'flowweave.stepwise-record-config') {
       throw new Error('这不是逐步运行配置文件。');
     }
     const imported = await api.importStepwiseRecordConfigs(parentRun.id, config);
@@ -2770,9 +2770,9 @@ export function WorkbenchPage({ location }: { location?: FlowRunLocation }) {
         onImport={() => { setAutomaticDialogOpen(false); setAutomaticImportDialogOpen(true); }}
       />
     )}
-    {stepwiseDialogOpen && <StepwiseRecordDialog run={parentRun} onClose={() => setStepwiseDialogOpen(false)} onImport={() => { setStepwiseDialogOpen(false); setStepwiseImportDialogOpen(true); }} onCreated={record => { setStepwiseDialogOpen(false); selectCreatedStepwiseRecord(record); }}/>} 
-    {automaticImportDialogOpen && <RecordConfigImportDialog mode="AUTOMATIC" onClose={() => setAutomaticImportDialogOpen(false)} onImport={config => { if (config.format !== 'flowweave.continuous-record-config') throw new Error('这不是连续运行配置文件。'); return importAutomaticRecords(config); }}/>} 
-    {stepwiseImportDialogOpen && <RecordConfigImportDialog mode="STEPWISE" onClose={() => setStepwiseImportDialogOpen(false)} onImport={importStepwiseRecords}/>} 
+    {stepwiseDialogOpen && <StepwiseRecordDialog run={parentRun} onClose={() => setStepwiseDialogOpen(false)} onImport={() => { setStepwiseDialogOpen(false); setStepwiseImportDialogOpen(true); }} onCreated={record => { setStepwiseDialogOpen(false); selectCreatedStepwiseRecord(record); }}/>}
+    {automaticImportDialogOpen && <RecordConfigImportDialog mode="AUTOMATIC" onClose={() => setAutomaticImportDialogOpen(false)} onImport={config => { if (config.format !== 'talos.continuous-record-config' && config.format !== 'flowweave.continuous-record-config') throw new Error('这不是连续运行配置文件。'); return importAutomaticRecords(config); }}/>}
+    {stepwiseImportDialogOpen && <RecordConfigImportDialog mode="STEPWISE" onClose={() => setStepwiseImportDialogOpen(false)} onImport={importStepwiseRecords}/>}
     {automaticExportRecordIds && <RecordConfigExportDialog mode="AUTOMATIC" count={automaticExportRecordIds.length} onClose={() => setAutomaticExportRecordIds(undefined)} onExport={target => exportAutomaticRecords(automaticExportRecordIds, target)}/>}
     {stepwiseExportRecordIds && <RecordConfigExportDialog mode="STEPWISE" count={stepwiseExportRecordIds.length} onClose={() => setStepwiseExportRecordIds(undefined)} onExport={target => exportStepwiseRecords(stepwiseExportRecordIds, target)}/>}
     {runtimePortDialog && snapshot && selectedStepwiseRecord && (() => {

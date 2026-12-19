@@ -26,23 +26,39 @@ export const agentWorkspaceSessionHost: AgentSessionHost = {
   id: 'agent-workspace',
   displayName: 'Agent 工作区',
   rootPath: '/agent',
-  bootstrapRecoveryStorageKey: 'flowweave.agent.bootstrap-recovery.v1',
-  draftStorageKey: 'flowweave.agent.conversation-draft.v1',
-  queuedMessagesStorageKey: (hostId, bindingId) => `flowweave.agent.message-queue.v1:${hostId}:${bindingId}`,
-  queueModeStorageKey: (hostId, bindingId) => `flowweave.agent.queue-mode.v1:${hostId}:${bindingId}`,
+  bootstrapRecoveryStorageKey: 'talos.agent.bootstrap-recovery.v1',
+  draftStorageKey: 'talos.agent.conversation-draft.v1',
+  queuedMessagesStorageKey: (hostId, bindingId) => `talos.agent.message-queue.v1:${hostId}:${bindingId}`,
+  queueModeStorageKey: (hostId, bindingId) => `talos.agent.queue-mode.v1:${hostId}:${bindingId}`,
   queryKey: (resource, ...identifiers) => [
     'agent-session',
     'agent-workspace',
     resource,
     ...identifiers.filter((value): value is string => Boolean(value)),
   ],
-  workspaceToolsStorageKey: hostId => `flowweave:agent-session-tools:agent-workspace:${hostId}`,
+  workspaceToolsStorageKey: hostId => `talos:agent-session-tools:agent-workspace:${hostId}`,
   conversationPath: bindingId => `/agent/conversations/${encodeURIComponent(bindingId)}`,
   bindingIdFromPathname: pathname => {
     const match = pathname.match(/^\/agent\/(?:conversations|schedules\/conversations)\/([^/]+)$/);
     return match ? decodeURIComponent(match[1]) : undefined;
   },
 };
+
+export const personalAssistantSessionHost: AgentSessionHost = scopedSessionHost(
+  'personal-assistant',
+  '个人助手',
+  '/agent/assistant/conversations',
+  'talos.personal-assistant',
+);
+
+export function responseSpaceSessionHost(spaceId: string): AgentSessionHost {
+  return scopedSessionHost(
+    `response-space:${spaceId}`,
+    '事件中心',
+    `/response-spaces/${encodeURIComponent(spaceId)}/conversations`,
+    `talos.response-space:${spaceId}`,
+  );
+}
 
 function scopedSessionHost(
   identity: string,
@@ -63,7 +79,7 @@ function scopedSessionHost(
       'agent-session', identity, resource,
       ...identifiers.filter((value): value is string => Boolean(value)),
     ],
-    workspaceToolsStorageKey: hostId => `flowweave:agent-session-tools:${identity}:${hostId}`,
+    workspaceToolsStorageKey: hostId => `talos:agent-session-tools:${identity}:${hostId}`,
     conversationPath: bindingId => `${rootPath}/${encodeURIComponent(bindingId)}`,
     bindingIdFromPathname: pathname => {
       const expression = new RegExp(`^${rootPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/([^/]+)$`);
@@ -82,7 +98,7 @@ export function flowNodeSessionHost(
     `flow-node:${flowRunId}:${attemptId}`,
     '节点会话',
     `/flow-runs/${encodeURIComponent(flowRunId)}/nodes/${encodeURIComponent(nodeRunId)}/attempts/${encodeURIComponent(attemptId)}/agent-sessions`,
-    'flowweave.node-session',
+    'talos.node-session',
     `:${flowRunId}:${attemptId}`,
   );
 }
@@ -92,6 +108,6 @@ export function caseSessionHost(caseId: string): AgentSessionHost {
     `case:${caseId}`,
     '事项协调会话',
     `/cases/${encodeURIComponent(caseId)}/conversations`,
-    `flowweave.case-session:${caseId}`,
+    `talos.case-session:${caseId}`,
   );
 }

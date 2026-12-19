@@ -12,23 +12,23 @@ import pytest
 import test_child_sessions as child_fixtures
 from sqlalchemy import select
 
-from flowweave.modules.agent_sessions.application import (
+from talos.modules.agent_sessions.application import (
     child_deletion,
     child_launcher,
     flow_node_conversations,
 )
-from flowweave.modules.agent_sessions.infrastructure.models import (
+from talos.modules.agent_sessions.infrastructure.models import (
     AgentChildConversation,
     AgentConversationBinding,
 )
-from flowweave.modules.tasks.application import handlers
-from flowweave.modules.tasks.application import service as tasks
-from flowweave.modules.users.application.security import current_user_id, tenant_user
-from flowweave.runtime.base import RuntimeInputReadiness
-from flowweave.runtime.dependencies import runtime_context
-from flowweave.shared.database import now
-from flowweave.shared.errors import DomainError
-from flowweave.shared.models import BackgroundTask
+from talos.modules.tasks.application import handlers
+from talos.modules.tasks.application import service as tasks
+from talos.modules.users.application.security import current_user_id, tenant_user
+from talos.runtime.base import RuntimeInputReadiness
+from talos.runtime.dependencies import runtime_context
+from talos.shared.database import now
+from talos.shared.errors import DomainError
+from talos.shared.models import BackgroundTask
 
 parent_graph = child_fixtures.parent_graph
 parent_profile = child_fixtures.parent_profile
@@ -353,7 +353,7 @@ def test_sweep_never_removes_attachments_of_an_existing_binding(deletion):
 
 
 def test_normal_worker_lane_dispatch_restores_task_owner(deletion):
-    from flowweave.bootstrap.worker import TaskWorker
+    from talos.bootstrap.worker import TaskWorker
 
     a = deletion
     request(a)
@@ -394,7 +394,7 @@ def test_inactive_borrowed_runtime_cannot_discard_child_locators(deletion, monke
 
 
 def test_record_worker_restores_owner_before_child_family_cleanup(deletion, monkeypatch):
-    from flowweave.bootstrap.worker import TaskWorker
+    from talos.bootstrap.worker import TaskWorker
 
     a = deletion
     if a.x.g.kind != "FLOW_NODE":
@@ -482,7 +482,7 @@ def test_other_user_cannot_request_or_view_family_deletion(deletion):
 
 @pytest.mark.parametrize("parent_graph", ["AGENT_WORKSPACE"], indirect=True)
 def test_managed_batch_waits_for_family_cleanup_before_counting_deleted(deletion):
-    from flowweave.modules.agent_sessions.application import management_deletion as jobs
+    from talos.modules.agent_sessions.application import management_deletion as jobs
 
     a = deletion
     g = a.x.g

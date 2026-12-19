@@ -23,16 +23,16 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session
 
-from flowweave.bootstrap.api import create_app
-from flowweave.bootstrap.settings import Settings
-from flowweave.modules.agent_sessions.application import conversations, history_access
-from flowweave.modules.agent_sessions.infrastructure.models import AgentConversationHistoryGrant
-from flowweave.modules.agent_sessions.presentation import history_mcp as mcp
-from flowweave.modules.users.application.security import current_user_id, tenant_user
-from flowweave.modules.users.infrastructure.models import LdapAgentSessionOrganizationGrant, User
-from flowweave.runtime.base import RuntimeEventBatch
-from flowweave.shared.errors import DomainError
-from flowweave.shared.secret_redaction import redact_secret_text, redact_secret_value
+from talos.bootstrap.api import create_app
+from talos.bootstrap.settings import Settings
+from talos.modules.agent_sessions.application import conversations, history_access
+from talos.modules.agent_sessions.infrastructure.models import AgentConversationHistoryGrant
+from talos.modules.agent_sessions.presentation import history_mcp as mcp
+from talos.modules.users.application.security import current_user_id, tenant_user
+from talos.modules.users.infrastructure.models import LdapAgentSessionOrganizationGrant, User
+from talos.runtime.base import RuntimeEventBatch
+from talos.shared.errors import DomainError
+from talos.shared.secret_redaction import redact_secret_text, redact_secret_value
 
 
 @pytest.fixture(autouse=True)
@@ -406,7 +406,7 @@ def test_locked_sdk_native_plugin_secret_and_restore(client, tmp_path):
     executable = os.getenv("HISTORY_MCP_NATIVE_PYTHON")
     if not executable:
         pytest.skip("Set HISTORY_MCP_NATIVE_PYTHON to an environment built from source.lock")
-    from flowweave.runtime.workspace import materialize_agent_workspace_capability_marketplace
+    from talos.runtime.workspace import materialize_agent_workspace_capability_marketplace
 
     c, token, state = client
     listener = socket.socket()
@@ -471,8 +471,8 @@ def test_locked_sdk_native_plugin_secret_and_restore(client, tmp_path):
 
 @pytest.mark.parametrize("method", ["initialize", "tools/list", "ping", "tools/call"])
 def test_catalog_probe_credential_never_authorizes_history(client, monkeypatch, method):
-    from flowweave.modules.agent_sessions.application import history_integration, history_probe
-    from flowweave.shared.settings import settings_context
+    from talos.modules.agent_sessions.application import history_integration, history_probe
+    from talos.shared.settings import settings_context
 
     c, _token, state = client
     owner, version_id = str(uuid4()), str(uuid4())
@@ -504,8 +504,8 @@ def test_catalog_probe_credential_never_authorizes_history(client, monkeypatch, 
 
 
 def test_catalog_probe_expiry_tampering_and_version_binding(client, monkeypatch):
-    from flowweave.modules.agent_sessions.application import history_integration, history_probe
-    from flowweave.shared.settings import settings_context
+    from talos.modules.agent_sessions.application import history_integration, history_probe
+    from talos.shared.settings import settings_context
 
     c, _, state = client
     owner, version_id = str(uuid4()), str(uuid4())

@@ -1,5 +1,5 @@
 {
-  "name": "@flowweave/web",
+  "name": "@talos/web",
   "version": "0.1.0",
   "private": true,
   "type": "module",

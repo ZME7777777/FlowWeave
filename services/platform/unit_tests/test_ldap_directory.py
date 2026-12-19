@@ -8,9 +8,9 @@ from uuid import UUID
 import pytest
 from ldap3 import MOCK_SYNC, OFFLINE_SLAPD_2_4, Connection, Server
 
-from flowweave.bootstrap.settings import Settings
-from flowweave.modules.users.application import ldap
-from flowweave.shared.errors import DomainError
+from talos.bootstrap.settings import Settings
+from talos.modules.users.application import ldap
+from talos.shared.errors import DomainError
 
 
 def settings(**overrides: object) -> Settings:

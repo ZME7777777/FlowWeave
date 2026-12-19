@@ -80,7 +80,7 @@ function message(value: unknown): ChildMessageDraft | undefined {
 }
 
 function key(scope: string) {
-  return `flowweave.child-composer.v1:${scope}`;
+  return `talos.child-composer.v1:${scope}`;
 }
 
 export function readChildComposer(scope: string): ChildComposerDraft {

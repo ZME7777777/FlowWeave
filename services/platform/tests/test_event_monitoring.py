@@ -1,7 +1,7 @@
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
-from flowweave.shared.domain.event_monitoring import build_activity_summary
+from talos.shared.domain.event_monitoring import build_activity_summary
 
 
 def _event(cursor: str, event_type: str, timestamp: datetime, **payload: object) -> SimpleNamespace:

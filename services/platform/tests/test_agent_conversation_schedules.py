@@ -5,29 +5,52 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import select, text
+from sqlalchemy import delete, select, text
 
-from flowweave.bootstrap.worker import _DELIVERY_TASK_TYPES
-from flowweave.modules.agent_sessions.application import schedules
-from flowweave.modules.agent_sessions.infrastructure.models import (
+from talos.bootstrap.worker import _DELIVERY_TASK_TYPES
+from talos.modules.agent_sessions.application import conversations, schedules
+from talos.modules.agent_sessions.infrastructure.models import (
     AgentConversationBinding,
+    AgentConversationCommand,
     AgentConversationSchedule,
     AgentConversationScheduleOccurrence,
 )
-from flowweave.modules.agent_workspaces.application import work_directories
-from flowweave.modules.agent_workspaces.application.service import ensure_default_agent_workspace
-from flowweave.modules.credentials.application.service import save_credential
-from flowweave.modules.tasks.infrastructure.models import BackgroundTask
-from flowweave.modules.users.application.security import FLOWWEAVE_USER_ID, tenant_user
-from flowweave.shared.database import now
-from flowweave.shared.errors import DomainError
-from flowweave.shared.schemas import WebsiteCredentialWrite
-from flowweave.shared.settings import settings_context
+from talos.modules.agent_workspaces.application import work_directories
+from talos.modules.agent_workspaces.application.service import ensure_default_agent_workspace
+from talos.modules.credentials.application.service import save_credential
+from talos.modules.model_providers.infrastructure.models import ModelProvider, ProviderModel
+from talos.modules.tasks.application import handlers
+from talos.modules.tasks.infrastructure.models import BackgroundTask
+from talos.modules.users.application.security import TALOS_USER_ID, tenant_user
+from talos.shared.database import now
+from talos.shared.errors import DomainError
+from talos.shared.models import TaskState
+from talos.shared.schemas import WebsiteCredentialWrite
+from talos.shared.settings import settings_context
 
 
 @pytest.fixture(autouse=True)
-def schedule_context(settings):
-    with settings_context(settings), tenant_user(FLOWWEAVE_USER_ID):
+def schedule_context(settings, db_session_factory):
+    with settings_context(settings), tenant_user(TALOS_USER_ID):
+        with db_session_factory() as db:
+            db.add(
+                ModelProvider(
+                    id="provider-1",
+                    name="schedule-provider",
+                    base_url="https://models.example.test/v1",
+                    encrypted_api_key=b"configured-for-test",
+                    connection_state="CONNECTED",
+                )
+            )
+            db.add(
+                ProviderModel(
+                    provider_id="provider-1",
+                    model_name="model-1",
+                    enabled=True,
+                    is_default=True,
+                )
+            )
+            db.commit()
         yield
 
 
@@ -78,6 +101,130 @@ def test_agent_conversation_schedule_scans_and_enqueues_one_occurrence(
         assert schedule.next_run_at > now()
 
 
+def test_schedule_with_deleted_provider_is_reported_and_skipped_without_occurrence(
+    settings, db_session_factory
+):
+    with db_session_factory() as db:
+        workspace = ensure_default_agent_workspace(db)
+        created = schedules.create_schedule(
+            db,
+            workspace.id,
+            name="已删除供应商",
+            prompt="检查模型配置。",
+            cron_expression="0 9 * * *",
+            workspace_mode="AUTOMATION",
+            work_directory_id=None,
+            conversation_mode="NEW",
+            model_provider_id="provider-1",
+            model_name="model-1",
+            reasoning_effort=None,
+            capability_version_ids=(),
+            credential_ids=(),
+        )
+        schedule = db.get(AgentConversationSchedule, created["id"])
+        assert schedule is not None
+        schedule.next_run_at = now() - timedelta(minutes=1)
+        db.execute(delete(ProviderModel).where(ProviderModel.provider_id == "provider-1"))
+        db.execute(delete(ModelProvider).where(ModelProvider.id == "provider-1"))
+        db.commit()
+
+        assert schedules.scan_due_schedules(db) == 1
+        assert schedules._schedule_dict(db, schedule)["execution_blocker"] == (
+            "原模型供应商已被删除，请重新选择模型供应商和模型后保存。"
+        )
+        assert (
+            db.scalar(
+                select(AgentConversationScheduleOccurrence.id).where(
+                    AgentConversationScheduleOccurrence.schedule_id == schedule.id
+                )
+            )
+            is None
+        )
+        assert (
+            db.scalar(
+                select(BackgroundTask.id).where(
+                    BackgroundTask.aggregate_type == "AGENT_CONVERSATION_SCHEDULE_OCCURRENCE"
+                )
+            )
+            is None
+        )
+        assert schedule.next_run_at is not None and schedule.next_run_at > now()
+
+
+def test_manual_schedule_trigger_rejects_deleted_provider_without_occurrence(
+    settings, db_session_factory
+):
+    with db_session_factory() as db:
+        workspace = ensure_default_agent_workspace(db)
+        created = schedules.create_schedule(
+            db,
+            workspace.id,
+            name="手动检查模型配置",
+            prompt="检查模型配置。",
+            cron_expression="0 9 * * *",
+            workspace_mode="AUTOMATION",
+            work_directory_id=None,
+            conversation_mode="NEW",
+            model_provider_id="provider-1",
+            model_name="model-1",
+            reasoning_effort=None,
+            capability_version_ids=(),
+            credential_ids=(),
+        )
+        db.execute(delete(ProviderModel).where(ProviderModel.provider_id == "provider-1"))
+        db.execute(delete(ModelProvider).where(ModelProvider.id == "provider-1"))
+        db.commit()
+
+        with pytest.raises(DomainError, match="原模型供应商已被删除") as rejected:
+            schedules.trigger_schedule(db, workspace.id, created["id"])
+
+        assert rejected.value.code == "AGENT_SCHEDULE_MODEL_PROVIDER_MISSING"
+        assert (
+            db.scalar(
+                select(AgentConversationScheduleOccurrence.id).where(
+                    AgentConversationScheduleOccurrence.schedule_id == created["id"]
+                )
+            )
+            is None
+        )
+
+
+def test_queued_schedule_delivery_drops_occurrence_when_provider_is_deleted(
+    settings, db_session_factory
+):
+    with db_session_factory() as db:
+        workspace = ensure_default_agent_workspace(db)
+        created = schedules.create_schedule(
+            db,
+            workspace.id,
+            name="队列中的模型配置检查",
+            prompt="检查模型配置。",
+            cron_expression="0 9 * * *",
+            workspace_mode="AUTOMATION",
+            work_directory_id=None,
+            conversation_mode="NEW",
+            model_provider_id="provider-1",
+            model_name="model-1",
+            reasoning_effort=None,
+            capability_version_ids=(),
+            credential_ids=(),
+        )
+        schedules.trigger_schedule(db, workspace.id, created["id"])
+        occurrence = db.scalar(
+            select(AgentConversationScheduleOccurrence).where(
+                AgentConversationScheduleOccurrence.schedule_id == created["id"]
+            )
+        )
+        assert occurrence is not None
+        occurrence_id = occurrence.id
+        db.execute(delete(ProviderModel).where(ProviderModel.provider_id == "provider-1"))
+        db.execute(delete(ModelProvider).where(ModelProvider.id == "provider-1"))
+
+        schedules.deliver_occurrence(db, occurrence_id)
+
+        assert db.get(AgentConversationScheduleOccurrence, occurrence_id) is None
+
+
 def test_automation_work_directory_is_hidden_from_conversation_workspace_list(
     settings, db_session_factory
 ):
@@ -112,6 +259,69 @@ def test_automation_work_directory_is_hidden_from_conversation_workspace_list(
                 "source_id": created["id"],
             }
         ]
+
+
+def test_schedule_run_conversations_are_excluded_from_the_workspace_home_projection(
+    settings, db_session_factory
+):
+    """Scheduled runs stay reachable through their schedule, not the home rail."""
+
+    from uuid import uuid4
+
+    with db_session_factory() as db:
+        workspace = ensure_default_agent_workspace(db)
+        created = schedules.create_schedule(
+            db,
+            workspace.id,
+            name="主页隔离检查",
+            prompt="生成报告。",
+            cron_expression="0 9 * * *",
+            workspace_mode="AUTOMATION",
+            work_directory_id=None,
+            conversation_mode="NEW",
+            model_provider_id="provider-1",
+            model_name="model-1",
+            reasoning_effort=None,
+            capability_version_ids=(),
+            credential_ids=(),
+        )
+        ordinary = AgentConversationBinding(
+            workspace_id=workspace.id,
+            runtime_session_id=str(uuid4()),
+            host_id=workspace.id,
+            conversation_scope_id=workspace.id,
+            openhands_conversation_id=str(uuid4()),
+            create_idempotency_key=str(uuid4()),
+            lifecycle="ACTIVE",
+            display_title="普通会话",
+        )
+        scheduled = AgentConversationBinding(
+            workspace_id=workspace.id,
+            runtime_session_id=str(uuid4()),
+            host_id=workspace.id,
+            conversation_scope_id=workspace.id,
+            openhands_conversation_id=str(uuid4()),
+            create_idempotency_key=str(uuid4()),
+            lifecycle="ACTIVE",
+            display_title="定时运行会话",
+            pinned=True,
+        )
+        db.add_all((ordinary, scheduled))
+        db.flush()
+        db.add(
+            AgentConversationScheduleOccurrence(
+                schedule_id=created["id"], binding_id=scheduled.id, state="STARTED"
+            )
+        )
+        db.flush()
+
+        page = conversations.list_conversation_page(db, workspace.id, limit=5)
+        pinned = conversations.list_pinned_conversations(db, workspace.id)
+
+        assert [item["id"] for item in page["items"]] == [ordinary.id]
+        assert pinned == []
+        history = schedules.list_occurrences(db, workspace.id, created["id"])
+        assert [item["binding_id"] for item in history] == [scheduled.id]
 
 
 def test_agent_conversation_schedule_delivery_is_claimed_by_worker() -> None:
@@ -157,29 +367,30 @@ def test_agent_conversation_schedule_delivery_creates_a_distinct_native_conversa
         assert occurrence is not None
         run_binding_id = occurrence.binding_id
 
-        expected_prompt = schedules._automation_prompt(schedule)
         schedules.deliver_occurrence(db, occurrence.id)
 
-        assert created_runs == [
-            {
-                "workspace_id": workspace.id,
-                "work_directory_id": created["work_directory_id"],
-                "model_provider_id": "provider-1",
-                "model_name": "model-1",
-                "reasoning_effort": None,
-                "content": expected_prompt,
-                "capability_version_ids": (),
-                "credential_ids": (),
-                "conversation_id": run_binding_id,
-                "idempotency_key": f"schedule:{created['id']}:{occurrence.id}",
-                "interactive": False,
-            }
-        ]
+        assert len(created_runs) == 1
+        delivered_run = created_runs[0]
+        content = delivered_run.pop("content")
+        assert isinstance(content, str)
+        assert delivered_run == {
+            "workspace_id": workspace.id,
+            "work_directory_id": created["work_directory_id"],
+            "model_provider_id": "provider-1",
+            "model_name": "model-1",
+            "reasoning_effort": None,
+            "capability_version_ids": (),
+            "credential_ids": (),
+            "conversation_id": run_binding_id,
+            "idempotency_key": f"schedule:{created['id']}:{occurrence.id}",
+            "interactive": False,
+        }
+        assert "Platform time zone: Asia/Shanghai (UTC+08:00)" in content
+        assert "Platform execution time: " in content
+        assert "+08:00" in content
         assert occurrence.binding_id != created["work_directory_id"]
         assert occurrence.state == "STARTED"
         assert occurrence.message_cursor == "scheduled-user-event"
-
-
 
 
 def test_failed_schedule_occurrence_without_conversation_can_be_deleted(
@@ -260,6 +471,207 @@ def test_failed_schedule_occurrence_with_conversation_is_not_deleted(settings, d
         assert db.get(AgentConversationScheduleOccurrence, occurrence.id) is not None
 
 
+def test_terminal_schedule_delivery_failure_marks_occurrence_failed(settings, db_session_factory):
+    with db_session_factory() as db:
+        workspace = ensure_default_agent_workspace(db)
+        created = schedules.create_schedule(
+            db,
+            workspace.id,
+            name="耗尽重试记录",
+            prompt="生成报告。",
+            cron_expression="0 9 * * *",
+            workspace_mode="AUTOMATION",
+            work_directory_id=None,
+            conversation_mode="NEW",
+            model_provider_id="provider-1",
+            model_name="model-1",
+            reasoning_effort=None,
+            capability_version_ids=(),
+            credential_ids=(),
+        )
+        occurrence = AgentConversationScheduleOccurrence(
+            schedule_id=created["id"], binding_id="exhausted-delivery", state="PENDING"
+        )
+        db.add(occurrence)
+        db.flush()
+        task = BackgroundTask(
+            owner_user_id=TALOS_USER_ID,
+            task_type="DELIVER_AGENT_CONVERSATION_SCHEDULE",
+            aggregate_type="AGENT_CONVERSATION_SCHEDULE_OCCURRENCE",
+            aggregate_id=occurrence.id,
+            idempotency_key=f"deliver-schedule:{occurrence.id}",
+            state=TaskState.DEAD,
+        )
+        db.add(task)
+        db.flush()
+
+        handlers.record_terminal_failure(db, task.id, "Fernet key is invalid")
+
+        assert occurrence.state == "FAILED"
+        assert occurrence.error_detail == "AGENT_SCHEDULE_DELIVERY_EXHAUSTED: Fernet key is invalid"
+        assert schedules.occurrence_dict(db, occurrence)["can_delete"] is True
+
+
+def test_exhausted_pending_schedule_occurrence_without_conversation_can_be_deleted(
+    settings, db_session_factory
+):
+    with db_session_factory() as db:
+        workspace = ensure_default_agent_workspace(db)
+        created = schedules.create_schedule(
+            db,
+            workspace.id,
+            name="遗留待处理记录",
+            prompt="生成报告。",
+            cron_expression="0 9 * * *",
+            workspace_mode="AUTOMATION",
+            work_directory_id=None,
+            conversation_mode="NEW",
+            model_provider_id="provider-1",
+            model_name="model-1",
+            reasoning_effort=None,
+            capability_version_ids=(),
+            credential_ids=(),
+        )
+        occurrence = AgentConversationScheduleOccurrence(
+            schedule_id=created["id"], binding_id="dead-delivery", state="PENDING"
+        )
+        db.add(occurrence)
+        db.flush()
+        task = BackgroundTask(
+            owner_user_id=TALOS_USER_ID,
+            task_type="DELIVER_AGENT_CONVERSATION_SCHEDULE",
+            aggregate_type="AGENT_CONVERSATION_SCHEDULE_OCCURRENCE",
+            aggregate_id=occurrence.id,
+            idempotency_key=f"deliver-schedule:{occurrence.id}",
+            state=TaskState.DEAD,
+        )
+        db.add(task)
+        db.flush()
+        occurrence_id = occurrence.id
+
+        schedules.delete_failed_occurrence(db, workspace.id, created["id"], occurrence_id)
+
+        assert db.get(AgentConversationScheduleOccurrence, occurrence_id) is None
+
+
+def test_failed_schedule_occurrence_with_provisioning_reservation_is_deleted(
+    settings, db_session_factory, monkeypatch
+):
+    from uuid import uuid4
+
+    deleted: list[tuple[str, str, str]] = []
+
+    def delete_conversation(db, workspace_id, binding_id, idempotency_key, **_kwargs):
+        del db
+        deleted.append((workspace_id, binding_id, idempotency_key))
+
+    monkeypatch.setattr(schedules.conversations, "delete_conversation", delete_conversation)
+    with db_session_factory() as db:
+        workspace = ensure_default_agent_workspace(db)
+        created = schedules.create_schedule(
+            db,
+            workspace.id,
+            name="创建预留清理",
+            prompt="生成报告。",
+            cron_expression="0 9 * * *",
+            workspace_mode="AUTOMATION",
+            work_directory_id=None,
+            conversation_mode="NEW",
+            model_provider_id="provider-1",
+            model_name="model-1",
+            reasoning_effort=None,
+            capability_version_ids=(),
+            credential_ids=(),
+        )
+        binding = AgentConversationBinding(
+            workspace_id=workspace.id,
+            runtime_session_id=str(uuid4()),
+            host_id=workspace.id,
+            conversation_scope_id=workspace.id,
+            openhands_conversation_id=str(uuid4()),
+            create_idempotency_key="schedule-provisioning",
+            lifecycle="PROVISIONING",
+        )
+        db.add(binding)
+        db.flush()
+        command = AgentConversationCommand(
+            workspace_id=workspace.id,
+            host_id=workspace.id,
+            binding_id=binding.id,
+            command_type="CREATE",
+            idempotency_key="schedule-provisioning",
+            state="PENDING",
+        )
+        occurrence = AgentConversationScheduleOccurrence(
+            schedule_id=created["id"], binding_id=binding.id, state="FAILED"
+        )
+        db.add_all((command, occurrence))
+        db.flush()
+        occurrence_id = occurrence.id
+
+        schedules.delete_failed_occurrence(db, workspace.id, created["id"], occurrence_id)
+
+        assert deleted == [
+            (workspace.id, binding.id, f"schedule-occurrence-delete:{occurrence_id}")
+        ]
+        assert db.get(AgentConversationScheduleOccurrence, occurrence_id) is None
+
+
+def test_failed_schedule_occurrence_with_dispatching_reservation_cannot_be_deleted(
+    settings, db_session_factory
+):
+    from uuid import uuid4
+
+    with db_session_factory() as db:
+        workspace = ensure_default_agent_workspace(db)
+        created = schedules.create_schedule(
+            db,
+            workspace.id,
+            name="分发中预留保留",
+            prompt="生成报告。",
+            cron_expression="0 9 * * *",
+            workspace_mode="AUTOMATION",
+            work_directory_id=None,
+            conversation_mode="NEW",
+            model_provider_id="provider-1",
+            model_name="model-1",
+            reasoning_effort=None,
+            capability_version_ids=(),
+            credential_ids=(),
+        )
+        binding = AgentConversationBinding(
+            workspace_id=workspace.id,
+            runtime_session_id=str(uuid4()),
+            host_id=workspace.id,
+            conversation_scope_id=workspace.id,
+            openhands_conversation_id=str(uuid4()),
+            create_idempotency_key="schedule-dispatching",
+            lifecycle="PROVISIONING",
+        )
+        db.add(binding)
+        db.flush()
+        command = AgentConversationCommand(
+            workspace_id=workspace.id,
+            host_id=workspace.id,
+            binding_id=binding.id,
+            command_type="CREATE",
+            idempotency_key="schedule-dispatching",
+            state="PENDING",
+            last_error_code="AGENT_BOOTSTRAP_DISPATCHING",
+        )
+        occurrence = AgentConversationScheduleOccurrence(
+            schedule_id=created["id"], binding_id=binding.id, state="FAILED"
+        )
+        db.add_all((command, occurrence))
+        db.flush()
+
+        assert schedules.occurrence_dict(db, occurrence)["can_delete"] is False
+        with pytest.raises(DomainError, match="安全对账"):
+            schedules.delete_failed_occurrence(db, workspace.id, created["id"], occurrence.id)
+
+        assert db.get(AgentConversationScheduleOccurrence, occurrence.id) is not None
+
+
 @pytest.mark.parametrize("selection", ["unconfigured", "empty", "selected"])
 def test_schedule_credential_defaults_preserve_explicit_selections(
     settings, db_session_factory, monkeypatch, selection
@@ -331,11 +743,19 @@ def test_schedule_credentials_migrate_from_deployed_head(settings, db_session_fa
         expected = {}
         for index, credential_ids in enumerate(((), (credential_id,))):
             created = schedules.create_schedule(
-                db, workspace.id, name=f"迁移保留 {index}", prompt="保留认证选择",
-                cron_expression="0 9 * * *", workspace_mode="AUTOMATION",
-                work_directory_id=None, conversation_mode="NEW",
-                model_provider_id="provider-1", model_name="model-1",
-                reasoning_effort=None, capability_version_ids=(), credential_ids=credential_ids,
+                db,
+                workspace.id,
+                name=f"迁移保留 {index}",
+                prompt="保留认证选择",
+                cron_expression="0 9 * * *",
+                workspace_mode="AUTOMATION",
+                work_directory_id=None,
+                conversation_mode="NEW",
+                model_provider_id="provider-1",
+                model_name="model-1",
+                reasoning_effort=None,
+                capability_version_ids=(),
+                credential_ids=credential_ids,
             )
             expected[created["id"]] = list(credential_ids)
         db.commit()
@@ -359,10 +779,14 @@ def test_schedule_credentials_migrate_from_deployed_head(settings, db_session_fa
             assert db.execute(text("SELECT version_num FROM alembic_version")).scalar_one() == (
                 "0178_merge_schedule_credentials"
             )
-            assert all(db.execute(text(
-                "SELECT relrowsecurity, relforcerowsecurity FROM pg_class "
-                "WHERE relname = 'agent_conversation_schedules'"
-            )).one())
+            assert all(
+                db.execute(
+                    text(
+                        "SELECT relrowsecurity, relforcerowsecurity FROM pg_class "
+                        "WHERE relname = 'agent_conversation_schedules'"
+                    )
+                ).one()
+            )
     finally:
         command.upgrade(config, "head")
 
@@ -483,8 +907,8 @@ def test_scheduled_files_download_in_bound_scope_without_exposing_other_automati
 ):
     from uuid import uuid4
 
-    from flowweave.modules.agent_sessions.application.conversations import project_sandbox_images
-    from flowweave.modules.agent_workspaces.application import workspace as workspace_files
+    from talos.modules.agent_sessions.application.conversations import project_sandbox_images
+    from talos.modules.agent_workspaces.application import workspace as workspace_files
 
     with db_session_factory() as db:
         workspace = ensure_default_agent_workspace(db)
@@ -583,7 +1007,7 @@ def test_schedule_conversation_history_pages_all_unique_bindings(client, db_sess
         if sql.lstrip().upper().startswith("SELECT"):
             statements.append(sql)
 
-    from flowweave.modules.agent_sessions.application.schedule_history import list_run_conversations
+    from talos.modules.agent_sessions.application.schedule_history import list_run_conversations
 
     event.listen(engine, "before_cursor_execute", capture)
     try:

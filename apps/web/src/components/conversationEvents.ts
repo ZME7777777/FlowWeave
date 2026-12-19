@@ -2,23 +2,42 @@ import type { OpenHandsConversationEvent } from '../types';
 
 const EMPTY_RESPONSE_CORRECTIVE_NUDGE = 'Your last response did not include a function call or a message. Please use a tool to proceed with the task.';
 
-const MESSAGE_CONTEXT_MARKER = /(?:^|\n)---FLOWWEAVE_MESSAGE_CONTEXT_V([2-5])---\n/;
+const MESSAGE_CONTEXT_MARKER = /(?:^|\n)---FLOWWEAVE_MESSAGE_CONTEXT_V([2-6]|3)---\n/;
 const INTERNAL_PROTOCOL_MARKER = /^\[FLOWWEAVE_[A-Z0-9_]+\](?:\r?\n|$)/;
 
-export function isFlowWeaveInternalProtocolMessage(value: string): boolean {
+export function isTalosInternalProtocolMessage(value: string): boolean {
   // Node startup requests can append gate/result contracts after their real
   // prompt. Only standalone protocol messages start with the marker.
   return INTERNAL_PROTOCOL_MARKER.test(value.trimStart());
 }
 
+// Coordinator start prompts written before the rules moved to the system context.
+const LEGACY_CASE_PROMPT = /^你是场景“([\s\S]+?)”的协调 Agent。本协调轮次：([^。\s]+)。\n以下是本轮启动时冻结的[^\n]*\n([\s\S]+?)\n工作目录：([^\n]+?)。\n/;
+
 const APPENDED_PROTOCOL_MARKER = /\n\s*\[FLOWWEAVE_[A-Z0-9_]+\](?:\r?\n|$)/;
 
-export function projectFlowWeaveMessageContext(event: OpenHandsConversationEvent): OpenHandsConversationEvent {
+export function projectTalosMessageContext(event: OpenHandsConversationEvent): OpenHandsConversationEvent {
   const content = event.payload.content;
   if (event.event_type !== 'MESSAGE' || typeof content !== 'string') return event;
   // Startup requests append platform gate/result contracts after the real prompt;
   // show only the prompt and keep the raw event untouched.
   const source = String(event.payload.source ?? '').toLowerCase();
+  const legacy = (source === 'user' || source === 'human') ? LEGACY_CASE_PROMPT.exec(content) : null;
+  if (legacy && typeof event.payload.display_content !== 'string') {
+    try {
+      const snapshot: unknown = JSON.parse(legacy[3]);
+      if (snapshot && typeof snapshot === 'object') {
+        return {
+          ...event,
+          payload: {
+            ...event.payload,
+            display_content: `你是场景“${legacy[1]}”的协调 Agent，本协调轮次：${legacy[2]}。`,
+            platform_facts: [{ fact_type: 'CASE_SNAPSHOT', snapshot, working_directory: legacy[4] }],
+          },
+        };
+      }
+    } catch { /* not the legacy shape: show as typed */ }
+  }
   const appended = APPENDED_PROTOCOL_MARKER.exec(content);
   if ((source === 'user' || source === 'human') && appended && appended.index > 0 && typeof event.payload.display_content !== 'string') {
     const visible = content.slice(0, appended.index).trim();
@@ -29,12 +48,45 @@ export function projectFlowWeaveMessageContext(event: OpenHandsConversationEvent
   const displayContent = event.payload.display_content;
   if (
     (source !== 'user' && source !== 'human')
-    || (typeof displayContent === 'string' && !isFlowWeaveMessageContext(displayContent))
+    || (typeof displayContent === 'string' && !isTalosMessageContext(displayContent))
   ) return event;
   try {
     const parsed: unknown = JSON.parse(content.slice((marker.index ?? 0) + marker[0].length));
     if (!parsed || typeof parsed !== 'object') return event;
     const context = parsed as Record<string, unknown>;
+
+    // V6: Case facts in system context (platform_facts), user message shows summary only
+    if (marker[1] === '6' && context.version === 6 && typeof context.case_id === 'string') {
+      const request = context.current_user_request && typeof context.current_user_request === 'object'
+        ? context.current_user_request as Record<string, unknown>
+        : undefined;
+      if (typeof request?.content !== 'string') return event;
+      return {
+        ...event,
+        payload: {
+          ...event.payload,
+          display_content: request.content.trim(),
+          platform_facts: context.platform_facts,
+          case_id: context.case_id,
+          current_case_row_version: context.current_case_row_version,
+        },
+      };
+    }
+
+    // V3 (history): same chip rendering as V6, with a short line instead of the old long preamble.
+    if (marker[1] === '3' && context.version === 3 && Array.isArray(context.facts)) {
+      const facts = context.facts as Array<Record<string, unknown>>;
+      const nodes = [...new Set(facts.map(fact => fact.node_key).filter((key): key is string => typeof key === 'string'))];
+      return {
+        ...event,
+        payload: {
+          ...event.payload,
+          display_content: `【平台事件】${nodes.length ? `节点 ${nodes.join('、')} ` : ''}${facts.length} 条`,
+          platform_facts: facts,
+        },
+      };
+    }
+
     const current = marker[1] === '5' || marker[1] === '4'
       ? context.current_user_request
       : context.current_message;
@@ -65,15 +117,15 @@ export function userMessagePreviewContent(event: OpenHandsConversationEvent): st
   if (event.event_type !== 'MESSAGE') return undefined;
   const source = String(event.payload.source ?? '').toLowerCase();
   if (source !== 'user' && source !== 'human') return undefined;
-  const projected = projectFlowWeaveMessageContext(event);
+  const projected = projectTalosMessageContext(event);
   const content = typeof projected.payload.content === 'string' ? projected.payload.content : '';
-  if (isFlowWeaveInternalProtocolMessage(content)) return undefined;
+  if (isTalosInternalProtocolMessage(content)) return undefined;
   if (projected.payload.goal_followup) return undefined;
   if (typeof projected.payload.display_content === 'string') return projected.payload.display_content;
-  return isFlowWeaveMessageContext(content) ? '' : content;
+  return isTalosMessageContext(content) ? '' : content;
 }
 
-export function isFlowWeaveMessageContext(value: string): boolean {
+export function isTalosMessageContext(value: string): boolean {
   return value.startsWith('FlowWeave message context (JSON):') || MESSAGE_CONTEXT_MARKER.test(value);
 }
 

@@ -14,17 +14,17 @@ from sqlalchemy import MetaData, create_engine, event, func, select, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from flowweave.bootstrap.settings import Settings
-from flowweave.modules.agent_sessions.application import flow_node_host
-from flowweave.modules.agent_sessions.application.runtime_config import FrozenSessionConfig
-from flowweave.modules.orchestration.application import service as orchestration
-from flowweave.runtime.contract import OPENHANDS_PACKAGE_VERSIONS
-from flowweave.runtime.manifest import runtime_manifest_hash
-from flowweave.shared.application.transactions import mark_uow_owned
-from flowweave.shared.database import Base
-from flowweave.shared.domain.openhands import OPENHANDS_SOURCE_COMMIT
-from flowweave.shared.errors import DomainError
-from flowweave.shared.models import (
+from talos.bootstrap.settings import Settings
+from talos.modules.agent_sessions.application import flow_node_host
+from talos.modules.agent_sessions.application.runtime_config import FrozenSessionConfig
+from talos.modules.orchestration.application import service as orchestration
+from talos.runtime.contract import OPENHANDS_PACKAGE_VERSIONS
+from talos.runtime.manifest import runtime_manifest_hash
+from talos.shared.application.transactions import mark_uow_owned
+from talos.shared.database import Base
+from talos.shared.domain.openhands import OPENHANDS_SOURCE_COMMIT
+from talos.shared.errors import DomainError
+from talos.shared.models import (
     AgentConversationBinding,
     BackgroundTask,
     FlowRun,
@@ -33,8 +33,8 @@ from flowweave.shared.models import (
     NodeRun,
     RunSnapshot,
 )
-from flowweave.shared.schemas import StepwiseNodeDraftStartWrite
-from flowweave.shared.settings import settings_context
+from talos.shared.schemas import StepwiseNodeDraftStartWrite
+from talos.shared.settings import settings_context
 
 
 @pytest.fixture
@@ -125,7 +125,7 @@ def start_context(tmp_path, monkeypatch, request):
 
 
 def seed_record(db, runtime_status="ACTIVE"):
-    from flowweave.shared.models import EnvironmentVersion, TerminalEnvironment
+    from talos.shared.models import EnvironmentVersion, TerminalEnvironment
 
     environment = TerminalEnvironment(name="test-environment", base_image="test")
     db.add(environment)
