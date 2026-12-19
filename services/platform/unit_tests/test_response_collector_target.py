@@ -60,7 +60,7 @@ def test_resolve_uses_verified_immutable_container_identity():
 
     resource = target()
     resource.backend_resource_name = "fw-sbx-test"
-    observation = SimpleNamespace(state="running", resource_identifier="immutable-id")
+    observation = SimpleNamespace(state="RUNNING", resource_identifier="immutable-id")
     provider = Mock()
     provider.inspect.return_value = observation
     assert (
@@ -75,8 +75,8 @@ def test_resolve_uses_verified_immutable_container_identity():
     "observation",
     [
         None,
-        SimpleNamespace(state="exited", resource_identifier="old-id"),
-        SimpleNamespace(state="running", resource_identifier=""),
+        SimpleNamespace(state="EXITED", resource_identifier="old-id"),
+        SimpleNamespace(state="RUNNING", resource_identifier=""),
     ],
 )
 def test_missing_stopped_or_unidentified_container_rejected(observation):
@@ -105,10 +105,28 @@ def test_contract_mismatch_cannot_return_container_identity():
     resource.backend_resource_name = "fw-sbx-test"
     provider = Mock()
     provider.inspect.return_value = SimpleNamespace(
-        state="running", resource_identifier="other-container"
+        state="RUNNING", resource_identifier="other-container"
     )
     provider._verify_resource_contract.side_effect = DomainError(
         "SANDBOX_RESOURCE_CONFLICT", "mismatch", 409
     )
     with pytest.raises(DomainError):
         resolve_collector_container(provider, resource, environment_version_id=VERSION)
+
+
+def test_lowercase_state_is_not_provider_running_contract():
+    from unittest.mock import Mock
+
+    from flowweave.modules.response_spaces.infrastructure.collector_target import (
+        resolve_collector_container,
+    )
+
+    resource = target()
+    resource.backend_resource_name = "fw-sbx-test"
+    provider = Mock()
+    provider.inspect.return_value = SimpleNamespace(
+        state="running", resource_identifier="container-id"
+    )
+    with pytest.raises(DomainError):
+        resolve_collector_container(provider, resource, environment_version_id=VERSION)
+    provider._verify_resource_contract.assert_not_called()

@@ -31,7 +31,7 @@ def resolve_collector_container(provider, resource, *, environment_version_id: s
     """Resolve only a running, immutable, contract-matching physical container."""
     validate_collector_resource(resource, environment_version_id=environment_version_id)
     observation = provider.inspect(resource.backend_resource_name)
-    if observation is None or observation.state != "running":
+    if observation is None or observation.state != "RUNNING":
         raise DomainError("RESPONSE_COLLECTOR_TARGET_UNAVAILABLE", "响应空间运行环境尚未就绪", 409)
     provider._verify_resource_contract(observation, resource)
     if not observation.resource_identifier:
