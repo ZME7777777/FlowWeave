@@ -112,3 +112,15 @@ finally:
         assert consumer.pending() == []
     finally:
         consumer.close()
+
+
+def test_callback_authentication_metadata_is_not_agent_evidence():
+    original = envelope()
+    original["header"].update({"token": "private-token", "app_secret": "private-secret"})
+    spool = Mock()
+    persist_sdk_event(original, app_id="cli_test", spool=spool)
+    saved = spool.append.call_args.args[1]
+    assert "private-token" not in repr(saved)
+    assert "private-secret" not in repr(saved)
+    assert saved["original_event"]["header"]["app_id"] == "cli_test"
+    assert original["header"]["token"] == "private-token"

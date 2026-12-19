@@ -3,7 +3,7 @@
 from typing import Literal
 
 from fastapi import APIRouter
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from sqlalchemy import select
 
 from flowweave.modules.agent_sessions.application import conversations
@@ -26,6 +26,32 @@ async def response_agent_workspace(db: Db) -> dict[str, object]:
         return conversations.get_workspace(session, workspace.id)
 
     return await run_sync(db, read)
+
+
+class ListenerBotWrite(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    app_id: str = Field(min_length=1, max_length=120)
+    app_secret: SecretStr | None = Field(default=None, max_length=500)
+    enabled: bool = True
+    expected_row_version: int = Field(ge=0)
+
+
+@router.get("/response-spaces/listener-bot")
+async def get_listener_bot(db: Db) -> dict:
+    from flowweave.modules.response_spaces.application import listener_bot
+
+    return await run_sync(db, listener_bot.read)
+
+
+@router.put("/response-spaces/listener-bot")
+async def save_listener_bot(payload: ListenerBotWrite, db: Db) -> dict:
+    from flowweave.modules.response_spaces.application import listener_bot
+
+    return await run_sync(db, lambda session: listener_bot.save(
+        session, app_id=payload.app_id,
+        app_secret=payload.app_secret.get_secret_value() if payload.app_secret else None,
+        enabled=payload.enabled, expected_row_version=payload.expected_row_version,
+    ))
 
 
 class SpaceCreate(BaseModel):

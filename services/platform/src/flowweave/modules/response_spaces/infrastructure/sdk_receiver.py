@@ -21,7 +21,17 @@ def persist_sdk_event(envelope: dict, *, app_id: str, spool: CliSpool) -> None:
     message = parse_message(envelope)
     if message is None:
         return
-    # Preserve the full original envelope alongside the normalized intake view.
+    # Callback authentication metadata is not business evidence. Never expose
+    # it through the original-event tools available to processing Agents.
+    envelope = {
+        **envelope,
+        "header": {
+            key: value
+            for key, value in header.items()
+            if key not in {"token", "verification_token", "encrypt_key", "app_secret"}
+        },
+    }
+    # Preserve the business envelope alongside the normalized intake view.
     payload = {
         "type": "im.message.receive_v1",
         "chat_type": "group",

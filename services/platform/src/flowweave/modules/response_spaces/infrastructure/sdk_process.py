@@ -1,6 +1,7 @@
 """Own the official SDK subprocess without exposing application credentials."""
 
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -32,6 +33,11 @@ def run_sdk_process(
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         text=True,
+        env={
+            key: value
+            for key, value in os.environ.items()
+            if key in {"PATH", "PYTHONPATH", "LANG", "SSL_CERT_FILE", "SSL_CERT_DIR"}
+        },
     )
     try:
         assert process.stdin is not None

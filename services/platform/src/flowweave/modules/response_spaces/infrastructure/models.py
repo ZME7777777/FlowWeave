@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Any
+from typing import Any, ClassVar
 
 from sqlalchemy import (
     JSON,
@@ -654,3 +654,23 @@ class ResponseHandlerGrant(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class ResponseListenerBot(Base):
+    """One platform-wide listener; credentials never belong to a space."""
+
+    __tablename__ = "response_listener_bot"
+    __tenant_scoped__: ClassVar[bool] = False
+    owner_user_id: ClassVar[None] = None
+    __table_args__ = (
+        CheckConstraint("id = 'singleton'", name="ck_response_listener_singleton"),
+        CheckConstraint("row_version >= 1", name="ck_response_listener_version"),
+    )
+
+    id: Mapped[str] = mapped_column(String(20), primary_key=True, default="singleton")
+    app_id: Mapped[str] = mapped_column(String(120))
+    encrypted_app_secret: Mapped[bytes] = mapped_column(LargeBinary)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    row_version: Mapped[int] = mapped_column(Integer, default=1)
+    updated_by_user_id: Mapped[str] = mapped_column(String(36))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)

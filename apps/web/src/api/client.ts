@@ -356,6 +356,8 @@ export interface CaseCopyReport { copied: Array<{ item: string; reason: string }
 export interface CaseBundle { format: 'flowweave.case-bundle'; version: 1; exported_at?: string; cases: Array<Record<string, unknown>> }
 
 export const api = {
+  responseListenerBot: () => request<{ configured: boolean; app_id: string; secret_configured: boolean; enabled: boolean; row_version: number; can_manage: boolean }>('/response-spaces/listener-bot'),
+  saveResponseListenerBot: (value: { app_id: string; app_secret?: string; enabled: boolean; expected_row_version: number }) => request<{ configured: boolean; app_id: string; secret_configured: boolean; enabled: boolean; row_version: number; can_manage: boolean }>('/response-spaces/listener-bot', { method: 'PUT', body: JSON.stringify(value) }),
   responseSessionLocator: (spaceId: string, bindingId: string) => request<{ space_id: string; binding_id: string; workspace_id: string; work_directory_id: string; role: string }>(`/response-spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(bindingId)}`),
   responseAgentWorkspace: (signal?: AbortSignal) => request<AgentWorkspace>('/response-spaces/agent-workspace', { signal }),
   responseSpaces: () => request<Array<{ id: string; name: string; status: 'ACTIVE' | 'PAUSED' | 'ARCHIVED'; row_version: number }>>('/response-spaces'),

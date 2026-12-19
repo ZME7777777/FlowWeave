@@ -55,3 +55,24 @@ def bindings_for_application(db: Session, app_id: str) -> tuple[CollectorBinding
         CollectorBinding(owner, space, frozenset(chats))
         for (owner, space), chats in grouped.items()
     )
+
+
+def bindings_for_listener(db: Session) -> tuple[CollectorBinding, ...]:
+    """All enabled group triggers share the platform ingress identity."""
+    rows = db.execute(
+        select(ResponseSpace.owner_user_id, ResponseSpace.id, ResponseTrigger.feishu_chat_id)
+        .join(
+            ResponseTrigger,
+            (ResponseTrigger.owner_user_id == ResponseSpace.owner_user_id)
+            & (ResponseTrigger.space_id == ResponseSpace.id),
+        )
+        .where(ResponseTrigger.enabled.is_(True), ResponseSpace.status.in_(["ACTIVE", "PAUSED"]))
+        .order_by(ResponseSpace.owner_user_id, ResponseSpace.id, ResponseTrigger.id)
+    ).all()
+    grouped = {}
+    for owner, space, chat in rows:
+        grouped.setdefault((owner, space), set()).add(chat)
+    return tuple(
+        CollectorBinding(owner, space, frozenset(chats))
+        for (owner, space), chats in grouped.items()
+    )

@@ -6,7 +6,7 @@ from pathlib import Path
 from uuid import UUID
 
 from flowweave.modules.response_spaces.application.collector_bindings import (
-    bindings_for_application,
+    bindings_for_listener,
 )
 from flowweave.modules.response_spaces.application.collector_delivery import (
     CommittedCollectorDelivery,
@@ -23,11 +23,8 @@ from flowweave.modules.users.application.security import tenant_bypass
 
 def build_sdk_runner(container):
     settings = container.settings
-    secret = settings.response_collector_app_secret.get_secret_value()
-    if not settings.response_collector_app_id or not secret:
-        return None
 
-    def run(stop):
+    def run_configuration(stop, app_id, secret, revision):
         import fcntl
         import os
 
@@ -35,8 +32,9 @@ def build_sdk_runner(container):
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         if root.is_symlink() or not root.is_dir() or root.stat().st_mode & 0o077:
             raise ValueError("SDK queue root must be private")
-        app = hashlib.sha256(settings.response_collector_app_id.encode()).hexdigest()
-        fd = os.open(root / (app + ".lock"), os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+        app = hashlib.sha256(app_id.encode()).hexdigest()
+        # The listener is global, so its lease must not change when App ID rotates.
+        fd = os.open(root / "listener.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
         with os.fdopen(fd, "a") as lock:
             # A filesystem lock spans the receiver and queue consumer lifecycle.
             # Multiple Workers sharing the durable root cannot consume together.
@@ -52,8 +50,16 @@ def build_sdk_runner(container):
             try:
 
                 def tick():
+                    from flowweave.modules.response_spaces.application.listener_bot import (
+                        runtime_configuration,
+                    )
+
+                    with container.database.blocking_sessions() as configuration_db:
+                        current = runtime_configuration(configuration_db)
+                    if current is None or current[0] != app_id or current[2] != revision:
+                        raise ListenerConfigurationChanged()
                     with tenant_bypass(), container.database.blocking_sessions() as db:
-                        bindings = bindings_for_application(db, settings.response_collector_app_id)
+                        bindings = bindings_for_listener(db)
                         db.commit()
                     if not bindings:
                         return  # Retain source events until destinations exist.
@@ -80,7 +86,6 @@ def build_sdk_runner(container):
                                         container.database.blocking_sessions,
                                         owner_user_id=binding.owner_user_id,
                                         space_id=binding.space_id,
-                                        app_id=settings.response_collector_app_id,
                                     ),
                                 )
                             )
@@ -97,12 +102,14 @@ def build_sdk_runner(container):
                 def safe_tick():
                     try:
                         tick()
+                    except ListenerConfigurationChanged:
+                        raise
                     except Exception:
                         container.metrics.gauge("flowweave_response_collector_failed", 1)
 
                 while not stop.is_set():
                     run_sdk_process(
-                        app_id=settings.response_collector_app_id,
+                        app_id=app_id,
                         app_secret=secret,
                         spool_path=root / (app + ".sqlite3"),
                         stop=stop,
@@ -114,4 +121,30 @@ def build_sdk_runner(container):
             finally:
                 source.close()
 
+    def run(stop):
+        from flowweave.modules.response_spaces.application.listener_bot import runtime_configuration
+
+        while not stop.is_set():
+            try:
+                with container.database.blocking_sessions() as db:
+                    configuration = runtime_configuration(db)
+                if configuration is None:
+                    stop.wait(2)
+                    continue
+                app_id, secret, revision = configuration
+                try:
+                    run_configuration(stop, app_id, secret, revision)
+                finally:
+                    del secret
+                    del configuration
+            except ListenerConfigurationChanged:
+                continue
+            except Exception:
+                container.metrics.gauge("flowweave_response_collector_failed", 1)
+                stop.wait(5)
+
     return run
+
+
+class ListenerConfigurationChanged(Exception):
+    """Reap the old receiver before reading replacement credentials."""
