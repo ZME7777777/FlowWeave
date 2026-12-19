@@ -145,3 +145,25 @@ npm view @talos-ai/cli version
 - npm registry 发布仍受认证 E401 和 scope 权限未确认阻塞，本机／Runtime 的 tarball 安装不等于公开发行。上节 npm login／whoami／org ls 命令是用户恢复权限的步骤。
 
 本次部署代码与后续验收文档提交应同时保留作为审计链；文档提交本身不要求重新构建服务。
+
+
+## 产品定位与旧能力收口（2026-12-19）
+
+登录页主标语调整为“智能 Agent / 一站式解决方案”，说明覆盖知识、工具、模型、需求理解、
+协作执行与业务闭环。英文使用 ALL-IN-ONE AGENT PLATFORM，能力摘要改为一站集成、
+自主协作与可追溯执行，不再将可视化流程编排作为唯一定位。
+
+平台正式 API 已将 flowweave Skill 组合原位改为 talos，成员切换为 15 个新 Skill。
+其他 Skills 的旧品牌／命令依赖通过源码编辑接口创建新版本（12 项），保留真实 URL、
+原生注入变量和物理兼容路径。随后通过正式批量删除接口删除 29 个旧 flowweave 版本，
+未遇到删除阻塞；复核旧 Skill 版本数为 0。旧审计／冻结运行事实仍遵循平台生命周期。
+
+IDE 中 talos [FlowWeave] 的方括号来自 IntelliJ 模块名，而非 Git 仓库名或目录。
+本地 .idea/FlowWeave.iml 已改为 talos.iml，modules.xml 与 .idea/.name 同步；
+旧配置备份保存在忽略的 .tmp 中。若 IDE 已载入旧模块，需 Reload from Disk 或重新打开项目。
+Python SDK 注册名仍保留原配置引用，避免把未注册的新 SDK 名写入项目导致解释器失效。
+
+npm 登录认证现已恢复（账号 flowweave），但 npm org ls talos-ai 与实际 npm publish
+均返回 E404 Scope not found。当前阻塞为缺少目标组织／scope，而非登录失效。
+需要在 npm 网站创建 talos-ai 组织或取得其发布权限，随后再执行 npm publish ./packages/cli
+--access public。未擅自把包名切换到其他 scope，未把失败发布描述为成功。

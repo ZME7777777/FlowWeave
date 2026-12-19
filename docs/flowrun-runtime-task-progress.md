@@ -2,7 +2,7 @@
 
 > 创建日期：2026-08-21
 > 状态：`FORK LOCAL VERIFIED`
-> 当前执行切片：无
+> 当前执行切片：`TALOS-POLISH`（产品定位、旧技能清理与发行复核）
 > 下一可执行切片：npm 认证恢复后发布 @talos-ai/cli（用户登录门禁）
 > 架构设计：`docs/flowrun-openhands-runtime-design.md`
 > Agent 工作台设计：`docs/agent-workbench-technical-design.md`
@@ -94,6 +94,17 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 放到 FR-12；普通切片即使涉及安全或迁移，也只实现代码并做基础语法检查。
 
 ## 6. 任务清单
+
+### TALOS-POLISH 一站式 Agent 定位与旧技能清理 — CURRENT
+
+2026-12-19。用户要求登录标语突出智能化 Agent 一站式解决方案，删除平台旧 flowweave
+Skills，重命名组合及其他 Skills 依赖，修复本地 IDE 模块名并重试 npm 发布。
+平台数据通过正式 source revision／collection／delete API 管理；不直接改库或覆盖冻结 blob。
+已通过接口更新 12 项 Skill 源码、将原组合改为 talos 并绑定 15 项新能力；正式删除 29 个
+旧版本，旧 flowweave Skill 版本剩余 0。其他组合成员以最新公开版本复核。
+IDE 旧标识来自 .idea/FlowWeave.iml 及 modules.xml，已改为 talos.iml；保留注册 SDK 引用。
+npm whoami 已恢复，但实际 publish 返回 E404 Scope not found，尚未公开发布。
+
 
 ### TALOS-APPLY 实际环境与客户端改名 — DONE
 

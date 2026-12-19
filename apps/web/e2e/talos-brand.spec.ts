@@ -19,7 +19,7 @@ test('Talos branding covers login, navigation, favicon and logout without changi
   await expect(page).toHaveTitle('Talos');
   await expect(page.getByRole('heading', { name: '登录 Talos' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Talos 产品介绍' })).toBeVisible();
-  await expect(page.getByText('AI COLLABORATION PLATFORM', { exact: true })).toBeVisible();
+  await expect(page.getByText('ALL-IN-ONE AGENT PLATFORM', { exact: true })).toBeVisible();
   await expect(page.locator('body')).not.toContainText(/flowweave/i);
   const icon = await page.locator('link[rel="icon"]').getAttribute('href');
   expect(icon).toContain('talos-mark.svg');

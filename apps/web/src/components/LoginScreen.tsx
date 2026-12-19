@@ -44,16 +44,16 @@ export function LoginScreen({ onLogin }: { onLogin: (user: AuthUser) => Promise<
         </svg>
         <div className="login-brand">
           <span><TalosMark/></span>
-          <div><b>Talos</b><small>AI COLLABORATION PLATFORM</small></div>
+          <div><b>Talos</b><small>ALL-IN-ONE AGENT PLATFORM</small></div>
         </div>
         <div className="login-hero-copy">
-          <p className="eyebrow">DESIGN · ORCHESTRATE · GOVERN</p>
-          <h1><span>好的解决方案</span><em>不该只运行一次</em></h1>
-          <p>汇聚知识、工具与 <strong>Agent</strong>，协同处理任务、事件与业务流程，让每次执行可控、可追溯。</p>
+          <p className="eyebrow">CONNECT · COLLABORATE · DELIVER</p>
+          <h1><span>智能 Agent</span><em>一站式解决方案</em></h1>
+          <p>连接知识、工具与模型，让 <strong>Agent</strong> 从理解需求到协作执行，在一个平台完成任务与业务闭环。</p>
           <div className="login-proof" aria-label="产品能力">
-            <span><i/>可视化编排</span>
-            <span><i/>Agent驱动</span>
-            <span><i/>运行全程追溯</span>
+            <span><i/>能力一站集成</span>
+            <span><i/>Agent 自主协作</span>
+            <span><i/>执行可控可追溯</span>
           </div>
         </div>
         <p className="login-hero-foot"><span>TALOS</span><i/><span>BUILD WITH CONTROL</span></p>
