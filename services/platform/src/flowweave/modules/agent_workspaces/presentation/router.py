@@ -1937,7 +1937,7 @@ async def agent_events(
             raise
         raise DomainError(
             "AGENT_RUNTIME_UNAVAILABLE",
-            "Agent 运行环境暂时不可读取，请稍后重试；FlowWeave 未自动修改会话或运行环境",
+            "Agent 运行环境暂时不可读取，请稍后重试；Talos 未自动修改会话或运行环境",
             503,
         ) from exc
 
@@ -2041,7 +2041,7 @@ async def agent_conversation_hydration(
             raise
         raise DomainError(
             "AGENT_RUNTIME_UNAVAILABLE",
-            "Agent 运行环境暂时不可读取，请稍后重试；FlowWeave 未自动修改会话或运行环境",
+            "Agent 运行环境暂时不可读取，请稍后重试；Talos 未自动修改会话或运行环境",
             503,
         ) from exc
 

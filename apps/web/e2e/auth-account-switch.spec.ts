@@ -35,7 +35,9 @@ async function login(page: Page, username: MockUser['username']) {
 async function logout(page: Page) {
   await page.getByRole('button', { name: '账户与设置' }).click();
   await page.getByRole('menuitem', { name: '退出登录' }).click();
-  await expect(page.getByRole('heading', { name: '登录 FlowWeave' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '登录 Talos' })).toBeVisible();
+  await expect(page).toHaveTitle('Talos');
+  await expect(page.locator('body')).not.toContainText('FlowWeave');
 }
 
 test('switching accounts immediately replaces isolated Agent session state', async ({ page }) => {

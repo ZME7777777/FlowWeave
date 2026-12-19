@@ -283,7 +283,7 @@ def set_ldap_user_enabled(
         if username_owner is not None:
             raise DomainError(
                 "LDAP_USERNAME_CONFLICT",
-                "LDAP 用户名与现有 FlowWeave 账号冲突，无法授权",
+                "LDAP 用户名与现有 Talos 账号冲突，无法授权",
                 409,
             )
         user = User(
@@ -337,7 +337,7 @@ def set_ldap_user_agent_session_access(
         if username_owner is not None:
             raise DomainError(
                 "LDAP_USERNAME_CONFLICT",
-                "LDAP 用户名与现有 FlowWeave 账号冲突，无法授权",
+                "LDAP 用户名与现有 Talos 账号冲突，无法授权",
                 409,
             )
         user = User(

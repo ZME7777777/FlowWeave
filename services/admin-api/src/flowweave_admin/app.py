@@ -101,7 +101,7 @@ def create_app() -> FastAPI:
         app.state.settings = settings
         yield
 
-    app = FastAPI(title="FlowWeave Admin API", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="Talos Admin API", version="0.1.0", lifespan=lifespan)
 
     @app.middleware("http")
     async def attach_request_id(request: Request, call_next: Any) -> Any:

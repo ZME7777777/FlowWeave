@@ -118,7 +118,7 @@ test('logout clears temporary tabs before the next login', async ({ page }) => {
   await openSettings(page, '供应商配置');
   await page.getByRole('button', { name: '账户与设置' }).click();
   await page.getByRole('menuitem', { name: '退出登录' }).click();
-  await expect(page.getByRole('heading', { name: '登录 FlowWeave' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: '登录 Talos' })).toBeVisible();
   await page.getByLabel('账号').fill('flowweave');
   await page.getByLabel('密码').fill('test-password');
   await page.getByRole('button', { name: '进入工作空间' }).click();

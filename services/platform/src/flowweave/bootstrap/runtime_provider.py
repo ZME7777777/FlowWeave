@@ -1851,7 +1851,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await asyncio.to_thread(build_executor.shutdown, wait=True, cancel_futures=True)
             await asyncio.to_thread(observe_executor.shutdown, wait=True, cancel_futures=True)
 
-    app = FastAPI(title="FlowWeave Runtime Provider", version="1.0.0", lifespan=lifespan)
+    app = FastAPI(title="Talos Runtime Provider", version="1.0.0", lifespan=lifespan)
 
     @app.middleware("http")
     async def context(

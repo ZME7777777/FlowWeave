@@ -217,7 +217,7 @@ export interface NodeAssetWrite {
 export type ModelProtocol = 'CHAT_COMPLETIONS' | 'RESPONSES' | 'ANTHROPIC';
 export interface ProviderModel {
   id?: string; model_name: string; enabled: boolean; is_default: boolean;
-  /** Manual override; null/undefined = FlowWeave derives it from the model name. */
+  /** Manual override; null/undefined = Talos derives it from the model name. */
   protocol?: ModelProtocol | null;
   /** Read-only: the protocol actually used for this model. */
   effective_protocol?: ModelProtocol;
@@ -473,7 +473,7 @@ export interface NodeAttempt {
 }
 export interface GateRemediationResult {
   attempt: NodeAttempt;
-  /** Safe FlowWeave binding identity used to open the newly created revision conversation. */
+  /** Safe Talos binding identity used to open the newly created revision conversation. */
   binding_id: string;
 }
 export interface NodeRun {
@@ -1039,7 +1039,7 @@ export interface AgentConversationReference {
   history_tool?: string;
   event_id: string;
   content: string;
-  /** Server-authorized FlowWeave binding; required for new requests, absent only in legacy history. */
+  /** Server-authorized Talos binding; required for new requests, absent only in legacy history. */
   source_binding_id?: string;
   /** Whitespace-normalized offsets within the referenced formal event. */
   selection?: { compact_start: number; compact_end: number };

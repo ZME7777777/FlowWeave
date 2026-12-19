@@ -2410,7 +2410,7 @@ export const ConversationSurface = memo(function ConversationSurface({ events, i
   isFailed?: boolean;
   /** A pause request is pending confirmation from the native Runtime. */
   pausing?: boolean;
-  /** FlowWeave is continuing the same native Conversation after a transient gateway error. */
+  /** Talos is continuing the same native Conversation after a transient gateway error. */
   reconnectingAttempt?: number;
   reconnectingMaxAttempts?: number;
   /** Transient UI only; the persisted corrective event never enters history. */

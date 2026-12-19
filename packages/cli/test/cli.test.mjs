@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import test from 'node:test';
 
-const entry = new URL('../bin/flowweave.mjs', import.meta.url);
+const entry = new URL('../bin/talos.mjs', import.meta.url);
 
 async function configured() {
   const directory = await mkdtemp(join(tmpdir(), 'flowweave-cli-'));
@@ -17,7 +17,7 @@ function invokeWith(config, args, options = {}) {
   return spawnSync(process.execPath, [entry.pathname, ...args], {
     encoding: 'utf8',
     input: options.input,
-    env: { ...process.env, FLOWWEAVE_CONFIG_PATH: config },
+    env: { ...process.env, TALOS_CONFIG_PATH: config },
   });
 }
 
@@ -302,7 +302,7 @@ test('用户登录会话用于 HTTP 与 WebSocket，退出后从本地清除', a
     assert.equal(invoke(config, 'config', 'init', '--base-url', `${server.baseUrl}/other`, '--force').status, 0);
     const wrongPlatform = invoke(config, 'auth', 'status');
     assert.equal(wrongPlatform.status, 2);
-    assert.match(wrongPlatform.stderr, /属于其他 FlowWeave 地址/);
+    assert.match(wrongPlatform.stderr, /属于其他 Talos 地址/);
     assert.doesNotMatch(wrongPlatform.stderr, /session-secret/);
     assert.equal(invoke(config, 'config', 'init', '--base-url', server.baseUrl, '--force').status, 0);
 
@@ -597,4 +597,45 @@ test('场景空间快捷命令保持路径、CAS、阶段动作与协调会话�
   assert.equal(started.method, 'POST');
   assert.equal(started.url, `${api}/c1/start`);
   assert.equal(invoke(config, 'case', 'artifact-materials', 'c1', '--limit', '51', '--dry-run').status, 2);
+});
+
+
+test('Talos 配置迁移保留真实部署前缀，不复制认证且拒绝隐式覆盖', async () => {
+  const source = await configured();
+  const target = await configured();
+  await writeFile(source, JSON.stringify({ base_url: 'https://example.test/flowweave' }));
+  await writeFile(join(dirname(source), 'auth.json'), JSON.stringify({ session_token: 'do-not-copy' }));
+  const result = invoke(target, 'config', 'migrate', '--from', source);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), {
+    config_path: target, source_path: source,
+    base_url: 'https://example.test/flowweave', login_required: true,
+  });
+  assert.equal(JSON.parse(await readFile(target, 'utf8')).base_url, 'https://example.test/flowweave');
+  await assert.rejects(readFile(join(dirname(target), 'auth.json')), { code: 'ENOENT' });
+  assert.equal((await stat(target)).mode & 0o777, 0o600);
+  assert.equal(invoke(target, 'config', 'migrate', '--from', source).status, 2);
+  assert.equal(invoke(target, 'config', 'migrate', '--from', target, '--force').status, 2);
+  await writeFile(source, JSON.stringify({ base_url: 'https://example.test/talos' }));
+  assert.equal(invoke(target, 'config', 'migrate', '--from', source, '--force').status, 0);
+  assert.equal(JSON.parse(await readFile(target, 'utf8')).base_url, 'https://example.test/talos');
+  await writeFile(source, JSON.stringify({ base_url: 'https://name:credential@example.test' }));
+  assert.equal(invoke(target, 'config', 'migrate', '--from', source, '--force').status, 2);
+  assert.equal(JSON.parse(await readFile(target, 'utf8')).base_url, 'https://example.test/talos');
+});
+
+test('Talos 新变量优先，旧变量仍可显式指向现有配置', async () => {
+  const legacy = await configured();
+  const current = await configured();
+  await writeFile(legacy, JSON.stringify({ base_url: 'https://legacy.test/flowweave' }));
+  await writeFile(current, JSON.stringify({ base_url: 'https://current.test/talos' }));
+  const run = env => spawnSync(process.execPath, [entry.pathname, 'config', 'show'], {
+    encoding: 'utf8', env: { ...process.env, TALOS_CONFIG_PATH: '', FLOWWEAVE_CONFIG_PATH: legacy, ...env },
+  });
+  const compatible = run({});
+  assert.equal(compatible.status, 0, compatible.stderr);
+  assert.equal(JSON.parse(compatible.stdout).base_url, 'https://legacy.test/flowweave');
+  const preferred = run({ TALOS_CONFIG_PATH: current });
+  assert.equal(preferred.status, 0, preferred.stderr);
+  assert.equal(JSON.parse(preferred.stdout).base_url, 'https://current.test/talos');
 });

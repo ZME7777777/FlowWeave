@@ -298,7 +298,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
     const error = body?.error;
     const effectiveRequestId = response.headers.get('X-Request-ID') || error?.request_id || requestId;
     if (response.status === 401 || response.status === 403) {
-      throw new AdminRequestError(path, response.status, 'ADMIN_AUTH_REQUIRED', effectiveRequestId, '需要使用 FlowWeave 超级管理员账户登录后访问管理中心。');
+      throw new AdminRequestError(path, response.status, 'ADMIN_AUTH_REQUIRED', effectiveRequestId, '需要使用 Talos 超级管理员账户登录后访问管理中心。');
     }
     throw new AdminRequestError(
       path,

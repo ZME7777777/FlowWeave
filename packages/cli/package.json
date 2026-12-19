@@ -1,10 +1,10 @@
 {
-  "name": "@flowweave-ai/cli",
-  "version": "0.9.0",
-  "description": "FlowWeave 平台命令行客户端",
+  "name": "@talos-ai/cli",
+  "version": "0.10.0",
+  "description": "Talos 平台命令行客户端",
   "type": "module",
   "bin": {
-    "flowweave": "bin/flowweave.mjs"
+    "talos": "bin/talos.mjs"
   },
   "files": [
     "bin",
@@ -18,8 +18,8 @@
   },
   "scripts": {
     "test": "node --test test/*.test.mjs",
-    "lint": "node --check bin/flowweave.mjs",
-    "typecheck": "node --check bin/flowweave.mjs"
+    "lint": "node --check bin/talos.mjs",
+    "typecheck": "node --check bin/talos.mjs"
   },
   "license": "MIT"
 }

@@ -5,7 +5,7 @@ description: 管理已获授权的 HQ XXL-JOB 调度中心：查询执行器、�
 
 # HQ XXL-JOB
 
-使用本 Skill 操作用户明确授权的 XXL-JOB 调度中心。每次调用都必须由运行时通过 `--base-url` 提供已获授权的管理台地址；Skill 不保存、推断或映射环境名称到真实域名。FlowWeave 按最终请求 URL 的 host/path 自动处理认证；这是平台内部细节，Skill 不得询问、检查、绑定、配置或要求用户提供认证。先确认环境、任务 ID、执行器组和动作范围；不得根据任务名称、页面顺序或历史记录猜测 ID。生产与测试环境必须明确区分，未经授权不得访问任意管理台。
+使用本 Skill 操作用户明确授权的 XXL-JOB 调度中心。每次调用都必须由运行时通过 `--base-url` 提供已获授权的管理台地址；Skill 不保存、推断或映射环境名称到真实域名。Talos 按最终请求 URL 的 host/path 自动处理认证；这是平台内部细节，Skill 不得询问、检查、绑定、配置或要求用户提供认证。先确认环境、任务 ID、执行器组和动作范围；不得根据任务名称、页面顺序或历史记录猜测 ID。生产与测试环境必须明确区分，未经授权不得访问任意管理台。
 
 本 Skill 附带的 CLI 位于 `scripts/xxljob.py`，只使用 Python 标准库，不依赖第三方 SDK，也不会将密码、Cookie 或 AccessToken 写入磁盘。默认是兼容企业常见旧版 XXL-JOB 的管理台 HTTP 适配器；它复用管理台自身的登录与 JSON 接口，不使用浏览器自动化。登录 Cookie 仅在本次进程内保存。
 
@@ -21,14 +21,14 @@ Runtime 按最终 URL 自动处理认证。Skill 不查询、选择、命名、�
 
 先让用户确认管理员版本和授权方式：
 
-- **管理台会话（默认，适用于版本未知和现有 HQ 管理台）**：使用 `legacy-ui`。FlowWeave 按目标域名提供用户名密码后，CLI 登录管理台并以同一 Cookie 调用任务列表、创建、更新、删除、启停和触发接口。该账号在管理台页面具备的执行器/任务写权限同样适用于这些请求；**不需要 XXL-JOB AccessToken**。
+- **管理台会话（默认，适用于版本未知和现有 HQ 管理台）**：使用 `legacy-ui`。Talos 按目标域名提供用户名密码后，CLI 登录管理台并以同一 Cookie 调用任务列表、创建、更新、删除、启停和触发接口。该账号在管理台页面具备的执行器/任务写权限同样适用于这些请求；**不需要 XXL-JOB AccessToken**。
 - **XXL-JOB 3.5+ 官方管理 OpenAPI（可选）**：仅当用户明确要求 `--mode api` 时，才使用 `/api/addJob`、`/api/updateJob` 等官方接口；这一条路径需要执行器 AppName 与该执行器的 AccessToken。它不是管理台页面账号写权限的前置条件。
 - 旧版官方 REST 协议主要用于“调度中心—执行器”通信，并不覆盖管理台任务生命周期；不要把执行器 `/trigger`、`/kill` 或 `/log` 接口当作管理权限接口直接调用。
 
-CLI 必须传入 `--base-url`。FlowWeave 按该 URL 自动选择认证，Skill 不感知 credential。`--username-env`、`--password-env`、`--access-token-env` 仅是 Runtime 已提供认证变量时的底层兼容入口，调用方不得自己猜测或传入明文。调用示例均使用占位符：
+CLI 必须传入 `--base-url`。Talos 按该 URL 自动选择认证，Skill 不感知 credential。`--username-env`、`--password-env`、`--access-token-env` 仅是 Runtime 已提供认证变量时的底层兼容入口，调用方不得自己猜测或传入明文。调用示例均使用占位符：
 
 ```bash
-# FlowWeave 会按该目标 URL 匹配当前用户认证；Cookie 只留在当前进程。
+# Talos 会按该目标 URL 匹配当前用户认证；Cookie 只留在当前进程。
 python3 scripts/xxljob.py --base-url "$FLOWWEAVE_XXLJOB_BASE_URL" \
   --username-env FLOWWEAVE_AUTH_EXAMPLE_USERNAME \
   --password-env FLOWWEAVE_AUTH_EXAMPLE_PASSWORD \
@@ -94,7 +94,7 @@ python3 scripts/xxljob.py --base-url "$FLOWWEAVE_XXLJOB_BASE_URL" \
 
 批量需求只是多个独立任务的确认与创建顺序，不能把它们合并成一条共享任务配置。先列出每个待创建任务的执行器组、Cron、Handler、参数和建议名称；相同字段也要逐项展示，避免把一个任务的配置误用于另一个。
 
-- **负责人**：在同一次 `ask_user` 调用的主问题中统一询问，例如“这批任务是否共用同一负责人？如果是，请提供负责人；如果否，请提供各任务负责人。”不得从当前 FlowWeave/VOPS 登录账号、页面上其他任务的负责人或历史任务推断默认负责人。
+- **负责人**：在同一次 `ask_user` 调用的主问题中统一询问，例如“这批任务是否共用同一负责人？如果是，请提供负责人；如果否，请提供各任务负责人。”不得从当前 Talos/VOPS 登录账号、页面上其他任务的负责人或历史任务推断默认负责人。
 - **任务描述**：在同一次 `ask_user` 调用中，为每个任务各放一个 follow-up question。每题只呈现该任务的建议短名称和对应 Handler/Cron 上下文，允许用户确认或改写；不得把多个任务描述合并成一个问题，也不得把说明段落当作任务名称。
 - **其他必须不同步确认的字段**：执行器组、Cron、Handler、任务参数、启用状态和是否为一次性补跑，均按任务独立展示和确认。仅在用户明确说“全部相同”时，才可复用同一个值。
 - **执行方式**：所有任务的确认信息收齐后，仍按任务逐个创建；每次创建成功立即回读该任务并记录返回 ID。前一项失败时停止后续未创建项，报告已成功与未执行的精确范围，不得继续猜测或补偿创建。

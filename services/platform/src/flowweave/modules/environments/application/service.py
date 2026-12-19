@@ -205,7 +205,7 @@ def validate_runtime_manifest(
             if timeout_policy != FLOWWEAVE_LLM_TIMEOUT_POLICY:
                 raise DomainError(
                     "ENVIRONMENT_RUNTIME_INCOMPATIBLE",
-                    "The V2 Runtime manifest LLM timeout policy differs from FlowWeave",
+                    "The V2 Runtime manifest LLM timeout policy differs from Talos",
                     409,
                     {"environment_version_id": environment_version_id},
                 )

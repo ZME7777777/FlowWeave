@@ -29,7 +29,7 @@ export function RuntimeTerminal({ runId, conversationId, standalone = false }: R
   const sendTerminalInput = useRef<(data: string) => void>(() => undefined);
   const copyTerminalText = useRef<(value: string) => Promise<void>>(async () => undefined);
   const [state, setState] = useState<'connecting' | 'connected' | 'unavailable'>('connecting');
-  const [detail, setDetail] = useState('正在通过 FlowWeave 授权代理连接 Runtime…');
+  const [detail, setDetail] = useState('正在通过 Talos 授权代理连接 Runtime…');
   const [contextMenu, setContextMenu] = useState<RuntimeTerminalContextMenu>();
 
   useEffect(() => {
@@ -109,7 +109,7 @@ export function RuntimeTerminal({ runId, conversationId, standalone = false }: R
     const connect = () => {
       if (disposed) return;
       setState('connecting');
-      setDetail(attempts ? '连接中断，正在重新解析 active generation…' : '正在通过 FlowWeave 授权代理连接 Runtime…');
+      setDetail(attempts ? '连接中断，正在重新解析 active generation…' : '正在通过 Talos 授权代理连接 Runtime…');
       const current = new WebSocket(conversationId
         ? agentTerminalUrl(runId, conversationId, terminal.rows, terminal.cols)
         : flowRunTerminalUrl(runId, terminal.rows, terminal.cols));
@@ -180,7 +180,7 @@ function openStandaloneTerminal(runId: string, conversationId: string) {
 export function StandaloneAgentTerminal({ runId, runName, conversationId }: { runId: string; runName?: string | null; conversationId?: string | null }) {
   const title = conversationId ? 'Agent 运行终端' : `FlowRun · ${runName || '运行终端'}`;
   useEffect(() => { document.title = title; }, [title]);
-  return <main className="standalone-terminal-page"><header><div><span className="eyebrow">FLOWRUN RUNTIME TERMINAL</span><h1>{title}</h1></div><div><span>连接始终经 FlowWeave 重新解析 active generation</span><button type="button" onClick={() => window.close()}><X size={16}/>关闭窗口</button></div></header><RuntimeTerminal runId={runId} conversationId={conversationId ?? undefined} standalone/></main>;
+  return <main className="standalone-terminal-page"><header><div><span className="eyebrow">FLOWRUN RUNTIME TERMINAL</span><h1>{title}</h1></div><div><span>连接始终经 Talos 重新解析 active generation</span><button type="button" onClick={() => window.close()}><X size={16}/>关闭窗口</button></div></header><RuntimeTerminal runId={runId} conversationId={conversationId ?? undefined} standalone/></main>;
 }
 
 export function AgentRuntimeSidebar({ runId, conversation, runtime, children, governance, collapsed, onCollapsedChange }: Props) {

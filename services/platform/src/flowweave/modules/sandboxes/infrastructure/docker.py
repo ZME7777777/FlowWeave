@@ -1289,7 +1289,7 @@ chmod 0700 "$target"
             else:
                 raise DomainError(
                     "SANDBOX_RUNTIME_NETWORK_EXHAUSTED",
-                    "No FlowWeave Runtime subnet remains in the configured address pool",
+                    "No Talos Runtime subnet remains in the configured address pool",
                     503,
                     {"pool": str(self.network_plan.pool), "prefix": self.network_plan.prefix},
                 )

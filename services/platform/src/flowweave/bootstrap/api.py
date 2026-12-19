@@ -248,7 +248,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         finally:
             await container.close()
 
-    app = FastAPI(title="FlowWeave Platform API", version="1.0.0", lifespan=lifespan)
+    app = FastAPI(title="Talos Platform API", version="1.0.0", lifespan=lifespan)
     app.state.container = container
 
     async def request_context(

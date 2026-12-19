@@ -3,7 +3,7 @@
 > 创建日期：2026-08-21
 > 状态：`FORK LOCAL VERIFIED`
 > 当前执行切片：无
-> 下一可执行切片：`PERSONAL-ASSISTANT-02`（用户级宿主与按日会话契约）
+> 下一可执行切片：`TALOS-02`（内部代码与配置命名迁移）
 > 架构设计：`docs/flowrun-openhands-runtime-design.md`
 > Agent 工作台设计：`docs/agent-workbench-technical-design.md`
 > 子会话设计：`docs/agent-child-conversations-design.md`
@@ -94,6 +94,35 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 放到 FR-12；普通切片即使涉及安全或迁移，也只实现代码并做基础语法检查。
 
 ## 6. 任务清单
+
+### TALOS-01 产品展示、CLI 与 Skills 命名 — DONE
+
+2026-12-19。用户要求将平台改名为 Talos，并调整平台登录账户、CLI、Skills 与仓库名称。
+仓库中无其他 CURRENT；以 29da6ee4 为实现基线，Alembic 唯一 head 为 0231_response_listener_bot。
+本片范围为 Web／管理中心品牌、当前产品介绍、Node.js CLI 的 talos 入口和 talos-* Skills，
+并形成后续迁移清单。保留既有协议、数据库标识、持久目录、镜像与部署前缀，避免将品牌替换
+误作现有数据或固定 OpenHands Runtime 迁移。CLI 新配置目录为 talos，旧配置显式迁移后重新登录。
+无数据库迁移，不部署，不改远端仓库或本机其他已安装 Skills。本片完成提交后停止。
+
+验证：Web 与管理中心 typecheck 通过；CLI 22 项测试、Node 语法检查与 npm pack 通过，
+16 个 Skill（含独立 HQ Skill）的名称／目录与相对前置链接核对通过。4 项真实 Chromium
+定向用例通过：Talos 登录／导航／标题／favicon／退出、设置退出后隔离、LDAP 组织树、
+agent-conversation-schedules 的新工作区浏览器入口。8 个受影响 Python 文件 AST 解析通过，
+git diff --check 与 CURRENT 唯一性检查通过，Alembic head 保持 0231。
+
+边界：原有账户切换、无权限入口、临时标签和平台 Git 设置 4 项较宽 E2E 用例因旧导航／
+展开状态假设失败，均已在未修改的 29da6ee4 基线独立复现；未借本片修改相关业务行为。
+Web 定向 ESLint 的 4 项 unused 错误与 5 项警告同样在该基线复现，数量和位置一致；
+管理中心定向 ESLint 通过。未运行真实数据库迁移、服务端行为或 Runtime 门禁；未部署、
+未修改线上账户、远端仓库、npm registry 或全局安装的 Skills。详见 docs/talos-rename.md。
+
+后续拆分（依赖按顺序）：
+
+- TALOS-02 — READY，依赖 TALOS-01：Python 包、内部命名与配置变量迁移，保留必要的历史协议读取。
+- TALOS-03 — PENDING，依赖 TALOS-02：固定平台管理员 ID 的账户改名及密码轮换，冲突检查、撤销会话与幂等验证。
+- TALOS-04 — PENDING，依赖 TALOS-03：受保护 WSL 栈与持久标识迁移、Runtime 基线契约及实际会话恢复验收。
+- TALOS-05 — PENDING，依赖 TALOS-04：GitHub 仓库与 npm 发行切换、所有文档链接及已安装 Skills 同步。
+
 
 ### TERMINAL-UX-01 终端原生选区与复制反馈 — DONE
 
