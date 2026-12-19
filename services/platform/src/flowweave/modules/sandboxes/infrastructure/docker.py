@@ -652,6 +652,22 @@ chmod 0700 "$target"
             ) from exc
         return actual_digest, labels
 
+    @staticmethod
+    def _runtime_home_identity(resource: ManagedSandbox) -> str:
+        spec = resource.spec_json or {}
+        workspace_id = str(spec.get("agent_workspace_id") or "")
+        environment_id = str(spec.get("environment_id") or "")
+        if resource.owner_type == "AGENT_WORKSPACE" and environment_id:
+            if (
+                spec.get("runtime_allocation_relative") != ".agent-workspaces/response-spaces"
+                or resource.owner_id != workspace_id
+                or not spec.get("environment_version_id")
+                or not spec.get("environment_version_no")
+            ):
+                raise DomainError("SANDBOX_SPEC_INVALID", "响应终端身份绑定无效", 422)
+            return environment_id
+        return workspace_id or environment_id
+
     def _verify_image_trust(self, resource: ManagedSandbox) -> str:
         """Return the immutable Docker image ID that may be passed to `docker run`."""
 
@@ -689,7 +705,11 @@ chmod 0700 "$target"
             )
         actual_digest, labels = self._inspect_image(expected_digest)
 
-        if resource.kind == "AGENT_RUNTIME" and resource.owner_type == "AGENT_WORKSPACE":
+        if (
+            resource.kind == "AGENT_RUNTIME"
+            and resource.owner_type == "AGENT_WORKSPACE"
+            and not spec.get("environment_version_id")
+        ):
             if actual_digest != expected_digest:
                 raise DomainError(
                     "SANDBOX_IMAGE_UNTRUSTED",
@@ -797,11 +817,7 @@ chmod 0700 "$target"
         # before any new container can be created from it.
         verified_image_reference = self._verify_image_trust(resource)
         self._ensure_runtime_network(resource)
-        runtime_home_id = str(
-            (resource.spec_json or {}).get("agent_workspace_id")
-            or (resource.spec_json or {}).get("environment_id")
-            or ""
-        )
+        runtime_home_id = self._runtime_home_identity(resource)
         if not runtime_home_id:
             raise DomainError(
                 "SANDBOX_SPEC_INVALID",
@@ -1388,10 +1404,7 @@ chmod 0700 "$target"
         # Both setup and Runtime supply their own command; published historical
         # images can carry an inherited entrypoint from a disposable stamp.
         command.extend(["--entrypoint", ""])
-        environment_id = str((resource.spec_json or {}).get("environment_id") or "")
-        runtime_home_id = str(
-            (resource.spec_json or {}).get("agent_workspace_id") or environment_id
-        )
+        runtime_home_id = self._runtime_home_identity(resource)
         if not runtime_home_id:
             raise DomainError(
                 "SANDBOX_SPEC_INVALID",

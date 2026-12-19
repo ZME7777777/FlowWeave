@@ -216,8 +216,17 @@ class RuntimeProviderSpec(_StrictModel):
                 "Persistent and temporary Runtime workspace contracts are mutually exclusive"
             )
         if self.agent_workspace_id is not None:
-            if self.environment_id is not None or self.environment_version_id is not None:
-                raise ValueError("Agent Workspace Runtime must not reference an Environment")
+            environment_fields = (
+                self.environment_id,
+                self.environment_version_id,
+                self.environment_version_no,
+            )
+            response_root = self.runtime_allocation_relative == ".agent-workspaces/response-spaces"
+            if any(value is not None for value in environment_fields):
+                if not response_root or not all(value is not None for value in environment_fields):
+                    raise ValueError(
+                        "Only a response Workspace may bind a complete Environment identity"
+                    )
         elif (
             self.environment_id is None
             or self.environment_version_id is None

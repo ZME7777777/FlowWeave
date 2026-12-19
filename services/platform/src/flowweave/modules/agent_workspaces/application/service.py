@@ -722,6 +722,13 @@ def process_agent_workspace_runtime(db: Session, workspace_id: str) -> None:
         generation = floor + 1
         now = datetime.now(UTC)
         resource_id = uid()
+        response_environment_spec = {}
+        if workspace.scope_key == _RESPONSE_SCOPE_KEY:
+            from flowweave.modules.response_spaces.application.runtime_environment import (
+                selected_environment_spec,
+            )
+
+            response_environment_spec = selected_environment_spec(db, runtime.runtime_image_digest)
         resource = ManagedSandbox(
             id=resource_id,
             kind="AGENT_RUNTIME",
@@ -744,6 +751,7 @@ def process_agent_workspace_runtime(db: Session, workspace_id: str) -> None:
                 "runtime_secret_reference_id": allocation.secret_reference_id,
                 "cpu_limit": str(get_settings().agent_workspace_runtime_cpus),
                 "memory_limit": get_settings().agent_workspace_runtime_memory,
+                **response_environment_spec,
             },
             hard_expires_at=now + timedelta(days=3650),
             observed_state="CREATING",

@@ -44,7 +44,17 @@ def selected_environment_profile(db: Session, runtime_image_digest: str) -> str:
     """Resolve the published protocol only when its image matches this Runtime."""
     version = _selected_environment(db)
     if version.image_digest != runtime_image_digest:
-        raise DomainError(
-            "RESPONSE_RUNTIME_IMAGE_CONFLICT", "运行环境协议与实际镜像不一致", 409
-        )
+        raise DomainError("RESPONSE_RUNTIME_IMAGE_CONFLICT", "运行环境协议与实际镜像不一致", 409)
     return version.runtime_protocol_profile
+
+
+def selected_environment_spec(db: Session, runtime_image_digest: str) -> dict:
+    """Freeze published terminal identity into a new response Runtime generation."""
+    version = _selected_environment(db)
+    if version.image_digest != runtime_image_digest:
+        raise DomainError("RESPONSE_RUNTIME_IMAGE_CONFLICT", "运行环境与实际镜像不一致", 409)
+    return {
+        "environment_id": version.environment_id,
+        "environment_version_id": version.id,
+        "environment_version_no": version.version_no,
+    }

@@ -94,3 +94,24 @@ def test_response_protocol_is_resolved_from_matching_published_image():
         with pytest.raises(DomainError) as exc:
             selected_environment_profile(Mock(), "sha256:" + "b" * 64)
     assert exc.value.code == "RESPONSE_RUNTIME_IMAGE_CONFLICT"
+
+
+def test_response_generation_spec_freezes_terminal_version_identity():
+    from flowweave.modules.response_spaces.application.runtime_environment import (
+        selected_environment_spec,
+    )
+
+    version = SimpleNamespace(
+        environment_id="terminal",
+        id="version",
+        version_no=1,
+        image_digest=DIGEST,
+    )
+    with patch(PREFIX + "_selected_environment", return_value=version):
+        assert selected_environment_spec(Mock(), DIGEST) == {
+            "environment_id": "terminal",
+            "environment_version_id": "version",
+            "environment_version_no": 1,
+        }
+        with pytest.raises(DomainError):
+            selected_environment_spec(Mock(), "sha256:" + "b" * 64)
