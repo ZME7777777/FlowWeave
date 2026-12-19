@@ -42,7 +42,10 @@ def build_collector_runner(container):
         client = DockerControllerClient(
             settings.model_copy(
                 update={
-                    "docker_controller_api_key": settings.docker_controller_worker_api_key,
+                    "docker_controller_api_key": (
+                        settings.docker_controller_worker_api_key
+                        or settings.docker_controller_api_key
+                    ),
                 }
             ),
             http_transport=container.http_transport,

@@ -101,3 +101,28 @@ def test_running_collector_persists_source_then_reports_deferred_delivery(tmp_pa
     source.assert_called_once()
     db.commit.assert_called_once()
     container.metrics.gauge.assert_called_once_with("flowweave_response_collector_failed", 1)
+
+
+def test_worker_preserves_role_scoped_key_in_generic_client_field(tmp_path):
+    container = SimpleNamespace(
+        settings=Settings(
+            _env_file=None,
+            response_collector_app_id="cli_test",
+            response_workspace_environment_version_id="published-version",
+            docker_controller_mode="remote",
+            workspace_root=tmp_path,
+            docker_controller_api_key="deployment-worker-principal",
+            docker_controller_worker_api_key="",
+        ),
+        http_transport=Mock(),
+        database=Mock(),
+        metrics=Mock(),
+    )
+    stop = threading.Event()
+    stop.set()
+    with patch(
+        "flowweave.modules.response_spaces.application.collector_worker.DockerControllerClient"
+    ) as client:
+        build_collector_runner(container)(stop)
+    assert client.call_args.args[0].docker_controller_api_key == "deployment-worker-principal"
+    client.return_value.post.assert_not_called()
