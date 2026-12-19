@@ -82,10 +82,15 @@ def test_empty_queue_collects_and_persists_before_returning(tmp_path):
         deliver(event)
         return ListenerResult(True, 1, 0, "EXITED")
 
-    with patch(
-        "flowweave.modules.response_spaces.infrastructure.provider_collector.consume_collector_source",
-        side_effect=consume,
-    ) as source:
+    with (
+        patch(
+            "flowweave.modules.response_spaces.infrastructure.provider_collector.consume_collector_source",
+            side_effect=consume,
+        ) as source,
+        patch(
+            "flowweave.modules.response_spaces.infrastructure.provider_collector.verify_cli_application"
+        ),
+    ):
         result = collect_cycle(provider, Mock(), app_id="cli_test")
         replay = collect_cycle(provider, Mock(), app_id="cli_test")
     source.assert_called_once()
@@ -107,10 +112,15 @@ def test_ambiguous_collection_failure_survives_restart_and_blocks_new_source(tmp
         sandbox_manager_scope="manager",
         response_workspace_environment_version_id="published-version",
     )
-    with patch(
-        "flowweave.modules.response_spaces.infrastructure.provider_collector.consume_collector_source",
-        side_effect=RuntimeError("remote outcome unknown"),
-    ) as source:
+    with (
+        patch(
+            "flowweave.modules.response_spaces.infrastructure.provider_collector.consume_collector_source",
+            side_effect=RuntimeError("remote outcome unknown"),
+        ) as source,
+        patch(
+            "flowweave.modules.response_spaces.infrastructure.provider_collector.verify_cli_application"
+        ),
+    ):
         with pytest.raises(RuntimeError):
             collect_cycle(provider, Mock(), app_id="cli_test")
         with pytest.raises(DomainError) as failure:
@@ -183,3 +193,33 @@ def test_wrong_app_cannot_read_or_ack_another_source_queue(tmp_path):
     with pytest.raises(DomainError):
         acknowledge_events(provider, app_id="cli_other", sequences=[1])
     assert list(tmp_path.iterdir()) == []
+
+
+def test_cli_identity_mismatch_blocks_subscription_without_logging_credentials():
+    import subprocess
+
+    import pytest
+
+    from flowweave.modules.response_spaces.infrastructure.provider_collector import (
+        verify_cli_application,
+    )
+    from flowweave.shared.errors import DomainError
+
+    provider = Mock()
+    provider.settings.response_workspace_environment_version_id = "version"
+    with (
+        patch(
+            "flowweave.modules.response_spaces.infrastructure.collector_target.collector_execution_prefix",
+            return_value=["docker", "exec", "-i", "verified-container"],
+        ),
+        patch(
+            "subprocess.run",
+            return_value=subprocess.CompletedProcess(
+                [], 0, '{"apps":[{"app_id":"cli_other"}]}', "private diagnostics"
+            ),
+        ),
+    ):
+        with pytest.raises(DomainError) as failure:
+            verify_cli_application(provider, Mock(), app_id="cli_expected")
+    assert failure.value.code == "RESPONSE_COLLECTOR_APP_IDENTITY_MISMATCH"
+    assert "private" not in str(failure.value)

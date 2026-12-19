@@ -45,6 +45,7 @@ def collect_cycle(provider, resource, *, app_id: str, timeout_seconds: int = 60)
                 payload = canonical_event(event)
                 with_spool.append(source_identity(payload), payload)
 
+            verify_cli_application(provider, resource, app_id=app_id)
             marker = root / (key + ".active")
             try:
                 marker_fd = os.open(
@@ -122,3 +123,44 @@ def _sync_directory(root: Path) -> None:
         os.fsync(descriptor)
     finally:
         os.close(descriptor)
+
+
+def verify_cli_application(provider, resource, *, app_id: str) -> None:
+    """Read only CLI status; never collect from an implicitly selected app."""
+    import json
+    import subprocess
+
+    from flowweave.modules.response_spaces.infrastructure.collector_target import (
+        collector_execution_prefix,
+    )
+
+    prefix = collector_execution_prefix(
+        provider,
+        resource,
+        environment_version_id=provider.settings.response_workspace_environment_version_id,
+    )
+    try:
+        result = subprocess.run(
+            [*prefix, "lark-cli", "event", "status", "--current", "--json"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        value = json.loads(result.stdout)
+        apps = value.get("apps") if isinstance(value, dict) else None
+        valid = (
+            result.returncode == 0
+            and isinstance(apps, list)
+            and len(apps) == 1
+            and isinstance(apps[0], dict)
+            and apps[0].get("app_id") == app_id
+        )
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        valid = False
+    if not valid:
+        raise DomainError(
+            "RESPONSE_COLLECTOR_APP_IDENTITY_MISMATCH",
+            "终端 CLI 应用与响应空间采集绑定不一致，无法启动订阅",
+            409,
+        )
