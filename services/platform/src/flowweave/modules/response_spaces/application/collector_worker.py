@@ -55,6 +55,7 @@ def build_collector_runner(container):
         if root.is_symlink() or not root.is_dir() or root.stat().st_mode & 0o077:
             raise ValueError("Response collector queue root must be a private directory")
         application = hashlib.sha256(settings.response_collector_app_id.encode()).hexdigest()
+        retry_delay = 2
         while not stop.is_set():
             try:
                 with tenant_bypass(), container.database.blocking_sessions() as db:
@@ -106,14 +107,14 @@ def build_collector_runner(container):
                             client, resource, settings.response_collector_app_id, fanout
                         )
                         deliveries = fanout.flush()
-                container.metrics.gauge(
-                    "flowweave_response_collector_failed",
-                    int(any(result.deferred for result in deliveries.values())),
-                )
+                failed = any(result.deferred for result in deliveries.values())
+                container.metrics.gauge("flowweave_response_collector_failed", int(failed))
+                retry_delay = min(60, retry_delay * 2) if failed else 2
             except Exception:
                 # Never log source messages, credentials, or exception bodies.
                 container.metrics.gauge("flowweave_response_collector_failed", 1)
                 logger.warning("Response collector cycle failed; durable queues retained")
-            stop.wait(2)
+                retry_delay = min(60, retry_delay * 2)
+            stop.wait(retry_delay)
 
     return run

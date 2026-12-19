@@ -70,9 +70,12 @@ def collect_cycle(provider, resource, *, app_id: str, timeout_seconds: int = 60)
                 environment_version_id=provider.settings.response_workspace_environment_version_id,
                 timeout_seconds=timeout_seconds,
             )
-            if result.exit_code == 0 and result.reason == "EXITED":
-                marker.unlink()
-                _sync_directory(root)
+            # consume() returns only after the exact supervised Docker exec has
+            # exited and been reaped. Its nonzero startup result is safe to clear;
+            # ambiguous exceptions and unconfirmed remote child termination raise
+            # before this point and deliberately retain the marker.
+            marker.unlink()
+            _sync_directory(root)
             return {"listener": asdict(result), "events": with_spool.pending(100)}
         finally:
             with_spool.close()

@@ -223,3 +223,33 @@ def test_cli_identity_mismatch_blocks_subscription_without_logging_credentials()
             verify_cli_application(provider, Mock(), app_id="cli_expected")
     assert failure.value.code == "RESPONSE_COLLECTOR_APP_IDENTITY_MISMATCH"
     assert "private" not in str(failure.value)
+
+
+def test_returned_startup_failure_clears_marker_after_supervisor_reaped(tmp_path):
+    from flowweave.modules.response_spaces.infrastructure.cli_listener import ListenerResult
+    from flowweave.modules.response_spaces.infrastructure.provider_collector import collect_cycle
+
+    tmp_path.chmod(0o700)
+    provider = Mock()
+    provider.settings = SimpleNamespace(
+        response_collector_app_id="cli_test",
+        response_collector_spool_root=str(tmp_path),
+        sandbox_manager_scope="manager",
+        response_workspace_environment_version_id="version",
+    )
+    result_value = ListenerResult(ready=False, received=0, exit_code=2, reason="STARTUP_FAILED")
+    with (
+        patch(
+            "flowweave.modules.response_spaces.infrastructure.provider_collector.verify_cli_application"
+        ),
+        patch(
+            "flowweave.modules.response_spaces.infrastructure.provider_collector.consume_collector_source",
+            return_value=result_value,
+        ) as consume,
+    ):
+        result = collect_cycle(provider, Mock(), app_id="cli_test")
+        retried = collect_cycle(provider, Mock(), app_id="cli_test")
+    assert result["listener"]["reason"] == "STARTUP_FAILED"
+    assert retried["listener"]["reason"] == "STARTUP_FAILED"
+    assert consume.call_count == 2
+    assert not list(tmp_path.glob("*.active"))

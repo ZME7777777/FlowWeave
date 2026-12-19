@@ -126,3 +126,31 @@ def test_worker_preserves_role_scoped_key_in_generic_client_field(tmp_path):
         build_collector_runner(container)(stop)
     assert client.call_args.args[0].docker_controller_api_key == "deployment-worker-principal"
     client.return_value.post.assert_not_called()
+
+
+def test_collector_failure_uses_capped_cancellable_backoff(tmp_path):
+    container = SimpleNamespace(
+        settings=Settings(
+            _env_file=None,
+            response_collector_app_id="cli_test",
+            response_workspace_environment_version_id="version",
+            docker_controller_mode="remote",
+            workspace_root=tmp_path,
+        ),
+        http_transport=Mock(),
+        database=Mock(),
+        metrics=Mock(),
+    )
+    stop = Mock()
+    stop.is_set.side_effect = [False, False, False, False, True]
+    stop.wait.side_effect = [None, None, None, None]
+    prefix = "flowweave.modules.response_spaces.application.collector_worker."
+    with (
+        patch(prefix + "DockerControllerClient"),
+        patch(prefix + "bindings_for_application", side_effect=RuntimeError("private")),
+        patch(prefix + "tenant_bypass"),
+        patch.object(container.database, "blocking_sessions", create=True) as sessions,
+    ):
+        sessions.return_value.__enter__.return_value = Mock()
+        build_collector_runner(container)(stop)
+    assert [call.args[0] for call in stop.wait.call_args_list] == [4, 8, 16, 32]
