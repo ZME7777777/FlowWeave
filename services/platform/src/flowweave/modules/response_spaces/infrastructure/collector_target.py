@@ -76,3 +76,38 @@ def consume_collector_source(
         provider, resource, environment_version_id=environment_version_id
     )
     return consume(prefix, deliver, stop, timeout_seconds=timeout_seconds)
+
+
+def consume_fenced_collector_source(
+    provider,
+    resource,
+    deliver,
+    stop,
+    *,
+    environment_version_id: str,
+    confirm_source_stopped,
+    timeout_seconds: int = 60,
+):
+    """Never report a successful source cycle before remote termination is proven."""
+    from flowweave.modules.response_spaces.infrastructure.cli_listener import (
+        ConsumerShutdownUnconfirmed,
+    )
+
+    if not callable(confirm_source_stopped):
+        raise ValueError("A Provider source fencing operation is required")
+    try:
+        return consume_collector_source(
+            provider,
+            resource,
+            deliver,
+            stop,
+            environment_version_id=environment_version_id,
+            timeout_seconds=timeout_seconds,
+        )
+    finally:
+        try:
+            confirmed = confirm_source_stopped() is True
+        except Exception:
+            confirmed = False
+        if not confirmed:
+            raise ConsumerShutdownUnconfirmed("Provider could not confirm source termination")

@@ -237,3 +237,52 @@ def test_invalid_duration_rejected_before_provider_access(duration):
             timeout_seconds=duration,
         )
     provider.inspect.assert_not_called()
+
+
+@pytest.mark.parametrize("confirmation", [False, None, 1])
+def test_source_cycle_cannot_succeed_without_exact_fencing_confirmation(confirmation):
+    from unittest.mock import Mock, patch
+
+    from flowweave.modules.response_spaces.infrastructure.cli_listener import (
+        ConsumerShutdownUnconfirmed,
+    )
+    from flowweave.modules.response_spaces.infrastructure.collector_target import (
+        consume_fenced_collector_source,
+    )
+
+    with patch(
+        "flowweave.modules.response_spaces.infrastructure.collector_target.consume_collector_source"
+    ):
+        with pytest.raises(ConsumerShutdownUnconfirmed):
+            consume_fenced_collector_source(
+                Mock(),
+                target(),
+                Mock(),
+                Mock(),
+                environment_version_id=VERSION,
+                confirm_source_stopped=lambda: confirmation,
+            )
+
+
+def test_source_delivery_failure_still_runs_fencing():
+    from unittest.mock import Mock, patch
+
+    from flowweave.modules.response_spaces.infrastructure.collector_target import (
+        consume_fenced_collector_source,
+    )
+
+    fence = Mock(return_value=True)
+    with patch(
+        "flowweave.modules.response_spaces.infrastructure.collector_target.consume_collector_source",
+        side_effect=RuntimeError("delivery failed"),
+    ):
+        with pytest.raises(RuntimeError, match="delivery failed"):
+            consume_fenced_collector_source(
+                Mock(),
+                target(),
+                Mock(),
+                Mock(),
+                environment_version_id=VERSION,
+                confirm_source_stopped=fence,
+            )
+    fence.assert_called_once_with()
