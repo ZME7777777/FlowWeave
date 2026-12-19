@@ -2,6 +2,8 @@
 
 `@talos-ai/cli` 是可独立安装的 Talos 平台命令行客户端，要求 Node.js 22 或更高版本。包中不包含 Python、Docker 或平台源码依赖。
 
+完整的 npm 权限、版本发布、安装回退、平台命令与排错步骤见[CLI 使用与维护手册](https://github.com/ZME7777777/talos/blob/master/docs/talos-cli-maintenance.md)。
+
 ```bash
 npm install -g @talos-ai/cli
 talos config init --base-url https://host.example/flowweave
@@ -45,7 +47,7 @@ Agent 自动化使用 `agent schedules <workspace-id>`、`agent schedule-create`
 npx skills add ZME7777777/talos -g -y
 ```
 
-`@talos-ai/cli` 是拟发布的新包名，尚未确认 scope 权限或完成发布；现有 npm 包不会自动改名。仓库尚未发布该 npm 包前，进入 `packages/cli` 后运行 `npm pack` 生成 tarball，并以 `npm install -g ./talos-ai-cli-*.tgz` 安装。发布到 npm registry 需要拥有 `@talos-ai` scope 的发布权限；本仓库不会自动发布。
+`@talos-ai/cli` 是确定的发行名称，组织 owner 已核实；此前发布遇到 EOTP 二次验证，是否已发行以 `npm view @talos-ai/cli version` 为准。registry 尚无版本时，从仓库根执行 `npm pack ./packages/cli --pack-destination .tmp`（先创建 `.tmp`），再安装其实际生成的 tarball。发布需要 npm 权限和二次验证；本仓库不会自动发布。
 
 ## 当前平台新增入口
 

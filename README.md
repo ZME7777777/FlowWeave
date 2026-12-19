@@ -4,6 +4,7 @@ Talos 是研发团队的 AI 协作与治理平台：汇聚知识、工具、模�
 
 从这里开始：
 
+- [CLI 使用与维护](docs/talos-cli-maintenance.md)：npm 权限、发布、升级回退、平台命令及排错。
 - [Talos 改名进度与迁移步骤](docs/talos-rename.md)：命名范围、CLI／Skills 安装、账户与仓库迁移。
 - [平台概览](docs/platform-overview.md)：产品模型、系统边界和仓库结构。
 - [本地启动](docs/getting-started.md)：开发环境和 Docker Compose 的最短可用路径。

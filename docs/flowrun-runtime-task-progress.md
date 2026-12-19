@@ -95,6 +95,19 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 
 ## 6. 任务清单
 
+### TALOS-CLI-DOC 使用与维护手册 — DONE
+
+2026-12-19。用户要求记录后续 CLI 维护、npm 命令及 Talos 操作命令。
+新增 docs/talos-cli-maintenance.md，覆盖发布名、认证分层、配置迁移、平台命令索引、
+公开 API、SemVer／打包／2FA 发布／registry 安装验收／回退，以及 Skills 与 Runtime
+各自的升级边界。根 README 与包 README 增加入口，修正过时的 scope 权限描述。
+命令依据当前 talos.mjs／package.json／测试取证；说明 --help 当前统一全局帮助、
+不存在 --version、dry-run 不生成 import_token、tarball 仍需安装依赖。
+仅文档改动，不执行发布、登录、安装、平台写入或部署；registry 只读查询未取得公开版本。
+验证：本地链接、Markdown 围栏、Shell 语法及无网络 CLI dry-run 映射检查，git diff --check
+与 CURRENT 唯一性核对；Alembic head 保持 0231。后续 npm 二次验证门禁保持未完成。
+
+
 ### TALOS-NPM scope 更正与发布验证 — BLOCKED
 
 2026-12-19。用户确认保留其已有 talos-ai 组织，npm org ls 已成功且账号为 owner。
