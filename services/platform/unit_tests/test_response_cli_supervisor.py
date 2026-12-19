@@ -161,3 +161,27 @@ def test_changed_configuration_returns_before_opening_another_subscription():
     cycle.assert_not_called()
     assert report.call_args.args[0]["code"] == "RESPONSE_COLLECTOR_CONFIGURATION_CHANGED"
     assert not stop.is_set()
+
+
+def test_provider_listener_is_preserved_across_subscription_cycles():
+    from flowweave.modules.response_spaces.infrastructure.cli_listener import ListenerResult
+
+    stop = Mock()
+    stop.is_set.return_value = False
+    stop.wait.side_effect = [False, True]
+    provider_listener = Mock()
+    result = {
+        "listener": ListenerResult(True, 0, 0, "EXITED"),
+        "destinations": {},
+    }
+    with patch(PREFIX + "collect_terminal_cycle", return_value=result) as cycle:
+        supervise(
+            ["authorized-provider"],
+            (Mock(),),
+            stop,
+            report=Mock(),
+            listener=provider_listener,
+        )
+    assert cycle.call_count == 2
+    for call in cycle.call_args_list:
+        assert call.kwargs["listener"] is provider_listener

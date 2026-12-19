@@ -60,15 +60,15 @@ def supervise(
                 return
             delay = min(max_retry_seconds, delay * 2)
             continue
-        listener = result["listener"]
-        if listener is None or stop.is_set():
+        listener_result = result["listener"]
+        if listener_result is None or stop.is_set():
             return
-        healthy = listener.ready and listener.exit_code == 0
+        healthy = listener_result.ready and listener_result.exit_code == 0
         report(
             {
                 "state": "WAITING" if healthy else "FAILED",
-                "code": listener.reason,
-                "received": listener.received,
+                "code": listener_result.reason,
+                "received": listener_result.received,
                 "destinations": {
                     identifier: {"acknowledged": value.acknowledged, "pending": value.deferred}
                     for identifier, value in result["destinations"].items()
@@ -79,7 +79,7 @@ def supervise(
             delay = retry_seconds
             # Even a clean process may exit immediately; use a cancellable
             # minimum delay so repeated exits cannot create a restart storm.
-            if listener.reason == "STOPPED":
+            if listener_result.reason == "STOPPED":
                 return
             if stop.wait(delay):
                 return
