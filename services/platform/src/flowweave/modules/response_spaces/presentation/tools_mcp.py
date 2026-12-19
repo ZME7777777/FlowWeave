@@ -33,7 +33,13 @@ class ReadArguments(BaseModel):
 
 TOOL = {
     "name": "read_response_context",
-    "description": "Read the assigned batch and same-space issue evidence by ID.",
+    "description": (
+        "Read assignment, batch, and same-space issues/evidence by ID. Before CREATE_ISSUE, "
+        "page through resource=issues and inspect candidate evidence. Repeated symptoms, "
+        "expanded impact, and recurrence of an existing fault use LINK_ISSUE; "
+        "only an independent cause warrants CREATE_ISSUE. issues pagination uses the last "
+        "issue_number (next_after_number) as offset; evidence uses next_after_version."
+    ),
     "inputSchema": ReadArguments.model_json_schema(),
 }
 

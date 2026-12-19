@@ -122,6 +122,9 @@ def dispatch_continuation(db: Session, batch_id: str, sessions: Callable[[], Ses
         batch_id=batch_id,
         content=(
             f"处理分诊批次 {batch_id}。通过 read_response_context 读取当前 assignment 与 batch。"
+            "先逐页读取 issues，并读取候选问题 evidence；"
+            "同服务同类故障的重复或升级使用 LINK_ISSUE，"
+            "仅独立根因才 CREATE_ISSUE。重复无变化不增加关注，影响扩大或新事实需要关注。"
             "逐页读取事件并为每条事件调用 decide_response_event，"
             "全部完成后调用 complete_response_batch。"
         ),

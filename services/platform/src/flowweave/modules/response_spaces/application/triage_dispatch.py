@@ -88,7 +88,10 @@ def dispatch_initial_batch(db: Session, batch_id: str) -> dict:
         reasoning_effort=config.get("reasoning_effort"),
         content=(
             f"处理分诊批次 {batch_id}。"
-            "先通过 read_response_context 获取 assignment 和 batch，再提交事件决定。"
+            "先通过 read_response_context 获取 assignment 和 batch，再逐页读取 issues。"
+            "创建新问题前必须检查本空间已有问题；同服务同类故障的重复、影响扩大或重启后复发，"
+            "应读取候选问题的 evidence 并使用 LINK_ISSUE，只有独立根因才 CREATE_ISSUE。"
+            "重复但无实质变化时 requires_attention=false，影响扩大或新事实时为 true。"
             "逐页读取本轮事件，为每条事件调用 decide_response_event，"
             "全部完成后调用 complete_response_batch；不要只用文本报告完成。"
         ),
