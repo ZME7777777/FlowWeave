@@ -208,6 +208,8 @@ class Settings(BaseSettings):
     agent_workspace_runtime_image: str = "flowweave-openhands-runtime:1"
     response_workspace_runtime_image: str = ""
     response_workspace_environment_version_id: str = ""
+    response_collector_app_id: str = ""
+    response_collector_spool_root: str = ""
     # Keep the interactive Agent Workspace capacity independent from generic
     # Environment/FlowRun defaults. Existing deployments retain their current
     # capacity unless these dedicated settings are explicitly raised.

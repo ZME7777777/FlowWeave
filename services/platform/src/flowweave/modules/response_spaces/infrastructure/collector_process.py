@@ -25,6 +25,9 @@ def watch_owner():
     stop.set()
 
 threading.Thread(target=watch_owner, daemon=True).start()
+if stop.is_set():
+    raise SystemExit(0)
+
 child = subprocess.Popen([
     "lark-cli", "event", "consume", "im.message.receive_v1",
     "--as", "bot", "--timeout", str(duration) + "s",

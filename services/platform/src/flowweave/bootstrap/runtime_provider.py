@@ -313,8 +313,6 @@ class ResolveContainerWrite(SandboxDeleteWrite):
     environment_id: UUID
 
 
-
-
 class RuntimeServiceScanWrite(SandboxDeleteWrite):
     pass
 
@@ -323,6 +321,7 @@ class RuntimeServiceStopWrite(RuntimeServiceScanWrite):
     pid: int = Field(ge=2)
     started_ticks: str = Field(min_length=1, max_length=40, pattern=r"^[0-9]+$")
     process_group_id: int | None = Field(default=None, ge=1)
+
 
 class LegacyRemoveWrite(ScopedRequest):
     resource_name: str = Field(
@@ -508,6 +507,34 @@ class TerminalWrite(TerminalIdWrite):
 class TerminalResizeWrite(TerminalIdWrite):
     rows: int = Field(ge=2, le=200)
     columns: int = Field(ge=20, le=400)
+
+
+class ResponseCollectorResourceWrite(_SandboxResourceBase):
+    kind: Literal["AGENT_RUNTIME"]
+    owner_type: Literal["AGENT_WORKSPACE"]
+    image_reference: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
+    spec: RuntimeProviderSpec
+
+    @model_validator(mode="after")
+    def validate_collector_owner(self):
+        if (
+            self.spec.agent_workspace_id != self.owner_id
+            or self.spec.runtime_allocation_relative != ".agent-workspaces/response-spaces"
+            or self.spec.environment_version_id is None
+        ):
+            raise ValueError("Collector requires its frozen response Workspace owner")
+        return self
+
+
+class ResponseCollectorWrite(ScopedRequest):
+    resource: ResponseCollectorResourceWrite
+    app_id: str = Field(pattern=r"^cli_[A-Za-z0-9_]{1,116}$")
+    timeout_seconds: int = Field(default=60, ge=1, le=60)
+
+
+class ResponseCollectorAckWrite(ScopedRequest):
+    app_id: str = Field(pattern=r"^cli_[A-Za-z0-9_]{1,116}$")
+    sequences: list[Annotated[int, Field(strict=True, ge=1)]] = Field(max_length=100)
 
 
 class RuntimeEventsWrite(SandboxDeleteWrite):
@@ -1693,7 +1720,9 @@ def _admin_observability_snapshot(configured: Settings) -> dict[str, Any]:
     }
 
 
-def _resource(payload: SandboxResourceWrite) -> ManagedSandbox:
+def _resource(
+    payload: SandboxResourceWrite | ResponseCollectorResourceWrite,
+) -> ManagedSandbox:
     resource_id = str(payload.id)
     expected_name = backend_name(
         resource_id,
@@ -1713,14 +1742,14 @@ def _resource(payload: SandboxResourceWrite) -> ManagedSandbox:
         image_reference=payload.image_reference,
         runtime_allocation_id=(
             str(payload.spec.runtime_allocation_id)
-            if isinstance(payload, RuntimeProviderResourceWrite)
+            if isinstance(payload, (RuntimeProviderResourceWrite, ResponseCollectorResourceWrite))
             and payload.owner_type in {"FLOW_RUN", "FLOW_NODE_ATTEMPT"}
             and payload.spec.runtime_allocation_id is not None
             else None
         ),
         agent_workspace_allocation_id=(
             str(payload.spec.runtime_allocation_id)
-            if isinstance(payload, RuntimeProviderResourceWrite)
+            if isinstance(payload, (RuntimeProviderResourceWrite, ResponseCollectorResourceWrite))
             and payload.owner_type == "AGENT_WORKSPACE"
             and payload.spec.runtime_allocation_id is not None
             else None
@@ -1883,6 +1912,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 # The handler still verifies manager scope and immutable
                 # Runtime ownership before it reaches a container.
                 "/v1/runtimes/events": frozenset({"api", "worker"}),
+                "/v1/response-collector/collect": frozenset({"worker"}),
+                "/v1/response-collector/ack": frozenset({"worker"}),
                 "/v1/runtimes/validate-plugin": frozenset({"api"}),
                 "/v1/browser/fetch": frozenset({"api"}),
                 "/v1/terminals/start": frozenset({"api"}),
@@ -2060,8 +2091,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             str(payload.resource_id),
         )
         return {"graceful": result.graceful, "stopped": result.stopped}
-
-
 
     @app.post("/v1/runtimes/services/list")
     async def list_runtime_services(payload: RuntimeServiceScanWrite) -> dict[str, Any]:
@@ -2336,6 +2365,32 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         list_marketplace,
         methods=["POST"],
     )
+
+    @app.post("/v1/response-collector/ack")
+    async def response_collector_ack(payload: ResponseCollectorAckWrite) -> dict[str, Any]:
+        from flowweave.modules.response_spaces.infrastructure.provider_collector import (
+            acknowledge_events,
+        )
+
+        check_scope(payload.manager_scope)
+        return await asyncio.to_thread(
+            acknowledge_events, DockerSandboxProvider(configured),
+            app_id=payload.app_id, sequences=payload.sequences,
+        )
+
+    @app.post("/v1/response-collector/collect")
+    async def response_collector_collect(payload: ResponseCollectorWrite) -> dict[str, Any]:
+        from flowweave.modules.response_spaces.infrastructure.provider_collector import collect_cycle
+
+        check_scope(payload.manager_scope)
+        check_scope(payload.resource.manager_scope)
+        return await asyncio.to_thread(
+            collect_cycle,
+            DockerSandboxProvider(configured),
+            _resource(payload.resource),
+            app_id=payload.app_id,
+            timeout_seconds=payload.timeout_seconds,
+        )
 
     @app.post("/v1/runtimes/events")
     async def runtime_events(payload: RuntimeEventsWrite) -> StreamingResponse:
