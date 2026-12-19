@@ -1065,8 +1065,18 @@ class TaskWorker:
             return
         context = contextvars.copy_context()
         executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="response-collector")
+
+        def execute_collector() -> None:
+            # Long-lived collector delivery uses the same explicitly bound
+            # settings, artifact store and Runtime adapters as Worker tasks.
+            settings, runtime, artifacts, dependency_builder, plugin_resolver, sandbox = (
+                self._contexts()
+            )
+            with settings, runtime, artifacts, dependency_builder, plugin_resolver, sandbox:
+                runner(self._collector_stopping)
+
         future = asyncio.get_running_loop().run_in_executor(
-            executor, context.run, runner, self._collector_stopping
+            executor, context.run, execute_collector
         )
         cancelled = False
         try:
@@ -1093,9 +1103,7 @@ class TaskWorker:
             return
         error = task.exception()
         if error is not None:
-            logger.error(
-                "Response collector failed; source fencing must complete before restart"
-            )
+            logger.error("Response collector failed; source fencing must complete before restart")
             self.container.metrics.gauge("flowweave_response_collector_failed", 1)
         elif self._collector_runner is not None and not self._stopping.is_set():
             logger.warning("Response collector exited before Worker shutdown")

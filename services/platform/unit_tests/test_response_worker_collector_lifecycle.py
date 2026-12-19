@@ -1,10 +1,18 @@
 import asyncio
 import threading
+from contextlib import nullcontext
 from types import SimpleNamespace
 
 import pytest
 
 from flowweave.bootstrap.worker import TaskWorker
+
+
+@pytest.fixture(autouse=True)
+def worker_adapter_contexts(monkeypatch):
+    monkeypatch.setattr(
+        TaskWorker, "_contexts", lambda self: tuple(nullcontext() for _ in range(6))
+    )
 
 
 @pytest.mark.asyncio
@@ -94,3 +102,43 @@ async def test_disabled_collector_exit_is_not_failure():
     await task
     worker._observe_response_collector(task)
     metrics.gauge.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_collector_binds_worker_adapters_inside_its_execution_thread(monkeypatch):
+    from contextlib import contextmanager
+    from contextvars import ContextVar
+
+    bound = ContextVar("response_test_adapters", default=False)
+    order = []
+
+    @contextmanager
+    def adapters():
+        token = bound.set(True)
+        order.append("entered")
+        try:
+            yield
+        finally:
+            bound.reset(token)
+            order.append("released")
+
+    monkeypatch.setattr(
+        TaskWorker,
+        "_contexts",
+        lambda self: (
+            adapters(),
+            *(nullcontext() for _ in range(5)),
+        ),
+    )
+
+    def collect(stop):
+        assert bound.get()
+        order.append("delivery")
+
+    worker = TaskWorker(
+        SimpleNamespace(settings=SimpleNamespace(worker_id="audit")),
+        collector_runner=collect,
+    )
+    await worker._run_response_collector()
+    assert order == ["entered", "delivery", "released"]
+    assert not bound.get()
