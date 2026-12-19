@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from flowweave.modules.agent_sessions.application.activity_reconciliation import (
     read_activity_completion,
 )
-from flowweave.modules.agent_sessions.application.child_creation import POLICY_VERSION
+from flowweave.modules.agent_sessions.application.child_policy import POLICY_VERSION
 from flowweave.modules.agent_sessions.application.child_relations import guard_main_route
 from flowweave.modules.agent_sessions.infrastructure.models import (
     AgentChildConversation,

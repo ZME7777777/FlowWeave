@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from flowweave.modules.agent_sessions.application import child_launcher
 from flowweave.modules.agent_sessions.application.capability_snapshots import clone_snapshot
 from flowweave.modules.agent_sessions.application.child_parent import denied
+from flowweave.modules.agent_sessions.application.child_policy import POLICY_VERSION
 from flowweave.modules.agent_sessions.application.history_integration import (
     SECRET_NAME,
     SERVER_NAME,
@@ -44,8 +45,6 @@ from flowweave.runtime.dependencies import get_runtime
 from flowweave.runtime.manifest import runtime_manifest_hash
 from flowweave.shared.database import now
 from flowweave.shared.errors import DomainError
-
-POLICY_VERSION = "binding-isolated-v1"
 
 
 @dataclass(frozen=True, slots=True)

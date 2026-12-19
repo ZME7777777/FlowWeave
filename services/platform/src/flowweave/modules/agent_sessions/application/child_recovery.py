@@ -8,12 +8,12 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from flowweave.modules.agent_sessions.application.child_creation import POLICY_VERSION
 from flowweave.modules.agent_sessions.application.child_parent import (
     CurrentGovernedParentCapability,
     GovernedParentCapability,
     read_parent_capability,
 )
+from flowweave.modules.agent_sessions.application.child_policy import POLICY_VERSION
 from flowweave.modules.agent_sessions.application.child_relations import require_direct_child
 from flowweave.modules.agent_sessions.application.host import AgentSessionHostContext
 from flowweave.modules.agent_sessions.infrastructure.models import (
