@@ -139,9 +139,11 @@ def verify_cli_application(provider, resource, *, app_id: str) -> None:
         resource,
         environment_version_id=provider.settings.response_workspace_environment_version_id,
     )
+    profile = getattr(provider.settings, "response_collector_cli_profile", "")
+    profile_args = ["--profile", profile] if isinstance(profile, str) and profile else []
     try:
         result = subprocess.run(
-            [*prefix, "lark-cli", "event", "status", "--current", "--json"],
+            [*prefix, "lark-cli", *profile_args, "event", "status", "--current", "--json"],
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,

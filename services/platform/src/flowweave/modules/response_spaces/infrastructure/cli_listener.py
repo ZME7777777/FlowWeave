@@ -40,6 +40,7 @@ def consume(
     timeout_seconds: int = 60,
     startup_seconds: float = 30,
     supervised: bool = False,
+    cli_profile: str = "",
 ) -> ListenerResult:
     if not execution_prefix or not 1 <= timeout_seconds <= 300:
         raise ValueError("Invalid listener execution bounds")
@@ -47,9 +48,18 @@ def consume(
     # start a new remote subscription after its owning Worker has stopped.
     if stop.is_set():
         return ListenerResult(False, 0, 0, "STOPPED")
+    import re
+
+    if (
+        not isinstance(cli_profile, str)
+        or re.fullmatch(r"[A-Za-z0-9_.-]{0,100}", cli_profile) is None
+    ):
+        raise ValueError("Invalid collector CLI profile")
+    profile_args = ["--profile", cli_profile] if cli_profile else []
     argv = [
         *execution_prefix,
         "lark-cli",
+        *profile_args,
         "event",
         "consume",
         "im.message.receive_v1",
@@ -70,6 +80,7 @@ def consume(
             "-c",
             REMOTE_COLLECTOR_SUPERVISOR,
             str(timeout_seconds),
+            cli_profile,
         ]
     # No shell interpolation, app secrets or raw event logging.
     process = subprocess.Popen(

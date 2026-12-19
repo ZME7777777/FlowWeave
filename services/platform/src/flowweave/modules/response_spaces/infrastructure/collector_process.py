@@ -5,6 +5,7 @@ requests graceful termination of the exact child created by this supervisor.
 """
 
 REMOTE_COLLECTOR_SUPERVISOR = r'''
+import os
 import signal
 import subprocess
 import sys
@@ -20,7 +21,7 @@ signal.signal(signal.SIGTERM, lambda *_: stop.set())
 signal.signal(signal.SIGINT, lambda *_: stop.set())
 
 def watch_owner():
-    while sys.stdin.buffer.read(1):
+    while os.read(0, 1):
         pass
     stop.set()
 
@@ -28,8 +29,13 @@ threading.Thread(target=watch_owner, daemon=True).start()
 if stop.is_set():
     raise SystemExit(0)
 
+profile = sys.argv[2] if len(sys.argv) > 2 else ""
+import re
+if re.fullmatch(r"[A-Za-z0-9_.-]{0,100}", profile) is None:
+    raise SystemExit(2)
+profile_args = ["--profile", profile] if profile else []
 child = subprocess.Popen([
-    "lark-cli", "event", "consume", "im.message.receive_v1",
+    "lark-cli", *profile_args, "event", "consume", "im.message.receive_v1",
     "--as", "bot", "--timeout", str(duration) + "s",
 ], stdin=subprocess.DEVNULL)
 deadline = time.monotonic() + duration + 40
