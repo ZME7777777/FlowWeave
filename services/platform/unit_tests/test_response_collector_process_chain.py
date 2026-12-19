@@ -73,3 +73,35 @@ def test_real_subprocess_fanout_survives_destination_outage_and_reopen(tmp_path:
         assert reopened.pending() == []
     finally:
         reopened.close()
+
+
+def test_provider_listener_uses_same_durable_fanout_without_local_process(tmp_path):
+    from flowweave.modules.response_spaces.infrastructure.cli_listener import ListenerResult
+
+    spool = CliSpool(tmp_path / "provider.sqlite")
+    received = []
+
+    def provider_listener(prefix, deliver, stop, **kwargs):
+        assert prefix == ["provider-resource"]
+        assert kwargs["timeout_seconds"] == 60
+        deliver({"chat_id": "oc_audit", "message_id": "om_provider"})
+        return ListenerResult(True, 1, 0, "EXITED")
+
+    def accept(payload):
+        assert len(spool.pending()) == 1
+        received.append(payload["message_id"])
+        return {"accepted": True, "event_id": "stored-provider"}
+
+    try:
+        result = collect_terminal_cycle(
+            ["provider-resource"],
+            (SpaceDestination("space", frozenset({"oc_audit"}), spool, accept),),
+            threading.Event(),
+            listener=provider_listener,
+        )
+        assert result["listener"].ready
+        assert received == ["om_provider"]
+        assert result["destinations"]["space"].acknowledged == 1
+        assert spool.pending() == []
+    finally:
+        spool.close()

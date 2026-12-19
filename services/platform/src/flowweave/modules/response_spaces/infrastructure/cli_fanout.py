@@ -81,6 +81,7 @@ def collect_terminal_cycle(
     stop: threading.Event,
     *,
     timeout_seconds: int = 60,
+    listener: Callable[..., ListenerResult] | None = None,
 ) -> TerminalCycleResult:
     """Consume one CLI subscription and persist all destination copies first.
 
@@ -122,9 +123,11 @@ def collect_terminal_cycle(
             if result.deferred:
                 deferred.add(item.space_id)
 
-    listener = consume(execution_prefix, receive, stop, timeout_seconds=timeout_seconds)
+    listener_result = (listener or consume)(
+        execution_prefix, receive, stop, timeout_seconds=timeout_seconds
+    )
     return {
-        "listener": listener,
+        "listener": listener_result,
         "destinations": {
             item.space_id: DeliveryResult(acknowledged[item.space_id], bool(item.spool.pending(1)))
             for item in destinations

@@ -16,6 +16,7 @@ from flowweave.modules.response_spaces.infrastructure.cli_fanout import (
 )
 from flowweave.modules.response_spaces.infrastructure.cli_listener import (
     ConsumerShutdownUnconfirmed,
+    ListenerResult,
 )
 
 
@@ -29,6 +30,7 @@ def supervise(
     retry_seconds: float = 2,
     max_retry_seconds: float = 30,
     configuration_current: Callable[[], bool] | None = None,
+    listener: Callable[..., ListenerResult] | None = None,
 ) -> None:
     if not execution_prefix or not destinations:
         raise ValueError("An authorized source and destinations are required")
@@ -42,9 +44,10 @@ def supervise(
             report({"state": "WAITING", "code": "RESPONSE_COLLECTOR_CONFIGURATION_CHANGED"})
             return
         try:
-            result = collect_terminal_cycle(
-                execution_prefix, destinations, stop, timeout_seconds=timeout_seconds
-            )
+            options: dict[str, Any] = {"timeout_seconds": timeout_seconds}
+            if listener is not None:
+                options["listener"] = listener
+            result = collect_terminal_cycle(execution_prefix, destinations, stop, **options)
         except ConsumerShutdownUnconfirmed:
             report({"state": "FAILED", "code": "RESPONSE_COLLECTOR_SHUTDOWN_UNCONFIRMED"})
             # Do not retry a possibly live native subscriber. The owning

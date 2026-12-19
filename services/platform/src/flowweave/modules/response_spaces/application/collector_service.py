@@ -23,6 +23,7 @@ from flowweave.modules.response_spaces.application.collector_delivery import (
     CommittedCollectorDelivery,
 )
 from flowweave.modules.response_spaces.infrastructure.cli_fanout import SpaceDestination
+from flowweave.modules.response_spaces.infrastructure.cli_listener import ListenerResult
 from flowweave.modules.response_spaces.infrastructure.cli_spool import CliSpool
 from flowweave.modules.response_spaces.infrastructure.cli_supervisor import (
     supervise,
@@ -46,6 +47,7 @@ def run_collector(
     stop: threading.Event,
     report: Callable[[dict[str, Any]], None],
     confirm_source_stopped: Callable[[], bool],
+    listener: Callable[..., ListenerResult] | None = None,
 ) -> bool:
     if stop.is_set():
         return False
@@ -114,6 +116,7 @@ def run_collector(
                     stop,
                     report=report,
                     configuration_current=configuration_current,
+                    **({"listener": listener} if listener is not None else {}),
                 )
             finally:
                 # The local docker/HTTP relay exiting does not prove the
