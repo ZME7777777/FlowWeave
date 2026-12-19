@@ -166,3 +166,74 @@ def test_remote_worker_cannot_build_docker_execution_prefix():
     with pytest.raises(DomainError):
         collector_execution_prefix(provider, target(), environment_version_id=VERSION)
     provider.inspect.assert_not_called()
+
+
+def test_provider_source_executes_only_after_target_resolution():
+    import threading
+    from unittest.mock import Mock, patch
+
+    from flowweave.modules.response_spaces.infrastructure.collector_target import (
+        consume_collector_source,
+    )
+
+    provider = Mock()
+    provider.settings = SimpleNamespace(docker_controller_mode="local", docker_binary="docker")
+    provider.inspect.return_value = SimpleNamespace(
+        state="RUNNING", resource_identifier="immutable-id"
+    )
+    resource = target()
+    resource.backend_resource_name = "fw-sbx-test"
+    deliver, stop = Mock(), threading.Event()
+    with patch("flowweave.modules.response_spaces.infrastructure.cli_listener.consume") as consume:
+        result = consume_collector_source(
+            provider,
+            resource,
+            deliver,
+            stop,
+            environment_version_id=VERSION,
+            timeout_seconds=30,
+        )
+    assert result is consume.return_value
+    consume.assert_called_once_with(
+        ["docker", "exec", "-i", "immutable-id"], deliver, stop, timeout_seconds=30
+    )
+    provider._verify_resource_contract.assert_called_once()
+
+
+def test_cancelled_provider_source_never_resolves_or_starts():
+    import threading
+    from unittest.mock import Mock
+
+    from flowweave.modules.response_spaces.infrastructure.collector_target import (
+        consume_collector_source,
+    )
+
+    provider, stop = Mock(), threading.Event()
+    stop.set()
+    result = consume_collector_source(
+        provider, target(), Mock(), stop, environment_version_id=VERSION
+    )
+    assert result.reason == "STOPPED"
+    provider.inspect.assert_not_called()
+
+
+@pytest.mark.parametrize("duration", [0, 301, True, 1.5])
+def test_invalid_duration_rejected_before_provider_access(duration):
+    import threading
+    from unittest.mock import Mock
+
+    from flowweave.modules.response_spaces.infrastructure.collector_target import (
+        consume_collector_source,
+    )
+
+    provider = Mock()
+    with pytest.raises(ValueError):
+        consume_collector_source(
+            provider,
+            target(),
+            Mock(),
+            threading.Event(),
+            environment_version_id=VERSION,
+            timeout_seconds=duration,
+        )
+    provider.inspect.assert_not_called()

@@ -53,3 +53,26 @@ def collector_execution_prefix(provider, resource, *, environment_version_id: st
         provider, resource, environment_version_id=environment_version_id
     )
     return [provider.settings.docker_binary, "exec", "-i", identifier]
+
+
+def consume_collector_source(
+    provider, resource, deliver, stop, *, environment_version_id: str, timeout_seconds: int = 60
+):
+    """Execute one bounded source cycle within the owning Provider.
+
+    Remote process fencing remains the calling Provider lifecycle's obligation;
+    a completed local relay alone must never release its subscription lease.
+    """
+    from flowweave.modules.response_spaces.infrastructure.cli_listener import (
+        ListenerResult,
+        consume,
+    )
+
+    if type(timeout_seconds) is not int or not 1 <= timeout_seconds <= 300:
+        raise ValueError("Invalid collector execution duration")
+    if stop.is_set():
+        return ListenerResult(False, 0, 0, "STOPPED")
+    prefix = collector_execution_prefix(
+        provider, resource, environment_version_id=environment_version_id
+    )
+    return consume(prefix, deliver, stop, timeout_seconds=timeout_seconds)
