@@ -130,3 +130,18 @@ npm view @talos-ai/cli version
 ```
 
 旧包的废弃提示应在新包发布并验证安装后再执行；旧发布版本及旧镜像均保留。
+
+
+## TALOS-APPLY 实际验收结果（2026-12-19）
+
+- GitHub master 已合并并推送本次变更；feat/refactor 与改名分支同时保留，未强推或重写历史。
+- 本地主克隆已从 `/Users/zhengmengen/WorkSpace/FlowWeave` 移至 `/Users/zhengmengen/WorkSpace/talos`，所有七个关联工作树均执行 Git repair 并通过仓库定位检查。WSL 源码树和持久资源路径继续保留，避免无关迁移。
+- WSL 从已推送的 feat/refactor 提交 b7769071 构建并部署 runtime-provider、api、stream-api、worker、web、admin-api、admin-web、admin-metrics。八项运行状态正常，带健康探针的服务均 healthy；健康与 readiness HTTP 均为 200，实际服务 HTML 标题为 Talos。
+- 发布前已备份受保护 Compose／环境文件和 PostgreSQL custom dump，保存服务日志；五类旧服务镜像已加带时间戳回滚标签并逐一核对 image ID。
+- 数据库 head 保持 0231_response_listener_bot；管理员原 UUID 不变，登录名 talos 和用户指定新密码均已在真实 HTTP 登录中验证，旧登录名返回 401。PostgreSQL role／database 名称和密码没有改动。
+- 15 个 talos／talos-* Skills 通过正式 validate／commit API 导入，新增 15 个能力包；15 个旧 flowweave Skill 包及历史冻结版本保留。旧会话继续使用其冻结绑定，新会话可选择新能力；本次没有冒充已替换全部历史会话的能力。
+- 两个 Runtime（139a750b9afb、27827c750c02）在持久 HOME 安装同一审核 Talos CLI，迁移基础 URL；补齐登录 Shell PATH，talos 与旧 flowweave 兼容入口均通过 help 验证。容器 ID、运行镜像 digest 与历史工作区不变。旧安装入口和 Shell 配置已保留回退副本；运行中的旧登录凭据可能因管理员轮换失效，后续使用时按 talos auth login 重新登录。
+- 未来 Runtime 种子构建已加入审核源码 CLI 安装步骤；没有重写现有 Environment Version 或重建两个旧 Runtime。镜像升级仍须走平台正式生命周期，不能在运行中盲目自动切换 generation。
+- npm registry 发布仍受认证 E401 和 scope 权限未确认阻塞，本机／Runtime 的 tarball 安装不等于公开发行。上节 npm login／whoami／org ls 命令是用户恢复权限的步骤。
+
+本次部署代码与后续验收文档提交应同时保留作为审计链；文档提交本身不要求重新构建服务。

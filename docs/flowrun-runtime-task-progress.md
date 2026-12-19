@@ -2,8 +2,8 @@
 
 > 创建日期：2026-08-21
 > 状态：`FORK LOCAL VERIFIED`
-> 当前执行切片：`TALOS-APPLY`（用户授权部署、账户、客户端与仓库迁移）
-> 下一可执行切片：`TALOS-APPLY`（真实运行环境应用与 npm 发行）
+> 当前执行切片：无
+> 下一可执行切片：npm 认证恢复后发布 @talos-ai/cli（用户登录门禁）
 > 架构设计：`docs/flowrun-openhands-runtime-design.md`
 > Agent 工作台设计：`docs/agent-workbench-technical-design.md`
 > 子会话设计：`docs/agent-child-conversations-design.md`
@@ -95,13 +95,25 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 
 ## 6. 任务清单
 
-### TALOS-APPLY 实际环境与客户端改名 — CURRENT
+### TALOS-APPLY 实际环境与客户端改名 — DONE
 
 2026-12-19。用户明确授权合并推送、部署、原管理员账户／密码应用、已安装平台 Skills
 和两个 Runtime CLI 同步，以及保留旧镜像。依赖 TALOS-FINAL 已 DONE。
 先通过受保护 Windows／WSL 预检，按真实资源盘点更新；不重写冻结 Skill blob 或环境镜像。
 Runtime CLI 作为已授权环境维护更新，既有容器不进行无谓 replacement；后续 Runtime 构建
 从审核的源码包预装 Talos CLI，旧镜像继续保留。npm 认证恢复由用户完成，不伪造发布成功。
+
+验收：Windows／WSL 正式预检通过；b7769071 构建并应用八项服务，API／stream-api 同一
+平台 image ID，带探针服务 healthy，health／ready 200，实际 HTML 标题 Talos。
+管理员 UUID 保持、指定新密码登录成功、旧登录名 401；DB head 保持 0231。
+正式 API 导入 15 个 Talos Skills，旧 15 包保留；两个 Runtime CLI 在持久 HOME 更新且
+登录 Shell 验证通过，旧 flowweave 兼容入口保留，容器／镜像身份不变。未来 Runtime
+构建预装审核源码 CLI，未修改冻结 Environment Version 或强制 replacement。
+发布前保留数据库 dump、配置、日志及五类旧镜像回滚标签并逐一核验。主克隆目录改为
+WorkSpace/talos，七个关联 worktree Git repair／定位检查通过；master 合并并推送。
+剩余：npm E401／scope 权限需用户恢复后公开发布，其他历史资源名保留兼容用途。
+详情与回退边界见 docs/talos-rename.md，未声称所有历史会话已更换冻结 Skill。
+
 
 
 ### TALOS-FINAL 剩余可实施改名与兼容迁移 — DONE

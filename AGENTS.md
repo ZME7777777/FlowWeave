@@ -9,6 +9,13 @@
 - 浏览器地址栏由 `apps/web/src/components/agent-session/AgentSessionWorkbench.tsx` 的 `WorkspaceBrowser` 渲染；新工作区标签页本身就是浏览器，不要在启动页重复提供“浏览器”工具卡片。
 - 浏览器与启动页视觉样式集中于 `apps/web/src/pages/agent-workbench.css`；修改后至少运行 `pnpm --filter @talos/web typecheck`，并运行 `agent-conversation-schedules.spec.ts` 中对应的定向端到端用例。
 
+## Talos 改名沿革
+
+- 平台已从 FlowWeave 改名为 Talos；远端仓库为 `ZME7777777/talos`，本地主克隆为 `/Users/zhengmengen/WorkSpace/talos`。
+- Python 包入口为 `talos.*`，用户 CLI 为 `talos`，平台 Skills 为 `talos`／`talos-*`。npm 新包目标为 `@talos-ai/cli`，发布状态须核对 registry，不凭本机安装推断。
+- 历史 `flowweave` 的 Cookie、RLS、Docker label、镜像、`.flowweave` 持久路径及固定 OpenHands 扩展字段仍有兼容用途，禁止为消除字符串而重写不可变内容或改动资源身份。
+- 迁移实现与实际部署结果见 `docs/talos-rename.md`；运行时旧镜像保留，之后构建和正式生命周期采用新工具，不能把“新源码已提交”当作已有冻结镜像已升级。
+
 ## Windows 本地开发部署
 
 Talos 当前只部署到用户管理的 Windows 开发主机。Docker Engine 运行在该主机的 WSL 中；已恢复的服务使用 WSL 受保护目录内的 `docker-compose.yaml` 与 `.env`，而不是仓库的 `infra/compose.yaml` 或工作树 `.env`。`infra/compose.yaml` 只用于没有待恢复持久数据的全新本地栈，绝不可用它覆盖恢复后的 WSL 栈。
