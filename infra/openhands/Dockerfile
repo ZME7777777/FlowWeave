@@ -122,6 +122,13 @@ RUN set -eux; \
     else \
       echo "INSTALL_ACP_PROVIDERS is empty; no ACP providers will be installed"; \
     fi
+# Bundle the reviewed first-party CLI independently of npm registry publication.
+# Existing frozen Runtime images keep their original contents; future builds use Talos.
+COPY packages/cli/package.json packages/cli/README.md /runtime/talos-cli/
+COPY packages/cli/bin/ /runtime/talos-cli/bin/
+RUN npm install --global /runtime/talos-cli --install-links --ignore-scripts \
+ && talos --help >/dev/null \
+ && npm cache clean --force
 # Keep the existing install policy for bundled tools. npm 12 blocks
 # dependency lifecycle scripts by default for subsequent user installs.
 RUN npm install --global npm@12.2.2 \

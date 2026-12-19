@@ -98,3 +98,35 @@ Web／管理中心完整构建通过，CLI 22 项测试通过；702 项筛选后
 账户原 ID 改名、冲突与会话撤销，旧／新配置优先级均有回归测试。
 Docker 依赖迁移测试、本次真实 PostgreSQL 迁移和 Runtime／WSL 实际部署未执行；
 此前已确认的基线失败仍单独记录，不声称全仓业务测试全部通过。
+
+
+## TALOS-APPLY 部署执行约定（2026-12-19）
+
+用户进一步授权合并推送、部署、管理员指定凭据应用及当前两个 Runtime CLI 更新。
+FlowWeave 与 Talos 是同一个平台的旧／新名称，历史 flowweave 标识仍可能存在于不可变
+Runtime、持久目录、Cookie、RLS、镜像和旧 Skill 版本中；后续 Agent 不应重新全局替换它们。
+新代码入口统一为 talos.*，新 npm 命令是 talos，平台能力使用 talos／talos-*。
+本次管理员指平台登录账户，不改变 PostgreSQL role 和数据库名称。
+
+现有 Runtime 的 CLI 属于环境维护工具：在用户授权下安装同一审核 tarball，迁移基础 URL，
+保留旧命令兼容入口和旧安装用于回退。平台 Skill 通过正式导入创建新能力，旧冻结版本保留。
+未来种子镜像从 packages/cli 源码预装 talos CLI，不依赖新 npm 包已发布；已有 Environment
+Version 的镜像 digest 不变，新构建或正式 replacement 才采用新镜像，禁止重写旧冻结镜像。
+
+npm 权限恢复（在用户终端执行，不把验证码或 token 发到聊天）：
+
+```bash
+npm login --registry=https://registry.npmjs.org/ --auth-type=web
+npm whoami --registry=https://registry.npmjs.org/
+npm org ls talos-ai --json
+```
+
+若 talos-ai 组织不存在，需在 npm 网站创建该组织；若已属于他人，则由组织 owner 添加当前
+账号为有发布权限的成员。登录成功不等于拥有该 scope。权限就绪后从仓库根执行：
+
+```bash
+npm publish ./packages/cli --access public --registry=https://registry.npmjs.org/
+npm view @talos-ai/cli version
+```
+
+旧包的废弃提示应在新包发布并验证安装后再执行；旧发布版本及旧镜像均保留。
