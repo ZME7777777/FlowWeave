@@ -1,15 +1,26 @@
 """Route one terminal subscription to independently acknowledged space queues."""
 
-from collections.abc import Callable, Mapping
+import threading
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypedDict
 
 from flowweave.modules.response_spaces.infrastructure.cli_collector import (
     canonical_event,
     source_identity,
 )
 from flowweave.modules.response_spaces.infrastructure.cli_delivery import DeliveryResult, drain
+from flowweave.modules.response_spaces.infrastructure.cli_listener import ListenerResult
 from flowweave.modules.response_spaces.infrastructure.cli_spool import CliSpool
+
+
+class TerminalCycleResult(TypedDict):
+    listener: ListenerResult | None
+    destinations: dict[str, DeliveryResult]
+
+
+def _valid_chat(value: object) -> bool:
+    return isinstance(value, str) and value.startswith("oc_") and len(value) <= 200
 
 
 @dataclass(frozen=True)
@@ -38,10 +49,7 @@ class TerminalFanout:
             if (
                 not item.space_id
                 or not item.chat_ids
-                or any(
-                    not isinstance(chat, str) or not chat.startswith("oc_") or len(chat) > 200
-                    for chat in item.chat_ids
-                )
+                or any(not _valid_chat(chat) for chat in item.chat_ids)
             ):
                 raise ValueError("Invalid trusted response destination")
         self.destinations = destinations
@@ -68,12 +76,12 @@ class TerminalFanout:
 
 
 def collect_terminal_cycle(
-    execution_prefix,
+    execution_prefix: Sequence[str],
     destinations: tuple[SpaceDestination, ...],
-    stop,
+    stop: threading.Event,
     *,
     timeout_seconds: int = 60,
-):
+) -> TerminalCycleResult:
     """Consume one CLI subscription and persist all destination copies first.
 
     Failed destinations are retried on the next cycle; other destinations keep
@@ -83,7 +91,7 @@ def collect_terminal_cycle(
     from flowweave.modules.response_spaces.infrastructure.cli_listener import consume
 
     fanout = TerminalFanout(destinations)
-    deferred = set()
+    deferred: set[str] = set()
     acknowledged = {item.space_id: 0 for item in destinations}
     for item in destinations:
         while not stop.is_set() and item.spool.pending(1):
@@ -104,7 +112,7 @@ def collect_terminal_cycle(
             },
         }
 
-    def receive(event):
+    def receive(event: dict[str, Any]) -> None:
         persisted = fanout.persist(event)
         for item in destinations:
             if item.space_id not in persisted or item.space_id in deferred:

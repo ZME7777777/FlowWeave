@@ -6,6 +6,9 @@ This loop does not allocate containers, copy credentials or acquire authority.
 
 import threading
 from collections.abc import Callable, Sequence
+from typing import Any
+
+from sqlalchemy import Engine
 
 from flowweave.modules.response_spaces.infrastructure.cli_fanout import (
     SpaceDestination,
@@ -21,7 +24,7 @@ def supervise(
     destinations: tuple[SpaceDestination, ...],
     stop: threading.Event,
     *,
-    report: Callable[[dict], None],
+    report: Callable[[dict[str, Any]], None],
     timeout_seconds: int = 60,
     retry_seconds: float = 2,
     max_retry_seconds: float = 30,
@@ -84,14 +87,14 @@ def supervise(
 
 
 def supervise_owned_subscription(
-    engine,
+    engine: Engine,
     execution_prefix: Sequence[str],
     destinations: tuple[SpaceDestination, ...],
     stop: threading.Event,
     *,
     manager_scope: str,
     app_id: str,
-    report: Callable[[dict], None],
+    report: Callable[[dict[str, Any]], None],
     timeout_seconds: int = 60,
 ) -> bool:
     """Run serial collection only while holding the configured application's lock.

@@ -10,6 +10,7 @@ import threading
 from collections.abc import Callable, Sequence
 from contextlib import ExitStack
 from pathlib import Path
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import Engine
@@ -30,6 +31,10 @@ from flowweave.modules.response_spaces.infrastructure.collector_lease import sub
 from flowweave.modules.users.application.security import tenant_bypass
 
 
+def _valid_argument(value: object) -> bool:
+    return isinstance(value, str) and bool(value) and "\x00" not in value
+
+
 def run_collector(
     sessions: Callable[[], Session],
     lease_engine: Engine,
@@ -39,7 +44,7 @@ def run_collector(
     manager_scope: str,
     spool_root: Path,
     stop: threading.Event,
-    report: Callable[[dict], None],
+    report: Callable[[dict[str, Any]], None],
     confirm_source_stopped: Callable[[], bool],
 ) -> bool:
     if stop.is_set():
@@ -47,10 +52,10 @@ def run_collector(
     if (
         not execution_prefix
         or isinstance(execution_prefix, str | bytes)
-        or any(not isinstance(part, str) or not part or "\x00" in part for part in execution_prefix)
+        or any(not _valid_argument(part) for part in execution_prefix)
     ):
         raise ValueError("Collector requires a valid authorized execution argument vector")
-    if not isinstance(app_id, str) or not app_id.startswith("cli_") or len(app_id) > 120:
+    if not _valid_argument(app_id) or not app_id.startswith("cli_") or len(app_id) > 120:
         raise ValueError("Collector requires a verified application identity")
     application_queue = hashlib.sha256(app_id.encode()).hexdigest()
     if not spool_root.is_absolute() or spool_root.is_symlink() or not spool_root.is_dir():
@@ -67,7 +72,7 @@ def run_collector(
         if not acquired:
             report({"state": "WAITING", "code": "RESPONSE_SUBSCRIPTION_OWNED_ELSEWHERE"})
             return False
-        destinations = []
+        destinations: list[SpaceDestination] = []
         with ExitStack() as cleanup:
             for binding in bindings:
                 # UUID-derived paths only; no database display names or event paths.
