@@ -3,7 +3,7 @@
 > 创建日期：2026-08-21
 > 状态：`FORK LOCAL VERIFIED`
 > 当前执行切片：无
-> 下一可执行切片：npm 认证恢复后发布 @talos-ai/cli（用户登录门禁）
+> 下一可执行切片：@talos-ai/cli 发布二次验证（EOTP；scope owner 已核实）
 > 架构设计：`docs/flowrun-openhands-runtime-design.md`
 > Agent 工作台设计：`docs/agent-workbench-technical-design.md`
 > 子会话设计：`docs/agent-child-conversations-design.md`
@@ -94,6 +94,14 @@ FR-01–FR-11 不运行任何业务行为单元测试、集成测试、迁移 up
 放到 FR-12；普通切片即使涉及安全或迁移，也只实现代码并做基础语法检查。
 
 ## 6. 任务清单
+
+### TALOS-NPM scope 更正与发布验证 — BLOCKED
+
+2026-12-19。用户确认保留其已有 talos-ai 组织，npm org ls 已成功且账号为 owner。
+包名仍为 @talos-ai/cli；未切换到额外创建的 talos-platform，也未删除组织。
+22 项 CLI 测试与语法检查通过，实际发布 0.10.0 返回 EOTP，需要用户完成发布二次验证。
+早期“scope 不存在”的判断不再成立；未声称包已公开发布，未保存验证码或临时链接。
+
 
 ### TALOS-POLISH 一站式 Agent 定位与旧技能清理 — DONE
 

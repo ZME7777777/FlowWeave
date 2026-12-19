@@ -174,3 +174,24 @@ npm 登录认证现已恢复（账号 flowweave），但 npm org ls talos-ai 与
 旧 Web 回滚标签保留。Web typecheck／build／定向 ESLint 与两项品牌 E2E 通过。
 平台最终复核 95 项当前 Skills、旧 flowweave Skill 版本为 0，五个组合均无旧成员或
 过期成员。当前技能内容中的真实 URL、物理兼容路径与注入变量按原契约保留。
+
+
+## npm scope 确认与发布验证（2026-12-19）
+
+用户确认 talos-ai 为本人已创建组织，最终发行名继续使用 @talos-ai/cli，命令仍为 talos。
+最新 npm org ls talos-ai 查询已成功，当前 flowweave 账号角色为 owner。此前 E404 及
+浏览器名称不可用不能证明组织不存在；相关早期判断由本段更正。
+额外创建的免费 talos-platform 组织保留，未删除，也没有将代码包改到该 scope。
+
+CLI 22 项测试与语法检查再次通过。实际 npm publish @talos-ai/cli@0.10.0 已推进到
+一次性验证门禁，返回 EOTP，尚未公开发布。当前阻塞为发布二次验证，不再是组织创建
+或 scope 权限。用户可在交互终端执行下列命令，按 npm 提示完成浏览器／2FA 验证；
+验证码与临时验证链接不应写入仓库、文档或聊天：
+
+```bash
+cd /Users/zhengmengen/WorkSpace/talos
+npm publish ./packages/cli --access public --registry=https://registry.npmjs.org/
+npm view @talos-ai/cli version --registry=https://registry.npmjs.org/
+```
+
+只有 registry 查询到已发布版本并验证安装后，才可将发行标为完成。
