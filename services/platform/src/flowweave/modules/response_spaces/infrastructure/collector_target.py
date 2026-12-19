@@ -25,3 +25,15 @@ def validate_collector_resource(resource, *, environment_version_id: str) -> Non
         raise DomainError(
             "RESPONSE_COLLECTOR_TARGET_INVALID", "采集目标不是指定的响应空间运行环境", 409
         )
+
+
+def resolve_collector_container(provider, resource, *, environment_version_id: str) -> str:
+    """Resolve only a running, immutable, contract-matching physical container."""
+    validate_collector_resource(resource, environment_version_id=environment_version_id)
+    observation = provider.inspect(resource.backend_resource_name)
+    if observation is None or observation.state != "running":
+        raise DomainError("RESPONSE_COLLECTOR_TARGET_UNAVAILABLE", "响应空间运行环境尚未就绪", 409)
+    provider._verify_resource_contract(observation, resource)
+    if not observation.resource_identifier:
+        raise DomainError("RESPONSE_COLLECTOR_TARGET_UNAVAILABLE", "采集目标缺少容器身份", 409)
+    return observation.resource_identifier

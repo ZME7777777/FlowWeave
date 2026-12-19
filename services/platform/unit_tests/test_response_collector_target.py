@@ -49,3 +49,66 @@ def test_other_resource_kinds_rejected(field, value):
     setattr(resource, field, value)
     with pytest.raises(DomainError):
         validate_collector_resource(resource, environment_version_id=VERSION)
+
+
+def test_resolve_uses_verified_immutable_container_identity():
+    from unittest.mock import Mock
+
+    from flowweave.modules.response_spaces.infrastructure.collector_target import (
+        resolve_collector_container,
+    )
+
+    resource = target()
+    resource.backend_resource_name = "fw-sbx-test"
+    observation = SimpleNamespace(state="running", resource_identifier="immutable-id")
+    provider = Mock()
+    provider.inspect.return_value = observation
+    assert (
+        resolve_collector_container(provider, resource, environment_version_id=VERSION)
+        == "immutable-id"
+    )
+    provider.inspect.assert_called_once_with("fw-sbx-test")
+    provider._verify_resource_contract.assert_called_once_with(observation, resource)
+
+
+@pytest.mark.parametrize(
+    "observation",
+    [
+        None,
+        SimpleNamespace(state="exited", resource_identifier="old-id"),
+        SimpleNamespace(state="running", resource_identifier=""),
+    ],
+)
+def test_missing_stopped_or_unidentified_container_rejected(observation):
+    from unittest.mock import Mock
+
+    from flowweave.modules.response_spaces.infrastructure.collector_target import (
+        resolve_collector_container,
+    )
+
+    resource = target()
+    resource.backend_resource_name = "fw-sbx-test"
+    provider = Mock()
+    provider.inspect.return_value = observation
+    with pytest.raises(DomainError):
+        resolve_collector_container(provider, resource, environment_version_id=VERSION)
+
+
+def test_contract_mismatch_cannot_return_container_identity():
+    from unittest.mock import Mock
+
+    from flowweave.modules.response_spaces.infrastructure.collector_target import (
+        resolve_collector_container,
+    )
+
+    resource = target()
+    resource.backend_resource_name = "fw-sbx-test"
+    provider = Mock()
+    provider.inspect.return_value = SimpleNamespace(
+        state="running", resource_identifier="other-container"
+    )
+    provider._verify_resource_contract.side_effect = DomainError(
+        "SANDBOX_RESOURCE_CONFLICT", "mismatch", 409
+    )
+    with pytest.raises(DomainError):
+        resolve_collector_container(provider, resource, environment_version_id=VERSION)
