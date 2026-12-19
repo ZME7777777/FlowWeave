@@ -62,3 +62,56 @@ def test_update_without_secret_values_preserves_existing_encrypted_values():
     assert result["encrypt_key_configured"] is True
     encrypt.assert_not_called()
     db.flush.assert_called_once()
+
+
+def test_pinned_cli_connection_does_not_require_callback_credentials():
+    db = Mock()
+    with (
+        patch(PREFIX + "connection", return_value=None),
+        patch(PREFIX + "current_user_id", return_value="owner"),
+        patch(
+            PREFIX + "get_settings",
+            return_value=SimpleNamespace(response_collector_app_id="cli_owned"),
+        ),
+        patch(PREFIX + "encrypt_secret") as encrypt,
+    ):
+        result = feishu_connections.save(
+            db,
+            "space",
+            app_id="cli_owned",
+            verification_token=None,
+            encrypt_key=None,
+            enabled=True,
+            expected_row_version=0,
+        )
+    assert result["configured"] is True
+    assert result["verification_configured"] is False
+    assert result["encrypt_key_configured"] is False
+    encrypt.assert_not_called()
+    assert db.add.call_args.args[0].encrypted_verification_token == b""
+
+
+def test_unpinned_application_still_requires_callback_credentials():
+    import pytest
+
+    from flowweave.shared.errors import DomainError
+
+    db = Mock()
+    with (
+        patch(PREFIX + "connection", return_value=None),
+        patch(
+            PREFIX + "get_settings",
+            return_value=SimpleNamespace(response_collector_app_id="cli_owned"),
+        ),
+    ):
+        with pytest.raises(DomainError):
+            feishu_connections.save(
+                db,
+                "space",
+                app_id="cli_other",
+                verification_token=None,
+                encrypt_key=None,
+                enabled=True,
+                expected_row_version=0,
+            )
+    db.add.assert_not_called()

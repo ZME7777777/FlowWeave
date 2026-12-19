@@ -11,6 +11,7 @@ from flowweave.modules.users.application.security import current_user_id
 from flowweave.shared.credentials_crypto import encrypt_secret
 from flowweave.shared.database import uid
 from flowweave.shared.errors import DomainError
+from flowweave.shared.settings import get_settings
 
 
 def connection(db: Session, space_id: str) -> ResponseFeishuConnection | None:
@@ -57,7 +58,10 @@ def save(
         raise DomainError("RESPONSE_FEISHU_APP_INVALID", "飞书应用 ID 无效", 422)
     if any(value is not None and not value.strip() for value in (verification_token, encrypt_key)):
         raise DomainError("RESPONSE_FEISHU_SECRET_REQUIRED", "事件订阅凭据不能为空", 422)
-    if item is None and (not verification_token or not encrypt_key):
+    cli_binding = item is None and app_id == get_settings().response_collector_app_id
+    if bool(verification_token) != bool(encrypt_key) and item is None:
+        raise DomainError("RESPONSE_FEISHU_SECRET_REQUIRED", "回调凭据必须成对配置", 422)
+    if item is None and (not verification_token or not encrypt_key) and not cli_binding:
         raise DomainError("RESPONSE_FEISHU_SECRET_REQUIRED", "事件订阅凭据不能为空", 422)
     if item is None:
         item = ResponseFeishuConnection(
@@ -66,6 +70,8 @@ def save(
             space_id=space_id,
             callback_id=uid(),
             row_version=1,
+            encrypted_verification_token=b"",
+            encrypted_encrypt_key=b"",
         )
         db.add(item)
     else:

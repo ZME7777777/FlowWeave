@@ -62,7 +62,9 @@ async def receive_event(callback_id: UUID, request: Request) -> dict[str, object
                     )
                 )
             )
-            if item is None:
+            if item is None or not (
+                item.encrypted_verification_token and item.encrypted_encrypt_key
+            ):
                 raise DomainError("RESPONSE_CALLBACK_INVALID", "事件连接无效", 403)
             owner, space_id = item.owner_user_id, item.space_id
             app_id = item.app_id
